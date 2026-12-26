@@ -22,13 +22,17 @@ else()
     target_compile_options(kicad_blocks_native_bridge PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-add_executable(native_bridge_client_test
-    tests/native_bridge_client_test.cpp
-)
-target_link_libraries(native_bridge_client_test PRIVATE kicad_blocks_native_bridge)
+option(KICAD_BLOCKS_NATIVE_BRIDGE_BUILD_TESTS "Build the standalone native bridge integration test" ON)
 
-if(MSVC)
-    target_compile_options(native_bridge_client_test PRIVATE /W4 /permissive-)
-else()
-    target_compile_options(native_bridge_client_test PRIVATE -Wall -Wextra -Wpedantic)
+if(KICAD_BLOCKS_NATIVE_BRIDGE_BUILD_TESTS)
+    add_executable(native_bridge_client_test
+        tests/native_bridge_client_test.cpp
+    )
+    target_link_libraries(native_bridge_client_test PRIVATE kicad_blocks_native_bridge)
+
+    if(MSVC)
+        target_compile_options(native_bridge_client_test PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(native_bridge_client_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
 endif()
