@@ -78,6 +78,7 @@ From the Blocks repository root:
 
 ```sh
 cmake -S native/extension -B build/native-extension \
+  -DCMAKE_BUILD_TYPE=Release \
   -DKUA_SOURCE_DIR=/path/to/kicad-unstable-api \
   -DKUA_WX_BUILD_CONFIG=/path/to/exact-kicad-wx-build.json
 cmake --build build/native-extension --config Release
