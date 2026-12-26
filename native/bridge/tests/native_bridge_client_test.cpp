@@ -97,6 +97,26 @@ int main(int argc, char** argv)
         return 6;
     }
 
+    auto catalog_future = client.RequestAsync(
+        "catalog.search",
+        R"({"query":"usb","limit":10})",
+        context);
+    if (catalog_future.wait_for(5s) != std::future_status::ready)
+    {
+        client.Stop();
+        std::cerr << "catalog search timed out\n";
+        return 7;
+    }
+    const kicad_blocks::BridgeResponse catalog_response = catalog_future.get();
+    if (!catalog_response.ok
+        || catalog_response.result_json.find("\"name\":\"USB Power Switch\"") == std::string::npos
+        || catalog_response.result_json.find("\"library_id\"") == std::string::npos)
+    {
+        client.Stop();
+        std::cerr << "catalog search did not return the expected public block metadata\n";
+        return 8;
+    }
+
     if (!client.PublishEvent(
             "native.test_event",
             R"({"value":"native-event"})",
@@ -114,7 +134,7 @@ int main(int argc, char** argv)
             lock.unlock();
             client.Stop();
             std::cerr << "service-to-native event was not received\n";
-            return 8;
+            return 10;
         }
     }
 
@@ -122,7 +142,7 @@ int main(int argc, char** argv)
     if (client.IsConnected())
     {
         std::cerr << "client still reported connected after Stop\n";
-        return 9;
+        return 11;
     }
 
     std::cout << "native bridge client round-trip passed\n";
