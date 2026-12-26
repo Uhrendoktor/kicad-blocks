@@ -435,3 +435,96 @@ def test_native_cpp_client_discovers_host_endpoint_and_round_trips(tmp_path: Pat
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "round-trip passed" in completed.stdout
     assert event_received.is_set()
+
+
+def test_catalog_search_and_get_return_read_only_block_metadata(tmp_path: Path):
+    from kicad_blocks.model import parse_pins
+    from kicad_blocks.native_bridge_catalog import register_catalog_handlers
+    from kicad_blocks.repository import create_block
+
+    library = tmp_path / "shared-library"
+    first = create_block(
+        library,
+        "USB Power Switch",
+        parse_pins("VIN:input, GND:passive, VOUT:output"),
+        description="High-side power switch for USB peripherals",
+    )
+    create_block(
+        library,
+        "Audio Filter",
+        parse_pins("IN:input, GND:passive, OUT:output"),
+        description="Passive audio low-pass filter",
+    )
+
+    server = NativeBridgeServer()
+    register_catalog_handlers(server, library_roots_provider=lambda: [library])
+    with server:
+        connection, stream = _connect(server.endpoint)
+        try:
+            search_response = _send(stream, server.endpoint, {
+                "kind": "request",
+                "id": "catalog-search",
+                "method": "catalog.search",
+                "params": {"query": "usb", "limit": 10},
+            })
+            item = search_response["result"]["items"][0]
+            get_response = _send(stream, server.endpoint, {
+                "kind": "request",
+                "id": "catalog-get",
+                "method": "catalog.get",
+                "params": {
+                    "block_id": item["block_id"],
+                    "library_id": item["library_id"],
+                },
+            })
+        finally:
+            stream.close()
+            connection.close()
+
+    assert search_response["ok"] is True
+    assert search_response["result"]["total"] == 1
+    assert item["name"] == "USB Power Switch"
+    assert item["pin_count"] == 3
+    assert "path" not in item
+    assert "implementation_file" not in item
+
+    details = get_response["result"]
+    assert get_response["ok"] is True
+    assert details["block_id"] == first.manifest["block_id"]
+    assert details["symbol_name"] == first.manifest["symbol_name"]
+    assert [pin["name"] for pin in details["pins"]] == ["VIN", "GND", "VOUT"]
+    assert details["pins"][0]["electrical_type"] == "input"
+    assert str(tmp_path) not in json.dumps(details)
+
+
+def test_catalog_handler_rejects_bad_pagination_and_missing_block(tmp_path: Path):
+    from kicad_blocks.native_bridge_catalog import register_catalog_handlers
+
+    library = tmp_path / "empty-library"
+    library.mkdir()
+    server = NativeBridgeServer()
+    register_catalog_handlers(server, library_roots_provider=lambda: [library])
+
+    with server:
+        connection, stream = _connect(server.endpoint)
+        try:
+            invalid_limit = _send(stream, server.endpoint, {
+                "kind": "request",
+                "id": "bad-limit",
+                "method": "catalog.search",
+                "params": {"limit": True},
+            })
+            missing_block = _send(stream, server.endpoint, {
+                "kind": "request",
+                "id": "missing-block",
+                "method": "catalog.get",
+                "params": {"block_id": "not-a-block"},
+            })
+        finally:
+            stream.close()
+            connection.close()
+
+    assert invalid_limit["ok"] is False
+    assert invalid_limit["error"]["code"] == "invalid_limit"
+    assert missing_block["ok"] is False
+    assert missing_block["error"]["code"] == "not_found"
