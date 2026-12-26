@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -365,3 +368,70 @@ def test_bridge_can_restart_after_shutdown():
 def test_invalid_frame_limit_fails_fast():
     with pytest.raises(ValueError):
         NativeBridgeServer(max_frame_bytes=128)
+
+
+def test_native_cpp_client_discovers_host_endpoint_and_round_trips(tmp_path: Path):
+    cmake = shutil.which("cmake")
+    if cmake is None:
+        pytest.skip("CMake is not installed on this runner")
+
+    native_project = ROOT / "native" / "bridge"
+    build_directory = tmp_path / "native-build"
+    configure = subprocess.run(
+        [cmake, "-S", str(native_project), "-B", str(build_directory)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert configure.returncode == 0, configure.stdout + configure.stderr
+
+    build = subprocess.run(
+        [cmake, "--build", str(build_directory), "--target", "native_bridge_client_test", "--config", "Release"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert build.returncode == 0, build.stdout + build.stderr
+
+    executable = build_directory / "native_bridge_client_test"
+    if sys.platform == "win32":
+        executable = build_directory / "Release" / "native_bridge_client_test.exe"
+    assert executable.is_file(), f"native bridge test executable not found: {executable}"
+
+    event_received = threading.Event()
+    server_ref = {}
+
+    def echo(params, context):
+        return {"value": params["value"], "editor_id": context.editor_id}
+
+    def on_native_event(method, params, context):
+        if method == "native.test_event":
+            server_ref["server"].publish_event(
+                "service.test_ack",
+                {"accepted": params.get("value") == "native-event"},
+                context=context,
+            )
+            event_received.set()
+
+    server = NativeBridgeServer(
+        endpoint_directory=tmp_path / "runtime",
+        host_process_id=os.getpid(),
+        request_handlers={"bridge.test.echo": echo},
+        event_handler=on_native_event,
+    )
+    server_ref["server"] = server
+
+    with server:
+        completed = subprocess.run(
+            [str(executable), str(os.getpid()), str(server.endpoint_directory)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "round-trip passed" in completed.stdout
+    assert event_received.is_set()
