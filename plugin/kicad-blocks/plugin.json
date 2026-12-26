@@ -94,7 +94,13 @@
         "schematic"
       ],
       "entrypoint": "entrypoints/install_native_integration.py",
-      "args": []
+      "args": [],
+      "icons-light": [
+        "icons/open-light-24.png"
+      ],
+      "icons-dark": [
+        "icons/open-dark-24.png"
+      ]
     }
   ]
 }
