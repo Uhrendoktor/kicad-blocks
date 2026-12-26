@@ -124,7 +124,7 @@ int main(int argc, char** argv)
     {
         client.Stop();
         std::cerr << "event could not be queued\n";
-        return 7;
+        return 9;
     }
 
     {
