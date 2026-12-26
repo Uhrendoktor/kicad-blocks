@@ -23,6 +23,23 @@ int main(int argc, char** argv)
     options.discovery_interval = 100ms;
     options.request_timeout = 5s;
 
+    kicad_blocks::BridgeClientOptions wrong_host_options = options;
+    ++wrong_host_options.expected_host_process_id;
+    kicad_blocks::BridgeClient wrong_host_client(wrong_host_options);
+    if (!wrong_host_client.Start())
+    {
+        std::cerr << "wrong-host client failed to start\n";
+        return 3;
+    }
+    std::this_thread::sleep_for(350ms);
+    const bool crossed_process_boundary = wrong_host_client.IsConnected();
+    wrong_host_client.Stop();
+    if (crossed_process_boundary)
+    {
+        std::cerr << "client connected to an endpoint owned by another KiCad process\n";
+        return 4;
+    }
+
     std::mutex event_mutex;
     std::condition_variable event_condition;
     bool received_service_event = false;
