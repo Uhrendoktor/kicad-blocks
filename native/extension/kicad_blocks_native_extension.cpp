@@ -8,6 +8,8 @@
 #include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
+#include <wx/string.h>
+#include <wx/window.h>
 #include <wx/textctrl.h>
 #include <wx/timer.h>
 #include <wx/weakref.h>
@@ -483,6 +485,10 @@ bool create_native_panel(const KUA_EditorContext* context)
     panel->Bind(wxEVT_TIMER, [raw_state](wxTimerEvent& event) {
         on_poll_timer(event, raw_state);
     }, state->poll_timer.GetId());
+    panel->Bind(wxEVT_DESTROY, [raw_state](wxWindowDestroyEvent& event) {
+        raw_state->poll_timer.Stop();
+        event.Skip();
+    });
 
     g_editor_states.push_back(std::move(state));
     set_status(*raw_state, g_bridge && g_bridge->IsConnected()
@@ -560,7 +566,10 @@ void shutdown_extension()
     {
         state->poll_timer.Stop();
         if (wxPanel* panel = state->panel.get())
+        {
             panel->Unbind(wxEVT_TIMER);
+            panel->Unbind(wxEVT_DESTROY);
+        }
         if (wxButton* button = state->search_button.get())
             button->Unbind(wxEVT_BUTTON);
         if (wxTextCtrl* search = state->search.get())
