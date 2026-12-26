@@ -17,9 +17,10 @@ import stat
 import tempfile
 import threading
 import uuid
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Self
 
 PROTOCOL_VERSION = 1
 DEFAULT_MAX_FRAME_BYTES = 1_048_576
@@ -49,7 +50,7 @@ class BridgeContext:
     project_path: str | None = None
 
     @classmethod
-    def from_payload(cls, payload: object) -> "BridgeContext":
+    def from_payload(cls, payload: object) -> BridgeContext:
         if payload is None:
             return cls()
         if not isinstance(payload, dict):
@@ -57,14 +58,14 @@ class BridgeContext:
 
         values: dict[str, str | None] = {}
         limits = {"editor_id": 128, "editor_kind": 32, "document_id": 256, "project_path": 4096}
-        for field, limit in limits.items():
-            value = payload.get(field)
+        for field_name, limit in limits.items():
+            value = payload.get(field_name)
             if value is not None and (not isinstance(value, str) or not value or len(value) > limit):
                 raise BridgeRequestError(
                     "invalid_context",
-                    f"context.{field} must be a non-empty string of at most {limit} characters",
+                    f"context.{field_name} must be a non-empty string of at most {limit} characters",
                 )
-            values[field] = value
+            values[field_name] = value
 
         if values["editor_kind"] is not None and values["editor_kind"] not in _SUPPORTED_EDITOR_KINDS:
             raise BridgeRequestError("invalid_context", "context.editor_kind is not a supported editor kind")
@@ -89,7 +90,7 @@ class BridgeEndpoint:
 
     host: str
     port: int
-    token: str
+    token: str = field(repr=False)
     instance_id: str
     process_id: int
     protocol_version: int = PROTOCOL_VERSION
@@ -130,7 +131,7 @@ class _BridgeTCPServer(socketserver.ThreadingTCPServer):
     daemon_threads = True
     block_on_close = False
 
-    def __init__(self, owner: "NativeBridgeServer") -> None:
+    def __init__(self, owner: NativeBridgeServer) -> None:
         self.owner = owner
         super().__init__(("127.0.0.1", 0), _BridgeRequestHandler)
 
@@ -399,6 +400,8 @@ class NativeBridgeServer:
                     continue
                 if context.document_id is not None and current.document_id != context.document_id:
                     continue
+                if context.project_path is not None and current.project_path != context.project_path:
+                    continue
             if client._send(payload):
                 delivered += 1
         return delivered
@@ -430,7 +433,7 @@ class NativeBridgeServer:
         self._thread = None
         self._endpoint = None
 
-    def __enter__(self) -> "NativeBridgeServer":
+    def __enter__(self) -> Self:
         self.start()
         return self
 
