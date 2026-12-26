@@ -176,6 +176,7 @@ void begin_search(EditorPanelState& state)
     const wxScopedCharBuffer utf8 = search->GetValue().ToUTF8();
     const std::string query = utf8.data() ? utf8.data() : "";
 
+    update_context(state);
     const std::string params =
         "{\"query\":" + quote_json(query) + ",\"limit\":50,\"offset\":0}";
 
@@ -197,6 +198,7 @@ void begin_details(EditorPanelState& state, std::size_t index)
         return;
     }
 
+    update_context(state);
     const auto& item = state.catalog_items[index];
     const std::string params =
         "{\"block_id\":" + quote_json(item.block_id)
@@ -215,7 +217,7 @@ void show_catalog_results(
     if (!response.ok)
     {
         clear_results(state);
-        set_status(state, wxString::Format("Search failed: %s", response.error_message));
+        set_status(state, wxString("Search failed: ") + wxString::FromUTF8(response.error_message));
         return;
     }
 
@@ -294,7 +296,7 @@ void poll_request(EditorPanelState& state)
             if (response.ok)
                 details->SetValue(response.result_json);
             else
-                details->SetValue(wxString::Format("Could not load block: %s", response.error_message));
+                details->SetValue(wxString("Could not load block: ") + wxString::FromUTF8(response.error_message));
         }
         set_status(state, response.ok ? "Block details loaded." : "Could not load block details.");
     }
@@ -328,7 +330,7 @@ void on_poll_timer(wxTimerEvent& event, EditorPanelState* state)
     event.Skip(false);
 }
 
-void on_show_browser(uint64_t, void* user_data)
+void on_show_browser(void* user_data)
 {
     auto* state = static_cast<EditorPanelState*>(user_data);
     if (!state || !g_host || !g_host->docking)
@@ -383,9 +385,7 @@ bool create_native_panel(const KUA_EditorContext* context)
     auto state = std::make_unique<EditorPanelState>();
     state->editor_window = context->editor_window;
     const auto sequence = ++g_editor_sequence;
-    state->context.editor_id =
-        "kicad-" + std::to_string(state->context.editor_id.size())
-        + "-editor-" + std::to_string(sequence);
+    state->context.editor_id = "editor-" + std::to_string(sequence);
     state->context.editor_kind = "schematic";
     update_context(*state);
 
@@ -537,7 +537,7 @@ void on_editor_reset(uint32_t editor_kind)
 
     for (const auto& state : g_editor_states)
     {
-        if (state->editor_kind == "schematic")
+        if (state->context.editor_kind == "schematic")
         {
             update_context(*state);
             clear_results(*state);
