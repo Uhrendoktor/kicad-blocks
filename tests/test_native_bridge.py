@@ -581,3 +581,14 @@ def test_blocks_browser_action_starts_scoped_native_catalog_service(tmp_path: Pa
     assert search["ok"] is True
     assert search["result"]["limit"] == 1
     assert not endpoint_path.exists()
+
+
+def test_bridge_directory_override_must_be_absolute(monkeypatch, tmp_path: Path):
+    from kicad_blocks.native_bridge import BridgeError, default_bridge_directory
+
+    monkeypatch.setenv("KICAD_BLOCKS_BRIDGE_DIR", "relative/runtime")
+    with pytest.raises(BridgeError, match="absolute path"):
+        default_bridge_directory()
+
+    monkeypatch.setenv("KICAD_BLOCKS_BRIDGE_DIR", str(tmp_path))
+    assert default_bridge_directory() == tmp_path
