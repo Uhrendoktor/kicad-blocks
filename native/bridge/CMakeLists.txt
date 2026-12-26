@@ -10,6 +10,7 @@ target_include_directories(kicad_blocks_native_bridge
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 target_compile_features(kicad_blocks_native_bridge PUBLIC cxx_std_17)
+set_target_properties(kicad_blocks_native_bridge PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(kicad_blocks_native_bridge PUBLIC Threads::Threads)
 
 if(WIN32)
