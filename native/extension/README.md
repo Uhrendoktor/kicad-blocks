@@ -25,6 +25,8 @@ cmake --build build/native-extension --config Release
 
 The generated module is placed in plugin/kicad-blocks/native/extensions/, matching plugin/kicad-blocks/kua-plugin.toml.
 
+The KUA installer also requires the matching KIFACE proxy binaries for both Eeschema and PCB Editor. Supply those binaries from the matching KUA release/build in plugin/kicad-blocks/native/proxy/ (or set KICAD_UNSTABLE_API_PROXY_DIR to that directory). The proxy version must match the kua-version value in kua-plugin.toml. The extension CMake target does not build or bundle KUA's KIFACE proxies.
+
 ## Install into KiCad
 
 Build the module first. In Eeschema, run **Install / Update Native Blocks UI** from the KiCad Blocks action list. That action calls the KUA Python bootstrap installer with its restart confirmation enabled. The native proxy transaction requires KiCad to close normally before it replaces KIFACE files; do not copy binaries over a running KiCad installation.
