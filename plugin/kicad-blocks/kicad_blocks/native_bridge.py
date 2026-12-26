@@ -40,6 +40,33 @@ class BridgeRequestError(Exception):
         self.message = message
 
 
+def default_bridge_directory() -> Path:
+    """Return the shared discovery directory used by Python and native clients.
+
+    KICAD_BLOCKS_BRIDGE_DIR is an explicit test/deployment override. The
+    default is deliberately identical on all platforms and lives below the
+    current user's home directory.
+    """
+    override = os.environ.get("KICAD_BLOCKS_BRIDGE_DIR")
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / ".kicad-blocks" / "runtime"
+
+
+def _prepare_private_runtime_directory(path: Path) -> None:
+    if path.is_symlink():
+        raise BridgeError(f"refusing to use a symlinked bridge directory: {path}")
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if not path.is_dir():
+        raise BridgeError(f"bridge discovery path is not a directory: {path}")
+    if os.name != "nt":
+        # This directory is owned by KiCad Blocks. Tighten only this dedicated
+        # runtime directory, never a caller-provided parent of an explicit path.
+        os.chmod(path, stat.S_IRWXU)
+        if path.stat().st_mode & 0o077:
+            raise BridgeError(f"bridge directory permissions are not private: {path}")
+
+
 @dataclass(frozen=True, slots=True)
 class BridgeContext:
     """Stable logical editor/document identity; never a native pointer or KUA handle."""
@@ -93,6 +120,7 @@ class BridgeEndpoint:
     token: str = field(repr=False)
     instance_id: str
     process_id: int
+    host_process_id: int
     protocol_version: int = PROTOCOL_VERSION
 
     def to_payload(self) -> dict[str, Any]:
@@ -103,6 +131,7 @@ class BridgeEndpoint:
             "token": self.token,
             "instance_id": self.instance_id,
             "process_id": self.process_id,
+            "host_process_id": self.host_process_id,
         }
 
 
@@ -215,6 +244,7 @@ class _BridgeRequestHandler(socketserver.StreamRequestHandler):
                 result: Any = {
                     "instance_id": owner.endpoint.instance_id,
                     "process_id": owner.endpoint.process_id,
+                    "host_process_id": owner.endpoint.host_process_id,
                     "protocol_version": PROTOCOL_VERSION,
                 }
             else:
@@ -315,13 +345,27 @@ class NativeBridgeServer:
         request_handlers: Mapping[str, RequestHandler] | None = None,
         event_handler: EventHandler | None = None,
         endpoint_path: Path | None = None,
+        endpoint_directory: Path | None = None,
+        host_process_id: int | None = None,
         max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES,
     ) -> None:
         if not 1024 <= max_frame_bytes <= 16 * DEFAULT_MAX_FRAME_BYTES:
             raise ValueError("max_frame_bytes must be between 1024 bytes and 16 MiB")
+        if endpoint_path is not None and endpoint_directory is not None:
+            raise ValueError("specify endpoint_path or endpoint_directory, not both")
+        selected_host_pid = os.getppid() if host_process_id is None else host_process_id
+        if type(selected_host_pid) is not int or selected_host_pid <= 0:
+            raise ValueError("host_process_id must be a positive process ID")
         self.max_frame_bytes = max_frame_bytes
         self.event_handler = event_handler
-        self.endpoint_path = Path(endpoint_path).expanduser() if endpoint_path is not None else None
+        self._requested_endpoint_path = Path(endpoint_path).expanduser() if endpoint_path is not None else None
+        self.endpoint_directory = (
+            Path(endpoint_directory).expanduser()
+            if endpoint_directory is not None
+            else default_bridge_directory()
+        )
+        self.endpoint_path = self._requested_endpoint_path
+        self.host_process_id = selected_host_pid
         self.logger = logging.getLogger("kicad_blocks.native_bridge")
         self._request_handlers: dict[str, RequestHandler] = dict(request_handlers or {})
         self._server: _BridgeTCPServer | None = None
@@ -358,12 +402,17 @@ class NativeBridgeServer:
             token=secrets.token_urlsafe(32),
             instance_id=str(uuid.uuid4()),
             process_id=os.getpid(),
+            host_process_id=self.host_process_id,
         )
         self._server = server
         self._endpoint = endpoint
         try:
-            if self.endpoint_path is not None:
-                _write_endpoint_file(self.endpoint_path, endpoint)
+            if self._requested_endpoint_path is not None:
+                self.endpoint_path = self._requested_endpoint_path
+            else:
+                _prepare_private_runtime_directory(self.endpoint_directory)
+                self.endpoint_path = self.endpoint_directory / f"bridge-{endpoint.instance_id}.json"
+            _write_endpoint_file(self.endpoint_path, endpoint)
         except Exception:
             server.server_close()
             self._server = None
@@ -432,6 +481,8 @@ class NativeBridgeServer:
         self._server = None
         self._thread = None
         self._endpoint = None
+        if self._requested_endpoint_path is None:
+            self.endpoint_path = None
 
     def __enter__(self) -> Self:
         self.start()
