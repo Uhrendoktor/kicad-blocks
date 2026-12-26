@@ -87,4 +87,6 @@ The KUA CMake helper writes the platform module to `plugin/kicad-blocks/native/e
 
 The native panel is an initial read-only browser. Search results come from `catalog.search`; selecting a result requests `catalog.get`. Placement, configuration, preview canvases, Properties integration and native Symbol Editor operations are not implemented in this panel yet. The existing Tk browser and raster preview workflows remain available as fallbacks until their native replacements pass live-editor acceptance.
 
+The KUA installer also requires matching `_eeschema` and `_pcbnew` proxy binaries in `plugin/kicad-blocks/native/proxy/`; these are separate from the KUA extension module built above. The proxy version must match `kua-version` in `kua-plugin.toml`. An explicit proxy directory can be supplied through `KICAD_UNSTABLE_API_PROXY_DIR`. The install action checks for both proxies before scheduling the user-confirmed KiCad restart.
+
 The C++ client and Python server round-trip, host-PID isolation, catalog metadata, tests, and source contracts are covered by the Blocks CI. The CMake production module still requires an exported wx build configuration from the actual target KiCad build and must be compiled and smoke-tested in that environment before the native installer action can be used.
