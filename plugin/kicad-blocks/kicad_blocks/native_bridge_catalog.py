@@ -176,7 +176,7 @@ def register_catalog_handlers(
     *,
     library_roots_provider: LibraryRootsProvider,
 ) -> None:
-    """Register \`catalog.search\` and \`catalog.get\` on a not-yet-started bridge.
+    """Register `catalog.search` and `catalog.get` on a not-yet-started bridge.
 
     The provider is intentionally injected so the caller controls the exact
     registered roots. Handlers never use a filesystem path from request data.
