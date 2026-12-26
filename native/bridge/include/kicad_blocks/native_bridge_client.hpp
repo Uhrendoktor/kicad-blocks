@@ -8,6 +8,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace kicad_blocks
 {
@@ -30,6 +31,18 @@ struct BridgeResponse
     std::string error_code;
     std::string error_message;
 };
+
+/** One public Blocks catalog item returned by catalog.search. */
+struct BridgeCatalogItem
+{
+    std::string block_id;
+    std::string library_id;
+    std::string name;
+    std::string description;
+};
+
+/** Parse the bounded catalog.search result into native list-view records. */
+bool ParseCatalogSearchItems(const std::string& result_json, std::vector<BridgeCatalogItem>& items);
 
 /** A service-to-native notification. The callback runs on the bridge worker thread. */
 struct BridgeEvent
