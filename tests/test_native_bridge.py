@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN))
 
-from kicad_blocks.native_bridge import (
+from kicad_blocks.native_bridge import (  # noqa: E402
     BridgeContext,
     BridgeError,
     NativeBridgeServer,
@@ -60,6 +60,11 @@ def test_ping_returns_instance_identity_and_protocol_version():
     assert response["result"]["protocol_version"] == PROTOCOL_VERSION
     assert response["result"]["instance_id"] == endpoint.instance_id
     assert response["result"]["process_id"] == endpoint.process_id
+
+
+def test_endpoint_repr_does_not_expose_bearer_token():
+    with NativeBridgeServer() as server:
+        assert server.endpoint.token not in repr(server.endpoint)
 
 
 def test_registered_handler_receives_validated_editor_context():
