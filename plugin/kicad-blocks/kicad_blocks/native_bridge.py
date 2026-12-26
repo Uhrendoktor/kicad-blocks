@@ -49,7 +49,10 @@ def default_bridge_directory() -> Path:
     """
     override = os.environ.get("KICAD_BLOCKS_BRIDGE_DIR")
     if override:
-        return Path(override).expanduser()
+        path = Path(override).expanduser()
+        if not path.is_absolute():
+            raise BridgeError("KICAD_BLOCKS_BRIDGE_DIR must be an absolute path")
+        return path
     return Path.home() / ".kicad-blocks" / "runtime"
 
 
