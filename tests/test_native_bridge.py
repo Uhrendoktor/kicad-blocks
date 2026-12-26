@@ -204,6 +204,7 @@ def test_endpoint_file_is_private_and_removed_only_when_owned(tmp_path: Path):
     try:
         payload = json.loads(endpoint_path.read_text(encoding="utf-8"))
         assert payload["instance_id"] == endpoint.instance_id
+        assert payload["host_process_id"] == server.host_process_id
         assert payload["host"] == "127.0.0.1"
         if hasattr(os, "fchmod"):
             assert endpoint_path.stat().st_mode & 0o077 == 0
@@ -213,6 +214,19 @@ def test_endpoint_file_is_private_and_removed_only_when_owned(tmp_path: Path):
 
     assert endpoint_path.exists()
     assert json.loads(endpoint_path.read_text(encoding="utf-8"))["instance_id"] == "other-owner"
+
+
+def test_default_endpoint_is_discoverable_by_the_owning_kicad_process(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("KICAD_BLOCKS_BRIDGE_DIR", str(tmp_path))
+    with NativeBridgeServer(host_process_id=os.getpid()) as server:
+        endpoint_path = server.endpoint_path
+        assert endpoint_path is not None
+        assert endpoint_path.parent == tmp_path
+        assert endpoint_path.name.startswith("bridge-")
+        payload = json.loads(endpoint_path.read_text(encoding="utf-8"))
+        assert payload["host_process_id"] == os.getpid()
+        assert payload["process_id"] == os.getpid()
+        assert payload["instance_id"] == server.endpoint.instance_id
 
 
 def test_endpoint_file_is_removed_on_normal_shutdown(tmp_path: Path):
