@@ -59,12 +59,14 @@ def _prepare_private_runtime_directory(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     if not path.is_dir():
         raise BridgeError(f"bridge discovery path is not a directory: {path}")
-    if os.name != "nt":
-        # This directory is owned by KiCad Blocks. Tighten only this dedicated
-        # runtime directory, never a caller-provided parent of an explicit path.
-        os.chmod(path, stat.S_IRWXU)
-        if path.stat().st_mode & 0o077:
-            raise BridgeError(f"bridge directory permissions are not private: {path}")
+    # This directory is owned by KiCad Blocks. Use only the portable
+    # filesystem capability; do not branch on desktop OS identifiers.
+    chmod = getattr(os, "chmod", None)
+    if callable(chmod):
+        chmod(path, stat.S_IRWXU)
+    fchmod = getattr(os, "fchmod", None)
+    if callable(fchmod) and path.stat().st_mode & 0o077:
+        raise BridgeError(f"bridge directory permissions are not private: {path}")
 
 
 @dataclass(frozen=True, slots=True)
