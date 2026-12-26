@@ -33,13 +33,14 @@ def test_native_extension_uses_only_kua_handles_for_editor_docking():
 
     assert "KUA_DEFINE_PLUGIN_WITH_INIT" in source
     assert "context->editor_kind != KUA_EDITOR_SCHEMATIC" in source
+    assert "wxWindow* parent = native_parent.get()" in source
     assert "ui_window_get_handle(panel)" in source
     assert "ui_aui_get_manager(state->editor_window)" in source
     assert "ui_aui_add_pane" in source
     assert "ui_menu_bind" in source
     assert "catalog.search" in source
     assert "catalog.get" in source
-    assert "wxWindow*" not in source
+    assert "std::string editor_id" not in source
 
 
 def test_native_extension_keeps_product_catalog_and_repository_in_python():
