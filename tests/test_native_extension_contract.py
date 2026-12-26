@@ -40,7 +40,9 @@ def test_native_extension_uses_only_kua_handles_for_editor_docking():
     assert "ui_menu_bind" in source
     assert "catalog.search" in source
     assert "catalog.get" in source
-    assert "std::string editor_id" not in source
+    assert "state->context.editor_id" in source
+    assert "state->context.document_id" in source
+    assert "context->editor_window" in source
 
 
 def test_native_extension_keeps_product_catalog_and_repository_in_python():
