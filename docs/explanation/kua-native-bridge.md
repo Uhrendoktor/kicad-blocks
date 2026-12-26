@@ -8,15 +8,18 @@ The bridge is a separate KiCad Blocks component between the in-process native ex
 
 ## Protocol v1
 
-The first implementation uses UTF-8 JSON Lines over a TCP socket bound only to `127.0.0.1`. Each connection is a persistent session. The Python service creates a cryptographically random bearer token and can publish a per-instance endpoint record containing:
+The implementation uses UTF-8 JSON Lines over a TCP socket bound only to `127.0.0.1`. Each connection is a persistent session. The Python service creates a cryptographically random bearer token and publishes a per-instance endpoint record containing:
 
 - protocol version (`1`),
 - loopback host and ephemeral port,
 - bearer token,
 - service instance UUID,
-- service process ID.
+- Python service process ID,
+- parent KiCad process ID (`host_process_id`).
 
-The endpoint file is published atomically, with user-only POSIX file permissions. An existing endpoint path is never overwritten, so one editor instance cannot steal another instance's discovery record. Shutdown removes the endpoint only when its `instance_id` still matches the service that created it. The caller supplies a unique endpoint path; the KUA discovery adapter must select the endpoint for the active KiCad/project instance rather than assuming one global server. Existing parent-directory permissions are not changed by starting the bridge.
+By default, the Python service and native client use `~/.kicad-blocks/runtime` on all platforms. Deployments and tests may override this with the absolute `KICAD_BLOCKS_BRIDGE_DIR` environment variable. The native client scans this directory and accepts only records whose `host_process_id` matches the running KiCad process, preventing one KiCad instance from connecting to another.
+
+The endpoint file is published atomically with user-only file permissions inside a private runtime directory. An existing endpoint path is never overwritten, so one editor instance cannot steal another instance's discovery record. Shutdown removes the endpoint only when its `instance_id` still matches the service that created it.
 
 A native request has this shape:
 
@@ -56,4 +59,6 @@ The transport intentionally starts with a small allow-listed request registry. `
 
 ## Current implementation boundary
 
-The Python transport, framing, authentication, context validation, request/event routing, asynchronous service-event delivery, and endpoint lifecycle are implemented and covered by unit tests. The browser does not yet start the bridge, the KUA C++/C client is not yet implemented, and no UI is migrated in this first slice. The next slice is the native KUA browser shell plus endpoint discovery and a read-only `catalog.search`/`catalog.get` adapter. Existing Tk and raster preview paths remain in place until the corresponding native replacement passes live-editor acceptance.
+The Python transport and C++17 client are implemented. The client scans per-user endpoint files, filters them by KiCad host PID, authenticates the selected endpoint, performs a `bridge.ping` handshake, correlates asynchronous requests, receives service events on a worker thread, publishes native events and reconnects after service restarts. Requests already sent when a connection drops fail with `connection_lost`; they are not replayed. A standalone CMake integration test exercises a real C++ client against the Python server.
+
+The bridge is not yet started automatically from the Blocks action lifecycle, and the KUA extension module is not yet built or installed. No UI has migrated in this slice. The next stage is the KUA module adapter and endpoint-service lifecycle integration, followed by read-only `catalog.search`/`catalog.get` handlers and the first native dockable browser. Existing Tk and raster preview paths remain in place until the corresponding native replacements pass live-editor acceptance.
