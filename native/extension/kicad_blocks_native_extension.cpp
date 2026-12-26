@@ -217,7 +217,7 @@ void show_catalog_results(
     if (!response.ok)
     {
         clear_results(state);
-        set_status(state, wxString("Search failed: ") + wxString::FromUTF8(response.error_message));
+        set_status(state, wxString("Search failed: ") + wxString::FromUTF8(response.error_message.c_str()));
         return;
     }
 
@@ -243,7 +243,7 @@ void show_catalog_results(
         results->SetItemData(row, static_cast<long>(index));
     }
 
-    set_status(state, wxString::Format("%zu block(s) found.", state.catalog_items.size()));
+    set_status(state, wxString::FromUTF8((std::to_string(state.catalog_items.size()) + " block(s) found.").c_str()));
     if (state.catalog_items.empty())
     {
         if (wxTextCtrl* details = state.details.get())
@@ -277,7 +277,7 @@ void poll_request(EditorPanelState& state)
     {
         state.pending_kind = PendingKind::none;
         state.poll_timer.Stop();
-        set_status(state, wxString::Format("Bridge request failed: %s", error.what()));
+        set_status(state, wxString("Bridge request failed: ") + wxString::FromUTF8(error.what()));
         return;
     }
 
@@ -296,7 +296,7 @@ void poll_request(EditorPanelState& state)
             if (response.ok)
                 details->SetValue(response.result_json);
             else
-                details->SetValue(wxString("Could not load block: ") + wxString::FromUTF8(response.error_message));
+                details->SetValue(wxString("Could not load block: ") + wxString::FromUTF8(response.error_message.c_str()));
         }
         set_status(state, response.ok ? "Block details loaded." : "Could not load block details.");
     }
