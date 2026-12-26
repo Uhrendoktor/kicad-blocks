@@ -934,7 +934,126 @@ BridgeResponse MakeError(std::string id, std::string code, std::string message)
     return response;
 }
 
+bool ExtractObjectArray(std::string_view input, std::vector<std::string>& objects)
+{
+    objects.clear();
+    std::size_t position = 0;
+    while (position < input.size()
+           && (input[position] == ' ' || input[position] == '\t'
+               || input[position] == '\r' || input[position] == '\n'))
+        ++position;
+
+    if (position >= input.size() || input[position++] != '[')
+        return false;
+
+    bool in_string = false;
+    bool escaped = false;
+    int object_depth = 0;
+    std::size_t object_start = 0;
+
+    for (; position < input.size(); ++position)
+    {
+        const char ch = input[position];
+        if (in_string)
+        {
+            if (escaped)
+                escaped = false;
+            else if (ch == '\\')
+                escaped = true;
+            else if (ch == '"')
+                in_string = false;
+            continue;
+        }
+
+        if (ch == '"')
+        {
+            in_string = true;
+            continue;
+        }
+
+        if (ch == '{')
+        {
+            if (object_depth == 0)
+                object_start = position;
+            ++object_depth;
+            continue;
+        }
+
+        if (ch == '}')
+        {
+            if (object_depth <= 0)
+                return false;
+            --object_depth;
+            if (object_depth == 0)
+                objects.emplace_back(input.substr(object_start, position - object_start + 1));
+            continue;
+        }
+
+        if (ch == ']' && object_depth == 0)
+        {
+            ++position;
+            while (position < input.size()
+                   && (input[position] == ' ' || input[position] == '\t'
+                       || input[position] == '\r' || input[position] == '\n'))
+                ++position;
+            return position == input.size();
+        }
+
+        if (ch == ']' && object_depth == 0)
+            return false;
+    }
+
+    return false;
+}
+
 } // namespace
+
+bool ParseCatalogSearchItems(const std::string& result_json, std::vector<BridgeCatalogItem>& items)
+{
+    items.clear();
+
+    std::map<std::string, JsonField> response_fields;
+    if (!ParseObject(result_json, response_fields))
+        return false;
+
+    const JsonField* raw_items = FindField(response_fields, "items");
+    if (!raw_items || raw_items->type != 'a')
+        return false;
+
+    std::vector<std::string> raw_objects;
+    if (!ExtractObjectArray(raw_items->raw, raw_objects))
+        return false;
+
+    std::vector<BridgeCatalogItem> parsed_items;
+    parsed_items.reserve(raw_objects.size());
+    for (const std::string& raw_object : raw_objects)
+    {
+        std::map<std::string, JsonField> fields;
+        if (!ParseObject(raw_object, fields))
+            return false;
+
+        BridgeCatalogItem item;
+        if (!ReadStringField(fields, "block_id", item.block_id)
+            || item.block_id.empty()
+            || !ReadStringField(fields, "library_id", item.library_id)
+            || item.library_id.empty()
+            || !ReadStringField(fields, "name", item.name)
+            || item.name.empty())
+            return false;
+
+        const JsonField* description = FindField(fields, "description");
+        if (description)
+        {
+            if (description->type != 's')
+                return false;
+            item.description = description->string_value;
+        }
+        parsed_items.push_back(std::move(item));
+    }
+
+    items = std::move(parsed_items);
+    return true;
+}
 
 std::filesystem::path DefaultBridgeDirectory()
 {
