@@ -1060,7 +1060,10 @@ std::filesystem::path DefaultBridgeDirectory()
     if (const char* override_path = std::getenv("KICAD_BLOCKS_BRIDGE_DIR"))
     {
         if (*override_path != '\0')
-            return std::filesystem::path(override_path);
+        {
+            const std::filesystem::path override_directory(override_path);
+            return override_directory.is_absolute() ? override_directory : std::filesystem::path{};
+        }
     }
 
 #ifdef _WIN32
@@ -1090,6 +1093,8 @@ public:
     {
         if (m_options.endpoint_directory.empty())
             m_options.endpoint_directory = DefaultBridgeDirectory();
+        m_configuration_valid = !m_options.endpoint_directory.empty()
+                             && m_options.endpoint_directory.is_absolute();
         if (m_options.expected_host_process_id == 0)
             m_options.expected_host_process_id = CurrentProcessId();
         if (m_options.max_frame_bytes < 1024)
@@ -1104,7 +1109,7 @@ public:
     bool Start()
     {
         std::lock_guard<std::mutex> lock(m_state_mutex);
-        if (m_started || m_stopped)
+        if (m_started || m_stopped || !m_configuration_valid)
             return false;
         m_started = true;
         m_worker = std::thread([this] { Run(); });
@@ -1573,6 +1578,7 @@ private:
 
     BridgeClientOptions m_options;
     EventHandler m_event_handler;
+    bool m_configuration_valid = false;
     mutable std::mutex m_state_mutex;
     bool m_started = false;
     bool m_stopped = false;
