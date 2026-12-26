@@ -55,7 +55,12 @@ A response carries the same request ID and either a JSON result or a structured 
 
 ## Initial operation contract
 
-The transport intentionally starts with a small allow-listed request registry. `bridge.ping` is built in. Subsequent read-only browser methods will include `catalog.search` and `catalog.get`; configuration, placement, publish, and synchronization are not bridged until their request schemas have explicit editor/document identity, validation, cancellation, and failure semantics. The server does not expose arbitrary Python method invocation, shell commands, or filesystem paths supplied as executable operations.
+The transport uses a small allow-listed request registry. `bridge.ping` is built in. The Blocks service now provides two read-only methods:
+
+- `catalog.search`: case-insensitive search across block names, descriptions, pins, parameters, variants, layouts and profiles. Pagination is bounded (1–100 results per request).
+- `catalog.get`: retrieve the selected block's public metadata, pins, typed parameters, variants, layouts and profiles. When an ID appears in multiple registered libraries, the caller must include the opaque `library_id`.
+
+Catalog results intentionally omit absolute filesystem paths, implementation filenames and native handles. The catalog handler receives its allowed library roots from the service; callers cannot supply a path. Configuration, placement, publish and synchronization are not bridged until their request schemas have explicit editor/document identity, validation, cancellation and failure semantics. The server does not expose arbitrary Python method invocation, shell commands or client-supplied executable paths.
 
 ## Current implementation boundary
 
