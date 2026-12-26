@@ -67,6 +67,38 @@ from .repository import library_roots as configured_library_roots
 
 LOG = logging.getLogger("kicad_blocks")
 
+
+def _start_native_bridge_for_action(action: str):
+    """Expose the read-only native catalog while a Blocks browser/task UI is open.
+
+    The server lifetime is scoped to the existing IPC action process. Closing
+    that action removes its endpoint record; the KUA client automatically
+    returns to discovery and reconnects the next time a Blocks action runs.
+    """
+    if action not in {"manage-library", "open-hub"}:
+        return None
+
+    try:
+        from .native_bridge import NativeBridgeServer
+        from .native_bridge_catalog import register_catalog_handlers
+
+        server = NativeBridgeServer()
+        register_catalog_handlers(
+            server,
+            library_roots_provider=configured_library_roots,
+        )
+        server.start()
+        LOG.info(
+            "KUA native Blocks bridge started for KiCad PID %s (instance %s)",
+            server.endpoint.host_process_id,
+            server.endpoint.instance_id,
+        )
+        return server
+    except Exception:
+        LOG.exception("Could not start the optional KUA native Blocks bridge; retaining the Tk browser path.")
+        return None
+
+
 _KEEP_DEFAULT_VARIANT = object()
 
 
@@ -7178,6 +7210,7 @@ def run_action(action: str, *, editor_window_id: str | None = None) -> None:
     _configure_tk_theme(root)
     root.title("KiCad Blocks — Tasks" if action == "open-hub" else "KiCad Blocks")
     _attach_tk_window_to_editor(root, editor_window_id)
+    native_bridge_server = _start_native_bridge_for_action(action)
     try:
         from kipy import KiCad
 
@@ -7294,6 +7327,8 @@ def run_action(action: str, *, editor_window_id: str | None = None) -> None:
     finally:
         with contextlib.suppress(tk.TclError):
             root.destroy()
+        if native_bridge_server is not None:
+            native_bridge_server.close()
 
 
 def run() -> None:
