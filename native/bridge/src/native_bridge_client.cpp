@@ -11,6 +11,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -835,6 +836,12 @@ SocketHandle ConnectEndpoint(const Endpoint& endpoint)
         return kInvalidSocket;
     }
 
+#if defined(SO_NOSIGPIPE) && !defined(MSG_NOSIGNAL)
+    int no_sigpipe = 1;
+    (void) setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE,
+                      reinterpret_cast<const char*>(&no_sigpipe), sizeof(no_sigpipe));
+#endif
+
     if (::connect(socket, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0)
     {
         CloseSocket(socket);
@@ -989,7 +996,7 @@ public:
     {
         {
             std::lock_guard<std::mutex> lock(m_state_mutex);
-            if (!m_started || m_stopped)
+            if (!m_started)
                 return;
             m_stopped = true;
         }
@@ -1407,7 +1414,7 @@ private:
                 {
                     std::unique_lock<std::mutex> lock(m_queue_mutex);
                     m_queue_condition.wait_for(lock, m_options.discovery_interval, [this] {
-                        return m_stop_requested.load() || !m_outbound.empty();
+                        return m_stop_requested.load();
                     });
                     continue;
                 }
