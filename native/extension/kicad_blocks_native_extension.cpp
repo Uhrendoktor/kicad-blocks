@@ -15,8 +15,10 @@
 #include <atomic>
 #include <cstdint>
 #include <future>
+#include <exception>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
