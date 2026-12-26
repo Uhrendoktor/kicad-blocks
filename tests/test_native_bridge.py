@@ -541,3 +541,43 @@ def test_catalog_handler_rejects_bad_pagination_and_missing_block(tmp_path: Path
     assert invalid_limit["error"]["code"] == "invalid_limit"
     assert missing_block["ok"] is False
     assert missing_block["error"]["code"] == "not_found"
+
+
+
+def test_blocks_browser_action_starts_scoped_native_catalog_service(tmp_path: Path, monkeypatch):
+    from kicad_blocks.plugin import _start_native_bridge_for_action
+
+    monkeypatch.setenv("KICAD_BLOCKS_BRIDGE_DIR", str(tmp_path))
+    assert _start_native_bridge_for_action("configure-instance") is None
+
+    server = _start_native_bridge_for_action("manage-library")
+    assert server is not None
+    endpoint_path = server.endpoint_path
+    try:
+        assert endpoint_path is not None and endpoint_path.is_file()
+        assert server.endpoint.host_process_id == os.getppid()
+
+        connection, stream = _connect(server.endpoint)
+        try:
+            ping = _send(stream, server.endpoint, {
+                "kind": "request",
+                "id": "browser-action-ping",
+                "method": "bridge.ping",
+            })
+            search = _send(stream, server.endpoint, {
+                "kind": "request",
+                "id": "browser-action-search",
+                "method": "catalog.search",
+                "params": {"query": "", "limit": 1},
+            })
+        finally:
+            stream.close()
+            connection.close()
+    finally:
+        server.close()
+
+    assert ping["ok"] is True
+    assert ping["result"]["host_process_id"] == os.getppid()
+    assert search["ok"] is True
+    assert search["result"]["limit"] == 1
+    assert not endpoint_path.exists()
