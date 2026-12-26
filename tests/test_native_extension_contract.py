@@ -65,3 +65,5 @@ def test_native_installer_is_explicit_and_requests_user_confirmed_restart():
     assert action["show-button"] is True
     assert "register_plugin" in entrypoint
     assert "prompt_for_restart=True" in entrypoint
+    assert "KICAD_UNSTABLE_API_PROXY_DIR" in entrypoint
+    assert '"_eeschema", "_pcbnew"' in entrypoint
