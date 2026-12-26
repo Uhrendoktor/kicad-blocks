@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +48,29 @@ def main() -> None:
         )
         return
 
+    proxy_directory = Path(
+        os.environ.get(
+            "KICAD_UNSTABLE_API_PROXY_DIR",
+            str(PLUGIN_ROOT / "native" / "proxy"),
+        )
+    ).expanduser()
+    missing_proxies = [
+        module
+        for module in ("_eeschema", "_pcbnew")
+        if not any(path.is_file() for path in proxy_directory.glob(f"{module}.*"))
+    ]
+    if missing_proxies:
+        _notify(
+            "KiCad Blocks — Native integration",
+            "The matching KUA proxy binaries are missing from "
+            f"{proxy_directory}.\n\n"
+            "Provide both _eeschema and _pcbnew proxy binaries built for this exact "
+            "KiCad installation in native/proxy/, or set "
+            "KICAD_UNSTABLE_API_PROXY_DIR to their directory.",
+            error=True,
+        )
+        return
+
     try:
         from kicad_unstable_api import register_plugin
     except ImportError:
@@ -62,6 +86,7 @@ def main() -> None:
     try:
         result = register_plugin(
             plugin_dir=PLUGIN_ROOT,
+            proxy_dir=proxy_directory,
             prompt_for_restart=True,
         )
     except Exception as exc:
