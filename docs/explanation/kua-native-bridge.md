@@ -66,4 +66,25 @@ Catalog results intentionally omit absolute filesystem paths, implementation fil
 
 The Python transport and C++17 client are implemented. The client scans per-user endpoint files, filters them by KiCad host PID, authenticates the selected endpoint, performs a `bridge.ping` handshake, correlates asynchronous requests, receives service events on a worker thread, publishes native events and reconnects after service restarts. Requests already sent when a connection drops fail with `connection_lost`; they are not replayed. A standalone CMake integration test exercises a real C++ client against the Python server.
 
-The bridge is not yet started automatically from the Blocks action lifecycle, and the KUA extension module is not yet built or installed. No UI has migrated in this slice. The next stage is the KUA module adapter and endpoint-service lifecycle integration, followed by read-only `catalog.search`/`catalog.get` handlers and the first native dockable browser. Existing Tk and raster preview paths remain in place until the corresponding native replacements pass live-editor acceptance.
+The current pilot includes the KUA native module source and a first Eeschema dockable panel. The module owns only the native panel, a search/list/details view and a `BridgeClient`; it does not own Blocks data or product workflow logic. The Python service remains authoritative for library roots, manifests and catalog metadata.
+
+When the existing Blocks **Browse and Place Functional Blocks** or task hub action is open, the Python action process starts the local bridge and registers the read-only catalog handlers. Closing that action closes the bridge endpoint. This is intentionally a pilot lifetime: the native panel reconnects during the next Blocks action, and it does not keep a detached Python service running in the background.
+
+## Build and install the native pilot
+
+The native extension must be built against the exact KiCad build and wxWidgets runtime that will load it. Do not configure against an arbitrary system wxWidgets installation.
+
+From the Blocks repository root:
+
+```sh
+cmake -S native/extension -B build/native-extension \
+  -DKUA_SOURCE_DIR=/path/to/kicad-unstable-api \
+  -DKUA_WX_BUILD_CONFIG=/path/to/exact-kicad-wx-build.json
+cmake --build build/native-extension --config Release
+```
+
+The KUA CMake helper writes the platform module to `plugin/kicad-blocks/native/extensions/`. The extension manifest is `plugin/kicad-blocks/kua-plugin.toml`. Once the bootstrap package `kicad_unstable_api` is available in the KiCad Blocks IPC Python environment, invoke **Install / Update Native Blocks UI** from Eeschema. The KUA installer asks before restarting KiCad; it must not replace the loaded KIFACE while the editor is running.
+
+The native panel is an initial read-only browser. Search results come from `catalog.search`; selecting a result requests `catalog.get`. Placement, configuration, preview canvases, Properties integration and native Symbol Editor operations are not implemented in this panel yet. The existing Tk browser and raster preview workflows remain available as fallbacks until their native replacements pass live-editor acceptance.
+
+The C++ client and Python server round-trip, host-PID isolation, catalog metadata, tests, and source contracts are covered by the Blocks CI. The CMake production module still requires an exported wx build configuration from the actual target KiCad build and must be compiled and smoke-tested in that environment before the native installer action can be used.
