@@ -84,6 +84,17 @@
         "pcb"
       ],
       "entrypoint": "place_imported_layout.py"
+    },
+    {
+      "identifier": "install-native-integration",
+      "name": "Install / Update Native Blocks UI",
+      "description": "Install the KUA native dockable Blocks browser. Build the native module first; KiCad will ask to restart to activate it.",
+      "show-button": true,
+      "scopes": [
+        "schematic"
+      ],
+      "entrypoint": "entrypoints/install_native_integration.py",
+      "args": []
     }
   ]
 }
