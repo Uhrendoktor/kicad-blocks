@@ -6,6 +6,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 int main(int argc, char** argv)
 {
@@ -108,12 +109,16 @@ int main(int argc, char** argv)
         return 7;
     }
     const kicad_blocks::BridgeResponse catalog_response = catalog_future.get();
+    std::vector<kicad_blocks::BridgeCatalogItem> catalog_items;
     if (!catalog_response.ok
-        || catalog_response.result_json.find("\"name\":\"USB Power Switch\"") == std::string::npos
-        || catalog_response.result_json.find("\"library_id\"") == std::string::npos)
+        || !kicad_blocks::ParseCatalogSearchItems(catalog_response.result_json, catalog_items)
+        || catalog_items.size() != 1
+        || catalog_items.front().name != "USB Power Switch"
+        || catalog_items.front().block_id.empty()
+        || catalog_items.front().library_id.empty())
     {
         client.Stop();
-        std::cerr << "catalog search did not return the expected public block metadata\n";
+        std::cerr << "catalog search did not parse into the expected public block metadata\n";
         return 8;
     }
 
