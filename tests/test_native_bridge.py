@@ -12,11 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN))
 
-from kicad_blocks.native_bridge import (  # noqa: E402
+from kicad_blocks.native_bridge import (
+    PROTOCOL_VERSION,
     BridgeContext,
     BridgeError,
     NativeBridgeServer,
-    PROTOCOL_VERSION,
 )
 
 
