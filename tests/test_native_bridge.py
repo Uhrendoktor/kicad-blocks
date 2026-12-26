@@ -400,6 +400,18 @@ def test_native_cpp_client_discovers_host_endpoint_and_round_trips(tmp_path: Pat
         executable = build_directory / "Release" / "native_bridge_client_test.exe"
     assert executable.is_file(), f"native bridge test executable not found: {executable}"
 
+    from kicad_blocks.model import parse_pins
+    from kicad_blocks.native_bridge_catalog import register_catalog_handlers
+    from kicad_blocks.repository import create_block
+
+    library_root = tmp_path / "bridge-catalog"
+    create_block(
+        library_root,
+        "USB Power Switch",
+        parse_pins("VIN:input, GND:passive, VOUT:output"),
+        description="Power switch for USB peripherals",
+    )
+
     event_received = threading.Event()
     server_ref = {}
 
@@ -421,6 +433,7 @@ def test_native_cpp_client_discovers_host_endpoint_and_round_trips(tmp_path: Pat
         request_handlers={"bridge.test.echo": echo},
         event_handler=on_native_event,
     )
+    register_catalog_handlers(server, library_roots_provider=lambda: [library_root])
     server_ref["server"] = server
 
     with server:
