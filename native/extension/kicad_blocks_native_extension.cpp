@@ -242,8 +242,9 @@ void show_catalog_results(
     for (std::size_t index = 0; index < state.catalog_items.size(); ++index)
     {
         const auto& item = state.catalog_items[index];
-        const long row = results->InsertItem(static_cast<long>(index), item.name);
-        results->SetItem(row, 1, item.description);
+        const long row = results->InsertItem(
+            static_cast<long>(index), wxString::FromUTF8(item.name.c_str()));
+        results->SetItem(row, 1, wxString::FromUTF8(item.description.c_str()));
         results->SetItemData(row, static_cast<long>(index));
     }
 
@@ -298,7 +299,7 @@ void poll_request(EditorPanelState& state)
         if (wxTextCtrl* details = state.details.get())
         {
             if (response.ok)
-                details->SetValue(response.result_json);
+                details->SetValue(wxString::FromUTF8(response.result_json.c_str()));
             else
                 details->SetValue(wxString("Could not load block: ") + wxString::FromUTF8(response.error_message.c_str()));
         }
