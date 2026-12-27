@@ -263,6 +263,10 @@ def _layout_manager_state(record):
             ]
         if not links:
             links = ["Default"]
+        if item["id"] == default_layout_id and "default" not in {
+            link.casefold() for link in links
+        }:
+            links.append("Default")
         for value, linked in variant_layouts.items():
             if linked == item["id"] and value.casefold() not in {
                 link.casefold() for link in links
