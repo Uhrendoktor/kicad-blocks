@@ -327,6 +327,18 @@ def test_property_grid_worker_rows_cache_only_declared_edit_schema(monkeypatch):
     assert browser["_validate_property_change"](parameter_row, "1\\n2") is False
     assert set(schema) == {variant_row, layout_row, parameter_row}
 
+    untrusted_payload = dict(payload)
+    untrusted_payload["fields"] = [
+        *payload["fields"],
+        {
+            "field_name": "UNRELATED_SECRET",
+            "label": "Secret",
+            "value": "must-not-appear",
+        },
+    ]
+    with pytest.raises(ValueError, match="undeclared Blocks field"):
+        browser["_worker_result_rows"](untrusted_payload)
+
 
 def test_instance_configuration_worker_result_is_bounded_and_request_scoped(monkeypatch, tmp_path):
     import json
