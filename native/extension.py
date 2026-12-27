@@ -76,7 +76,7 @@ def on_selection_changed():
 def _selection_overview(items):
     """Format copied KUA identities for the browser's read-only details control."""
     if not items:
-        return "Current KiCad selection\\nNo items selected."
+        return "Current KiCad selection\nNo items selected."
     lines = ["Current KiCad selection"]
     if len(items) == 1:
         item = items[0]
@@ -86,7 +86,7 @@ def _selection_overview(items):
             f"Document UUID: {item.document_uuid}",
             f"Sheet path: {item.sheet_path or '(none)'}",
         ))
-        return "\\n".join(lines)
+        return "\n".join(lines)
 
     type_counts = {}
     for item in items:
@@ -97,7 +97,7 @@ def _selection_overview(items):
     lines.extend(f"{item.item_class}: {item.uuid}" for item in items[:8])
     if len(items) > 8:
         lines.append(f"... and {len(items) - 8} more")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def _refresh_details(items=None, *, selection_unavailable=False):
@@ -106,13 +106,13 @@ def _refresh_details(items=None, *, selection_unavailable=False):
         return
 
     if selection_unavailable:
-        selection_text = "Current KiCad selection\\nSelection details are temporarily unavailable."
+        selection_text = "Current KiCad selection\nSelection details are temporarily unavailable."
     else:
         if items is None:
             try:
                 items = kua.current_editor.selection()
             except Exception:  # noqa: BLE001 - report the transient state in the details panel.
-                selection_text = "Current KiCad selection\\nSelection details are temporarily unavailable."
+                selection_text = "Current KiCad selection\nSelection details are temporarily unavailable."
                 items = None
         if items is not None:
             selection_text = _selection_overview(items)
@@ -123,7 +123,7 @@ def _refresh_details(items=None, *, selection_unavailable=False):
         block_text = "No block selected. Choose a block from the library to inspect it."
     else:
         manifest = _selected.manifest
-        block_text = "\\n\\n".join(filter(None, (
+        block_text = "\n\n".join(filter(None, (
             _selected.name,
             manifest.get("description"),
             plugin._block_overview_text(_selected),
@@ -134,7 +134,7 @@ def _refresh_details(items=None, *, selection_unavailable=False):
         variants = [f"Default · {default}" if default else "Default", *variants]
         layouts = [item.get("name") or item["file"] for item in plugin._layout_choices(_selected)]
 
-    _ui.details(f"{selection_text}\\n\\n{block_text}", variants, layouts)
+    _ui.details(f"{selection_text}\n\n{block_text}", variants, layouts)
 
 def on_editor_reset():
     """Detach native UI and discard this editor's Python-side record snapshot.
