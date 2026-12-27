@@ -771,8 +771,6 @@ def _manage_layout_assign(value):
 def _manage_facade_geometry():
     """Edit project-local facade pin geometry using native dialogs only."""
 
-    global _selected
-
     if _selected is None:
         _ui.show_browser()
         raise ValueError("Select a block in the native library browser first.")
