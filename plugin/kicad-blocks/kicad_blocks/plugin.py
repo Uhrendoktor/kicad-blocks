@@ -752,6 +752,61 @@ def _configuration_updates_for_field(
     return updates
 
 
+def _configuration_updates_for_field(
+    schematic, instance, block, field_name: str, proposed_value: str
+) -> dict[str, str]:
+    """Validate a declared field edit and expand it to one atomic instance update."""
+    manifest = block.manifest
+    value = str(proposed_value)
+    parameters = manifest.get("parameters") or []
+    profiles = manifest.get("profiles") or []
+    layouts = _layout_choices(block)
+
+    if field_name == VARIANT_FIELD_NAME:
+        resolved = _resolve_variant_text(
+            value,
+            schematic.get_project(),
+            _sheet_variables_for_symbol(schematic, instance),
+        )
+        if resolved:
+            resolve_variant_implementation(manifest, resolved)
+        updates = {VARIANT_FIELD_NAME: value}
+    elif field_name == PROFILE_FIELD_NAME:
+        if not value:
+            return {PROFILE_FIELD_NAME: ""}
+        resolved = resolve_profile_configuration(manifest, value)
+        updates = {PROFILE_FIELD_NAME: str(resolved["id"])}
+        if manifest.get("variants"):
+            updates[VARIANT_FIELD_NAME] = str(resolved.get("variant") or "")
+        if layouts:
+            updates[LAYOUT_FIELD_NAME] = str(resolved.get("layout") or "")
+        for parameter_name, normalized in resolved["parameters"].items():
+            updates[parameter_field_name(parameter_name)] = str(normalized)
+    elif field_name == LAYOUT_FIELD_NAME:
+        choices = {
+            str(item.get("id") or item.get("name") or "").casefold()
+            for item in layouts
+        }
+        if not value or value.casefold() not in choices:
+            raise ValueError("Select one of the declared PCB layout alternatives.")
+        updates = {LAYOUT_FIELD_NAME: value}
+    elif field_name.startswith(PARAMETER_FIELD_PREFIX):
+        parameter_name = field_name[len(PARAMETER_FIELD_PREFIX):]
+        definitions = {str(item.get("name", "")): item for item in parameters}
+        definition = definitions.get(parameter_name)
+        if definition is None:
+            raise ValueError(f"Unknown block parameter field {field_name!r}.")
+        normalized = resolve_parameter_values(parameters, {parameter_name: value})[parameter_name]
+        updates = {field_name: normalized}
+    else:
+        raise ValueError(f"Field {field_name!r} is not a declared Blocks configuration property.")
+
+    # A direct manual edit no longer represents one of the named profiles.
+    if field_name != PROFILE_FIELD_NAME and profiles:
+        updates[PROFILE_FIELD_NAME] = ""
+    return updates
+
+
 def _update_schematic_item_checked(schematic, instance) -> None:
     """Update one schematic item and inspect KiCad's per-item IPC status.
 
