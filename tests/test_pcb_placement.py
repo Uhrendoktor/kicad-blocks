@@ -165,6 +165,15 @@ class PcbPlacementManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicated"):
             read_pcb_placement_manifest(self.board_path)
 
+    def test_duplicate_live_board_item_ids_refuse_ambiguous_move(self):
+        placement = {"item_uuids": [self.first]}
+        board = FakeBoard([self.first, self.first])
+
+        with self.assertRaisesRegex(ValueError, "duplicate board-item KIID"):
+            move_placement_at_cursor(board, placement)
+
+        self.assertIsNone(board.moved)
+
     def test_missing_board_item_refuses_partial_move(self):
         board = FakeBoard([self.first])
         placement = {"item_uuids": [self.first, self.second]}
