@@ -307,7 +307,7 @@ std::string read_builtin_field_value(const KUA_HostApi* host, kua::editor_frame_
     if (required > maximum_field_bytes)
         return "Value too long";
 
-    std::vector<char> buffer(static_cast<std::size_t>(required) + 1, '\\0');
+    std::vector<char> buffer(static_cast<std::size_t>(required) + 1, '\0');
     std::int32_t confirmed_found = 0;
     const std::int32_t copied =
         read(frame.value(), scope.document_uuid.c_str(), scope.sheet_path.c_str(), item.item.uuid.c_str(),
