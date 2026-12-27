@@ -285,10 +285,12 @@ void probe(const char* path)
         wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.section.implementation", panel), wxStaticText);
     auto* layout_heading =
         wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.section.pcb-layout", panel), wxStaticText);
-    auto* overview =
-        wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.overview", panel), wxStaticText);
     auto* overview_scroll =
         wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.overview-scroll", panel), wxScrolledWindow);
+    auto* overview = overview_scroll
+                         ? wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.overview", overview_scroll),
+                                         wxStaticText)
+                         : nullptr;
     check(blocks_heading && blocks_heading->GetLabel() == "Blocks" &&
               result_count && result_count->GetLabel() == "2 blocks" &&
               overview_heading && implementation_heading && layout_heading,
