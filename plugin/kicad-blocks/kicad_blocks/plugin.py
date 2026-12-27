@@ -643,7 +643,7 @@ def _instance_configuration_snapshot(
         "item_uuid": actual_uuid,
         "block_id": str(manifest.get("block_id") or ""),
         "revision": str(manifest.get("revision") or ""),
-        "block_name": str(record_name(block)),
+        "block_name": str(getattr(block, "name", "") or ""),
         "fields": rows,
     }
 
