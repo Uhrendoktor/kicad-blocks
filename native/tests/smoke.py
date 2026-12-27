@@ -64,6 +64,7 @@ with tempfile.TemporaryDirectory() as home:
         "    temporary = output.with_name(output.name + '.tmp')\n"
         "    temporary.write_text(json.dumps(payload), encoding='utf-8')\n"
         "    temporary.replace(output)\n"
+        "else:\n"
         "    result = Path.home() / 'result.tmp'\n"
         "    result.write_text(json.dumps([os.environ['KUA_APPEARANCE'], *args]))\n"
         "    result.rename(result.with_suffix('.json'))\n"
