@@ -80,20 +80,20 @@ def _choose_placement(placements: list[dict[str, Any]]) -> dict[str, Any] | None
     return selected["placement"]
 
 
-def _show_error(error: Exception) -> None:
+def _show_error(error: Exception, *, title: str = "KiCad Blocks — PCB placement") -> None:
     try:
         import tkinter as tk
         from tkinter import messagebox
 
         root = tk.Tk()
         root.withdraw()
-        messagebox.showerror("KiCad Blocks — PCB placement", str(error), parent=root)
+        messagebox.showerror(title, str(error), parent=root)
         root.destroy()
     except (ImportError, RuntimeError):
-        print(f"KiCad Blocks PCB placement failed: {error}")
+        print(f"{title} failed: {error}")
 
 
-def main() -> None:
+def main(*, expected_board: Path | None = None) -> None:
     try:
         from kipy import KiCad
 
@@ -103,6 +103,8 @@ def main() -> None:
             raise RuntimeError("No PCB board is open in PCB Editor.")
 
         board_path = _active_board_path(board)
+        if expected_board is not None and board_path != expected_board.resolve():
+            raise RuntimeError("The active PCB changed before placement.")
         manifest = read_pcb_placement_manifest(board_path)
         placement = _choose_placement(manifest["placements"])
         if placement is None:

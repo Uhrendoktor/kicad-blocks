@@ -1,0 +1,9 @@
+[project]
+name = "kicad-blocks"
+version = "1.1.0"
+
+[tool.kicad-unstable-api]
+manifest-version = 1
+extension-id = "org.uhrendoktor.kicadblocks"
+kua-version = "0.1.0"
+extension-modules = ["native/extensions/kicad_blocks_native"]

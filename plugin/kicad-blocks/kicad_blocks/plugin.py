@@ -431,17 +431,57 @@ _LAST_LIBRARY_RELOAD_WARNING: str | None = None
 _LAST_LIBRARY_RELOAD_OK = True
 
 
+def _load_new_catalog(schematic):
+    """Refresh a first-use KBlocks row in the running project's library manager."""
+    from kipy.errors import LibraryCommandError
+    from kipy.kicad import LibraryCommandStatus, LibraryTableScope, LibraryType
+    from kipy.proto.common.commands import library_commands_pb2 as commands
+
+    folder = project_directory(schematic)
+    relative = Path(".kicad_blocks") / LIBRARY_CATALOG_NAME
+    uri = "${KIPRJMOD}/" + relative.as_posix()
+    scope = LibraryTableScope.LTS_PROJECT
+    request = commands.GetLibraryTable(scope=scope, type=LibraryType.LT_SYMBOL)
+    table = schematic.client.send(request, commands.LibraryTableResponse)
+    if not (folder / relative).is_file() or Path(table.table.path).resolve() != folder / "sym-lib-table":
+        raise RuntimeError("The live project does not match the generated library table.")
+    row = next((r for r in table.rows if r.nickname == LIBRARY_NICKNAME), None)
+    if row is None:
+        command = commands.AddLibraryTableEntry(scope=scope)
+        command.entry.type = request.type
+        command.entry.nickname = LIBRARY_NICKNAME
+        command.entry.uri = uri
+        command.entry.description = "KiCad Blocks — all registered functional-block libraries"
+    else:
+        # KiCad can discover the on-disk row lazily, after ReloadLibrary
+        # missed it. Preserve its options and never enable or redirect a row.
+        if row.disabled or row.uri != uri:
+            raise RuntimeError("The existing KBlocks row is disabled or points to a different catalog.")
+        command = commands.UpdateLibraryTableEntry(scope=scope, entry=row)
+    result = schematic.client.send(command, LibraryCommandStatus)
+    if result.code != LibraryCommandStatus.LCS_OK:
+        raise LibraryCommandError(result.error_message, code=result.code)
+
+
 def _reload_symbol_library(kicad, nickname: str) -> bool:
     """Reload a project library using GUI-supported commands only."""
     global _LAST_LIBRARY_RELOAD_WARNING, _LAST_LIBRARY_RELOAD_OK
-    from kipy.errors import LibraryCommandError
+    from kipy.errors import ApiError, LibraryCommandError
+    from kipy.kicad import LibraryCommandStatus, LibraryTableScope, LibraryType
 
     _LAST_LIBRARY_RELOAD_WARNING = None
     _LAST_LIBRARY_RELOAD_OK = True
     try:
-        # LT_SYMBOL=1; LTS_PROJECT=2. LoadAllLibraries is headless-only.
-        kicad.reload_library(type=1, scope=2, nicknames=[nickname])
-        statuses = kicad.wait_for_libraries(types=[1], scope=2, timeout_s=60.0)
+        symbols = LibraryType.LT_SYMBOL
+        project = LibraryTableScope.LTS_PROJECT
+        try:
+            kicad.reload_library(type=symbols, scope=project, nicknames=[nickname])
+        except LibraryCommandError as exc:
+            if exc.code != LibraryCommandStatus.LCS_NOT_FOUND or nickname != LIBRARY_NICKNAME:
+                raise
+            _load_new_catalog(kicad.get_schematic())
+            kicad.reload_library(type=symbols, scope=project, nicknames=[nickname])
+        statuses = kicad.wait_for_libraries(types=[symbols], scope=project, timeout_s=60.0)
         status_items = statuses if isinstance(statuses, (list, tuple)) else ()
         errors = [
             item.error_message for item in status_items
@@ -451,12 +491,11 @@ def _reload_symbol_library(kicad, nickname: str) -> bool:
         if errors:
             raise RuntimeError("; ".join(str(error) for error in errors))
         return True
-    except (LibraryCommandError, RuntimeError, TimeoutError) as exc:
+    except (ApiError, RuntimeError, TimeoutError) as exc:
         _LAST_LIBRARY_RELOAD_OK = False
         _LAST_LIBRARY_RELOAD_WARNING = (
             f"The block and project library table were saved, but Eeschema could not "
-            f"reload {nickname!r}: {exc}. Save the project and restart Eeschema to "
-            "load the updated block library."
+            f"reload {nickname!r}: {exc}"
         )
         LOG.warning(_LAST_LIBRARY_RELOAD_WARNING)
         return False
@@ -2562,6 +2601,14 @@ def _is_unsupported_schematic_move_error(exc: Exception) -> bool:
     )
 
 
+def place_library_record(record, kicad, project_dir, roots, editor_window_id=None):
+    """Use one registration, reload and placement path for both browsers."""
+    _register_block(project_dir, record, kicad, roots)
+    if not _LAST_LIBRARY_RELOAD_OK:
+        return None
+    return _start_native_symbol_placement(kicad, editor_window_id, str(record.manifest["symbol_name"]))
+
+
 def _start_native_symbol_placement(
     kicad,
     _editor_window_id: str | None,
@@ -2700,7 +2747,7 @@ def _preferred_library_selection(visible_records: list, selected_record):
     if selected_record is not None:
         selected_id = str(selected_record.manifest.get("block_id", ""))
         for record in visible_records:
-            if str(record.manifest.get("block_id", "")) == selected_id:
+            if record.path == selected_record.path and str(record.manifest.get("block_id", "")) == selected_id:
                 return record
     return visible_records[0]
 
@@ -5065,6 +5112,7 @@ def _show_library_browser(
     project_dir: Path,
     library_root: Path | list[Path],
     editor_window_id: str | None,
+    initial_record=None,
 ) -> None:
     """Show every registered block library in one KiCad-themed browser."""
     window._kicad_ui_screen_id = "functional-block-library"
@@ -5285,7 +5333,7 @@ def _show_library_browser(
     details_scroll.pack(side="right", fill="y")
     details.configure(state="disabled")
     _bind_mousewheel(details, lambda amount: details.yview_scroll(amount, "units"))
-    selected_record = [None]
+    selected_record = [initial_record]
     selected_project_catalog = [None]
     schematic_pages = [[]]
     implementation_choices = [{}]
@@ -5602,16 +5650,13 @@ def _show_library_browser(
         if record is None:
             return
         try:
-            _register_block(project_dir, record, kicad, current_roots[0])
-            if not _LAST_LIBRARY_RELOAD_OK:
-                notice_value.set(
-                    _LAST_LIBRARY_RELOAD_WARNING
-                    or "The project library is saved, but Eeschema has not reloaded it. Restart Eeschema before placing."
-                )
-                return
-            _placed, cursor_attached = _start_native_symbol_placement(
-                kicad, editor_window_id, str(record.manifest["symbol_name"])
+            placement = place_library_record(
+                record, kicad, project_dir, current_roots[0], editor_window_id
             )
+            if placement is None:
+                notice_value.set(_LAST_LIBRARY_RELOAD_WARNING or "Eeschema could not reload the library.")
+                return
+            _placed, cursor_attached = placement
         except Exception as exc:
             LOG.exception("Schematic IPC block placement failed")
             notice_value.set(f"Placement could not complete: {exc}")
@@ -6797,53 +6842,15 @@ def _apply_selected_block_pcb_layouts(
         "The original board and project settings were not modified.")
 
 
-def _show_action_hub(
-    root,
-    kicad=None,
-    schematic=None,
-    project_dir: Path | None = None,
-    library_paths: list[Path] | None = None,
-):
-    """Show the legacy grouped panel with live selection-aware action states."""
-    _configure_tk_theme(root, kicad)
-    root._kicad_ui_screen_id = "task-hub"
-    root.title("KiCad Blocks — Legacy Tasks")
-
-    if schematic is None and kicad is not None:
-        schematic = kicad.get_schematic()
-    if project_dir is None and schematic is not None:
-        with contextlib.suppress(Exception):
-            project_dir = project_directory(schematic)
-    if library_paths is None:
-        library_paths = configured_library_roots()
-    library_paths = _library_roots_for(library_paths) if library_paths else []
-
-    outer = ttk.Frame(root, padding=12)
-    outer.pack(fill="both", expand=True)
-    ttk.Label(
-        outer,
-        text="KiCad Blocks",
-        font=("TkDefaultFont", 14, "bold"),
-    ).pack(anchor="w", pady=(0, 2))
-    ttk.Label(
-        outer,
-        text="Legacy compatibility panel · use the Functional Block Library for create, place, and publish.",
-        style="Muted.TLabel",
-        wraplength=680,
-    ).pack(anchor="w", pady=(0, 7))
-
-    from .ui_components import FlatTabControl
-
-    tabs = FlatTabControl(outer, contract_id="task-hub.views")
-    tabs.pack(fill="both", expand=True)
-
-    groups = [
+def action_groups():
+    """Shared command labels, help, action IDs and icons for both editor integrations."""
+    return [
         (
             "Use & build",
             [
                 (
                     "Browse and place blocks",
-                    "Browse registered libraries, preview a block, and start native cursor placement.",
+                    "Browse registered libraries, preview a block, and place it in the active sheet.",
                     "manage-library",
                     "libraries",
                 ),
@@ -6932,6 +6939,47 @@ def _show_action_hub(
             ],
         ),
     ]
+
+
+def _show_action_hub(
+    root,
+    kicad=None,
+    schematic=None,
+    project_dir: Path | None = None,
+    library_paths: list[Path] | None = None,
+):
+    """Show the legacy grouped panel with live selection-aware action states."""
+    _configure_tk_theme(root, kicad)
+    root._kicad_ui_screen_id = "task-hub"
+    root.title("KiCad Blocks — Legacy Tasks")
+
+    if schematic is None and kicad is not None:
+        schematic = kicad.get_schematic()
+    if project_dir is None and schematic is not None:
+        with contextlib.suppress(Exception):
+            project_dir = project_directory(schematic)
+    if library_paths is None:
+        library_paths = configured_library_roots()
+    library_paths = _library_roots_for(library_paths) if library_paths else []
+
+    outer = ttk.Frame(root, padding=12)
+    outer.pack(fill="both", expand=True)
+    ttk.Label(
+        outer,
+        text="KiCad Blocks",
+        font=("TkDefaultFont", 14, "bold"),
+    ).pack(anchor="w", pady=(0, 2))
+    ttk.Label(
+        outer,
+        text="Legacy compatibility panel · use the Functional Block Library for create, place, and publish.",
+        style="Muted.TLabel",
+        wraplength=680,
+    ).pack(anchor="w", pady=(0, 7))
+
+    from .ui_components import FlatTabControl
+
+    tabs = FlatTabControl(outer, contract_id="task-hub.views")
+    tabs.pack(fill="both", expand=True)
 
     buttons: dict[str, object] = {}
     status_value = tk.StringVar(
@@ -7068,7 +7116,7 @@ def _show_action_hub(
         root.destroy()
         run_action(selected_action)
 
-    for tab_name, actions in groups:
+    for tab_name, actions in action_groups():
         tab = ttk.Frame(tabs, padding=(8, 7))
         tabs.add(tab, text=tab_name)
         tab.columnconfigure(0, weight=1, uniform="task-actions")
@@ -7144,29 +7192,15 @@ def _show_action_hub(
     return tabs
 
 
-def run_action(action: str, *, editor_window_id: str | None = None) -> None:
+def run_action(action: str, *, editor_window_id: str | None = None, client=None, initial_record=None) -> None:
     """Run one operation from the task hub or KiCad's PCB Editor action."""
     # Older installations may still invoke this identifier; route it to the
     # one library-browser selection and placement workflow.
     if action == "place-block":
         action = "manage-library"
 
-    valid_actions = {
-        "open-hub",
-        "manage-library",
-        "create-block",
-        "open-implementation",
-        "configure-instance",
-        "make-local-copy",
-        "synchronize-local-copy",
-        "edit-facade",
-        "publish-block",
-        "recursive-bom",
-        "recursive-erc",
-        "validate-libraries",
-        "apply-pcb-layout",
-        "apply-multiple-pcb-layouts",
-    }
+    valid_actions = {item[2] for _, group in action_groups() for item in group}
+    valid_actions.add("open-hub")
     if action not in valid_actions:
         raise ValueError(f"Unknown KiCad Blocks action: {action!r}")
 
@@ -7181,7 +7215,7 @@ def run_action(action: str, *, editor_window_id: str | None = None) -> None:
     try:
         from kipy import KiCad
 
-        kicad = KiCad()
+        kicad = client if client is not None else KiCad()
         _configure_tk_theme(root, kicad)
         if action == "open-hub":
             schematic = kicad.get_schematic()
@@ -7206,7 +7240,7 @@ def run_action(action: str, *, editor_window_id: str | None = None) -> None:
 
         if action == "manage-library":
             _show_library_browser(
-                root, schematic, kicad, project_dir, library_paths, editor_window_id
+                root, schematic, kicad, project_dir, library_paths, editor_window_id, initial_record
             )
             root.mainloop()
             return
