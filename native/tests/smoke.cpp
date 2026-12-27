@@ -1,6 +1,6 @@
 // Exercise the packaged extension through KUA's production loader. Only the
-// editor frame and the empty selection come from this standalone wx app.
-// This host maps KUA's AUI calls to a frame sizer; live KiCad owns the real manager.
+// editor frame and empty selection are supplied by this standalone wx app.
+// The smoke host uses a real wxAuiManager and wxPopupMenu for native UI behavior.
 #include "python_bridge.hpp"
 #include <wx/wx.h>
 #include <wx/aui/aui.h>
