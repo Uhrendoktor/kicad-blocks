@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -100,7 +101,7 @@ def test_native_library_change_preserves_data_and_default_semantics(monkeypatch,
     replacement.mkdir()
     (replacement / "new-data.txt").write_text("new folder", encoding="utf-8")
 
-    native._change_library_root(__import__("json").dumps([str(first), str(replacement)]))
+    native._change_library_root(json.dumps([str(first), str(replacement)]))
 
     roots = repository.library_roots()
     assert first.resolve() not in roots
