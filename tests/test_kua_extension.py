@@ -101,9 +101,10 @@ def test_instance_configuration_snapshot_only_returns_declared_fields(monkeypatc
         user_fields=[
             SimpleNamespace(name=plugin.VARIANT_FIELD_NAME, text=SimpleNamespace(value="variant-low")),
             SimpleNamespace(name=plugin.PROFILE_FIELD_NAME, text=SimpleNamespace(value="profile-quiet")),
+            SimpleNamespace(name=plugin.LAYOUT_FIELD_NAME, text=SimpleNamespace(value="compact")),
             SimpleNamespace(
                 name=plugin.parameter_field_name("frequency"),
-                text=SimpleNamespace(value="250 kHz"),
+                text=SimpleNamespace(value="250"),
             ),
             SimpleNamespace(name="UNRELATED_SECRET", text=SimpleNamespace(value="must-not-leak")),
         ],
@@ -113,14 +114,21 @@ def test_instance_configuration_snapshot_only_returns_declared_fields(monkeypatc
         manifest={
             "block_id": "block-123",
             "revision": "revision-456",
-            "variants": [{"value": "low"}],
-            "profiles": [{"id": "quiet"}],
-            "parameters": [{"name": "frequency", "label": "Switching frequency"}],
+            "variants": [{"value": "low", "file": "low.kicad_sch"}],
+            "profiles": [{"id": "quiet", "name": "Quiet"}],
+            "parameters": [
+                {"name": "frequency", "label": "Switching frequency", "type": "integer",
+                 "default": "100", "description": "Clock frequency"},
+            ],
         },
     )
+    layouts = [
+        {"id": "compact", "name": "Compact", "file": "compact.kicad_pcb"},
+        {"id": "dense", "name": "Dense", "file": "dense.kicad_pcb"},
+    ]
     monkeypatch.setattr(plugin, "_selected_symbol", lambda _schematic: instance)
     monkeypatch.setattr(plugin, "_block_record_for_instance", lambda *_args: block)
-    monkeypatch.setattr(plugin, "_layout_choices", lambda _block: [])
+    monkeypatch.setattr(plugin, "_layout_choices", lambda _block: layouts)
 
     snapshot = plugin._instance_configuration_snapshot(
         object(), tmp_path, [], "SELECTED-INSTANCE"
@@ -130,23 +138,170 @@ def test_instance_configuration_snapshot_only_returns_declared_fields(monkeypatc
     assert snapshot["block_id"] == "block-123"
     assert snapshot["revision"] == "revision-456"
     assert snapshot["block_name"] == "Buck Converter"
-    assert snapshot["fields"] == [
-        {
-            "field_name": plugin.VARIANT_FIELD_NAME,
-            "label": "Implementation variant",
-            "value": "variant-low",
-        },
-        {
-            "field_name": plugin.PROFILE_FIELD_NAME,
-            "label": "Configuration profile",
-            "value": "profile-quiet",
-        },
-        {
-            "field_name": plugin.parameter_field_name("frequency"),
-            "label": "Parameter · Switching frequency",
-            "value": "250 kHz",
-        },
+    fields = {item["field_name"]: item for item in snapshot["fields"]}
+    assert set(fields) == {
+        plugin.VARIANT_FIELD_NAME,
+        plugin.PROFILE_FIELD_NAME,
+        plugin.LAYOUT_FIELD_NAME,
+        plugin.parameter_field_name("frequency"),
+    }
+    assert fields[plugin.VARIANT_FIELD_NAME]["choices"] == ["low"]
+    assert fields[plugin.VARIANT_FIELD_NAME]["editable"] is True
+    assert fields[plugin.VARIANT_FIELD_NAME]["kind"] == "variant"
+    assert fields[plugin.PROFILE_FIELD_NAME]["choices"] == ["quiet"]
+    assert fields[plugin.LAYOUT_FIELD_NAME]["choices"] == ["compact", "dense"]
+    parameter = fields[plugin.parameter_field_name("frequency")]
+    assert parameter["kind"] == "parameter"
+    assert parameter["editable"] is True
+    assert parameter["parameter"] == {
+        "name": "frequency",
+        "label": "Switching frequency",
+        "type": "integer",
+        "default": "100",
+        "description": "Clock frequency",
+    }
+    assert all("must-not-leak" not in repr(item) for item in snapshot["fields"])
+
+
+def test_configuration_field_edits_expand_profile_and_validate_typed_values(monkeypatch):
+    layouts = [
+        {"id": "compact", "name": "Compact", "file": "compact.kicad_pcb"},
+        {"id": "dense", "name": "Dense", "file": "dense.kicad_pcb"},
     ]
+    block = SimpleNamespace(
+        manifest={
+            "implementation_file": "main.kicad_sch",
+            "default_variant": "low",
+            "variants": [
+                {"value": "low", "file": "low.kicad_sch"},
+                {"value": "high", "file": "high.kicad_sch"},
+            ],
+            "profiles": [
+                {
+                    "id": "quiet",
+                    "name": "Quiet",
+                    "variant": "low",
+                    "parameters": {"frequency": "250"},
+                    "layout": "compact",
+                },
+            ],
+            "parameters": [
+                {"name": "frequency", "type": "integer", "default": "100"},
+            ],
+        }
+    )
+    schematic = SimpleNamespace(get_project=lambda: object())
+    instance = SimpleNamespace()
+    monkeypatch.setattr(plugin, "_layout_choices", lambda _block: layouts)
+    monkeypatch.setattr(plugin, "_resolve_variant_text", lambda value, *_args: str(value).strip())
+    monkeypatch.setattr(plugin, "_sheet_variables_for_symbol", lambda *_args: {})
+
+    profile_updates = plugin._configuration_updates_for_field(
+        schematic, instance, block, plugin.PROFILE_FIELD_NAME, "quiet"
+    )
+    assert profile_updates == {
+        plugin.PROFILE_FIELD_NAME: "quiet",
+        plugin.VARIANT_FIELD_NAME: "low",
+        plugin.LAYOUT_FIELD_NAME: "compact",
+        plugin.parameter_field_name("frequency"): "250",
+    }
+
+    manual_parameter = plugin._configuration_updates_for_field(
+        schematic, instance, block, plugin.parameter_field_name("frequency"), "300"
+    )
+    assert manual_parameter == {
+        plugin.parameter_field_name("frequency"): "300",
+        plugin.PROFILE_FIELD_NAME: "",
+    }
+
+    manual_variant = plugin._configuration_updates_for_field(
+        schematic, instance, block, plugin.VARIANT_FIELD_NAME, "high"
+    )
+    assert manual_variant == {
+        plugin.VARIANT_FIELD_NAME: "high",
+        plugin.PROFILE_FIELD_NAME: "",
+    }
+
+    manual_layout = plugin._configuration_updates_for_field(
+        schematic, instance, block, plugin.LAYOUT_FIELD_NAME, "dense"
+    )
+    assert manual_layout == {
+        plugin.LAYOUT_FIELD_NAME: "dense",
+        plugin.PROFILE_FIELD_NAME: "",
+    }
+
+    with pytest.raises(ValueError, match="Unknown KB_VARIANT"):
+        plugin._configuration_updates_for_field(
+            schematic, instance, block, plugin.VARIANT_FIELD_NAME, "missing"
+        )
+    with pytest.raises(ValueError, match="PCB layout"):
+        plugin._configuration_updates_for_field(
+            schematic, instance, block, plugin.LAYOUT_FIELD_NAME, "missing"
+        )
+    with pytest.raises(ValueError, match="Unknown block profile"):
+        plugin._configuration_updates_for_field(
+            schematic, instance, block, plugin.PROFILE_FIELD_NAME, "missing"
+        )
+    with pytest.raises(ValueError, match="integer"):
+        plugin._configuration_updates_for_field(
+            schematic, instance, block, plugin.parameter_field_name("frequency"), "not-an-integer"
+        )
+
+
+def test_property_grid_worker_rows_cache_only_declared_edit_schema(monkeypatch):
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser["_properties_context"] = {
+        "document_path": "/tmp/project.kicad_sch",
+        "document_uuid": "document-uuid",
+        "sheet_path": "/root/child",
+        "item_uuid": "selected-instance",
+        "block_id": "block-123",
+        "revision": "revision-456",
+    }
+    payload = {
+        "block_name": "Buck Converter",
+        "block_id": "block-123",
+        "revision": "revision-456",
+        "fields": [
+            {
+                "field_name": plugin.VARIANT_FIELD_NAME,
+                "label": "Implementation variant",
+                "value": "low",
+                "kind": "variant",
+                "choices": ["low", "high"],
+                "editable": True,
+            },
+            {
+                "field_name": plugin.parameter_field_name("frequency"),
+                "label": "Parameter · Frequency",
+                "value": "250",
+                "kind": "parameter",
+                "parameter": {"name": "frequency", "type": "integer", "default": "100"},
+                "editable": True,
+            },
+            {
+                "field_name": "UNRELATED_SECRET",
+                "label": "Secret",
+                "value": "must-not-appear",
+            },
+        ],
+    }
+    payload["fields"].pop()
+
+    rows = browser["_worker_result_rows"](payload)
+    assert len(rows) == 4
+    schema = browser["_properties_schema"]
+    variant_row = next(name for name, *_ in rows if name.startswith("kicad_blocks_cfg_field_"))
+    parameter_row = next(
+        name for name, *_ in rows
+        if name.startswith("kicad_blocks_cfg_field_") and name != variant_row
+    )
+    assert browser["_validate_property_change"](variant_row, "high") is True
+    assert browser["_validate_property_change"](variant_row, "missing") is False
+    assert browser["_validate_property_change"](parameter_row, "300") is True
+    assert browser["_validate_property_change"](parameter_row, "not-an-integer") is False
+    assert browser["_validate_property_change"](parameter_row, "1\\n2") is False
+    assert set(schema) == {variant_row, parameter_row}
 
 
 def test_instance_configuration_worker_result_is_bounded_and_request_scoped(monkeypatch, tmp_path):
