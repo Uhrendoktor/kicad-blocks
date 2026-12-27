@@ -403,7 +403,7 @@ def _handle_worker_result(raw_payload):
         warning = payload.get("warning")
         saved = payload.get("saved", True)
         if not isinstance(saved, bool):
-            raise ValueError("The configuration worker returned an invalid save status.")
+            raise TypeError("The configuration worker returned an invalid save status.")
         if warning is not None:
             if not isinstance(warning, str):
                 raise ValueError("The worker returned a non-text configuration refresh warning.")
