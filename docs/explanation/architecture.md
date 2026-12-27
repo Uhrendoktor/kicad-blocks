@@ -12,6 +12,16 @@ The KUA integration keeps editor ownership, application logic, and KiCad IPC in 
 
 The worker is not a general-purpose socket bridge and does not receive native pointers or KUA handles. The Python package remains the authority for block formats, repository operations, validation, variants, publication, and PCB policy. The native layer supplies the editor-owned UI and the narrow host integration required to invoke those operations safely.
 
+## Native KiCad preview surfaces
+
+The current docked wxWidgets browser is a native catalog and action surface; it does not yet host a symbol, schematic or PCB preview canvas. The **Manage block** action still hands off to the existing full management workflow. Do not treat that handoff or the current browser screenshot as evidence of an embedded native preview.
+
+The intended preview is KiCad's existing GAL-backed widgets, not a Blocks-owned renderer. In particular, Eeschema's native `PANEL_SYMBOL_CHOOSER` constructs `SYMBOL_PREVIEW_WIDGET` for the selected symbol and updates it with the selected library ID, unit and body style. Blocks should embed that same widget through a KiCad-owned factory, alongside the native schematic design-block and PCB preview panels; it should not implement a separate symbol renderer. That stack owns a separate model copy, GAL canvas, painter and view; KiCad's native view controller handles mouse-wheel zoom, drag pan/zoom and platform gestures. The corresponding PCB widget must also render into a preview-owned board/view. Each preview needs its own camera and lifetime, and must leave the active editor's viewport, document, selection and undo state unchanged.
+
+KUA now has a narrow exception for one existing exported PCB interface: it can create a native single-footprint preview panel with its own FPHOLDER board and GAL view, behind an opaque window handle. That panel is not a block preview. A facade symbol is a library symbol, the implementation may contain a hierarchy of schematic sheets, and a stored PCB layout is a complete board snapshot; none of those is represented by selecting one footprint. Blocks must not connect the footprint-only operation as its preview surface.
+
+The Eeschema symbol/schematic widget implementations and the complete-board preview implementation are still internal to their owning KIFACEs and are not exposed through supported KUA factories. KUA therefore still needs KiCad-owned symbol/schematic and PCB snapshot services that create those native widgets under a parent window and return opaque preview/window handles. The extension must not link the hidden widget classes directly, capture the active canvas, or substitute KiCad CLI SVG/PNG exports or screenshots for interactive previews. See [KUA's native preview renderer/ownership audit](https://github.com/Uhrendoktor/kicad-unstable-api/blob/main/docs/native-ui-platform-audits.md#native-preview-renderer-and-ownership-boundary) for the source-backed boundary.
+
 ## Facade and implementation
 
 A block has two main parts:

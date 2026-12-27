@@ -1,6 +1,8 @@
 # Screenshot gallery
 
-The KUA browser uses wxWidgets. Select a block and choose **Preview and manage** to open the full editor shown below. The IPC toolbar opens that editor directly.
+The native-browser captures document the current wxWidgets catalog/action shell only; they do not contain an embedded preview canvas. The facade and schematic preview images further below document the legacy Tk management workflow. They are retained as fallback-workflow evidence, not as the target preview implementation.
+
+The target native block previews are KiCad's GAL-backed symbol, schematic and PCB widgets, with independent model/view state and native pan, zoom and fit interaction. KUA currently exposes a single-footprint panel only; it cannot represent a facade symbol, a hierarchical schematic implementation or a full PCB layout, so it is not shown or used as a Blocks preview. The Eeschema symbol/schematic and complete-board preview factories are still missing. This gallery intentionally does not substitute exported SVGs, rasterized images or editor screenshots for an interactive preview.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/library-browser-details-dark.png">

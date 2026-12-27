@@ -28,7 +28,7 @@ The source project remains unchanged by block creation. The copied schematic bec
 
 ## 3. Inspect the generated block
 
-In KUA, open **Blocks → Browse and place blocks**, select the new entry and choose **Preview and manage**. With the IPC toolbar, open **Browse and Place Functional Blocks** and select the entry.
+In KUA, open **Blocks → Browse and place blocks**, select the new entry and choose **Manage block**. With the IPC toolbar, open **Browse and Place Functional Blocks** and select the entry.
 
 Review:
 

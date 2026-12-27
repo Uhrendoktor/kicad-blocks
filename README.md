@@ -4,12 +4,14 @@ Turn selected schematic circuit items or a hierarchical sheet into a reusable ci
 
 [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
 
-The native browser shows a block’s pins and implementations. **Preview and manage** opens the full editor for that block.
+The docked native browser currently provides library search, block details, implementation selection and workflow actions. Its embedded interactive block preview is not yet available. KUA now exposes a native single-footprint preview operation, but that panel cannot represent a Blocks facade symbol, its hierarchical schematic implementation or an assembled PCB layout; it must not be used as a substitute. The target remains KiCad’s own GAL-backed symbol, schematic and PCB preview panels, with native pan, zoom and fit—not screenshots or exported/rasterized images. For symbols, this means embedding the same `SYMBOL_PREVIEW_WIDGET` that Eeschema’s native `PANEL_SYMBOL_CHOOSER` constructs, not drawing a lookalike. This requires Eeschema symbol/schematic and PCB snapshot preview factories that the current KUA host does not yet expose.
+
+**Manage block** hands off to the existing full management workflow while native preview integration is being completed.
 
 <a href="docs/visual-evidence.md">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark.png">
-    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Native block browser showing the Buck Converter interface, schematic and placement controls" width="810">
+    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Docked native Blocks browser showing search, block details, implementation and PCB choices, and workflow actions" width="810">
   </picture>
 </a>
 

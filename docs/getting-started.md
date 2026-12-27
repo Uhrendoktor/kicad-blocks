@@ -55,7 +55,7 @@ install_plugin_now(
 PY
 ~~~
 
-Keep the build interpreter and its base Python installation available. `KICAD_BLOCKS_PYTHON` can select a different interpreter with the IPC dependencies for the worker. Restart KiCad and open **Blocks → Browse and place blocks**. Use **Preview and manage** for the selected block’s full editor.
+Keep the build interpreter and its base Python installation available. `KICAD_BLOCKS_PYTHON` can select a different interpreter with the IPC dependencies for the worker. Restart KiCad and open **Blocks → Browse and place blocks**. Use **Manage block** for the selected block’s full editor.
 
 For a standalone GUI test, configure a separate build directory with `-DBLOCKS_TEST_HOST=ON` in place of the wxWidgets metadata argument. This requires CMake 3.27 or newer and wxWidgets development libraries. Use that build only for the [browser tests and image export](visual-evidence.md#regenerate-the-visual-evidence-locally).
 

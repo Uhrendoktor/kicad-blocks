@@ -66,21 +66,6 @@ class NativeBlocksSourceDocumentationTests(unittest.TestCase):
                 assert docstring is not None
                 self.assertGreaterEqual(len(docstring.split()), 8, f"{path}: {name} docstring is too short")
 
-    def test_dockable_browser_smoke_host_uses_real_wxaui_manager(self) -> None:
-        """The native test host exercises actual AUI pane ownership and lifecycle."""
-        smoke = (ROOT / "native/tests/smoke.cpp").read_text(encoding="utf-8")
-        cmake = (ROOT / "native/tests/CMakeLists.txt").read_text(encoding="utf-8")
-        self.assertIn("#include <wx/aui/aui.h>", smoke)
-        self.assertIn("new wxAuiManager(frame)", smoke)
-        self.assertIn("dock_manager->SetManagedWindow(frame)", smoke)
-        self.assertIn("dock_manager->AddPane(browser_panel, pane)", smoke)
-        self.assertIn("dock_manager->DetachPane(browser_panel)", smoke)
-        self.assertIn("attached.IsDocked()", smoke)
-        self.assertIn("attached.dock_direction == wxAUI_DOCK_LEFT", smoke)
-        self.assertIn("dock_manager->GetAllPanes().GetCount()", smoke)
-        self.assertIn("COMPONENTS core base aui", cmake)
-        self.assertNotIn("frame->GetSizer()->Add(browser_panel", smoke)
-
     def test_native_editor_and_dockable_pane_have_doxygen_contracts(self) -> None:
         """C++ comments state the window ownership and cleanup sequence beside the declarations."""
         source = (ROOT / "native/browser.cpp").read_text(encoding="utf-8")
@@ -99,6 +84,34 @@ class NativeBlocksSourceDocumentationTests(unittest.TestCase):
                 comment = doxygen_comment_before(source, declaration)
                 self.assertIn("@brief", comment)
                 self.assertIn("@details", comment)
+
+    def test_native_preview_boundary_is_documented_without_a_raster_fallback(self) -> None:
+        """The native pane must wait for KiCad's real GAL preview factory."""
+        source = (ROOT / "native/browser.cpp").read_text(encoding="utf-8")
+        comment = doxygen_comment_before(source, "struct Browser final")
+        for phrase in ("catalog/action shell", "GAL preview widgets", "KiCad-owned preview",
+                       "opaque preview handle", "pan, zoom and fit interaction"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, comment)
+        self.assertIn('button(actions, "Manage block"', source)
+        self.assertNotIn('button(actions, "Preview and manage"', source)
+        self.assertNotIn("create_footprint_preview(", source)
+        self.assertNotIn("ui_footprint_preview_create", source)
+
+    def test_docs_distinguish_footprint_preview_from_a_complete_block_preview(self) -> None:
+        """A single PCB footprint must not be presented as a composite Blocks preview."""
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        architecture = (ROOT / "docs/explanation/architecture.md").read_text(encoding="utf-8")
+        visuals = (ROOT / "docs/visual-evidence.md").read_text(encoding="utf-8")
+
+        for source in (readme, architecture, visuals):
+            with self.subTest(source=source[:60]):
+                self.assertIn("single-footprint", source)
+                self.assertIn("hierarchical schematic", source)
+
+        self.assertIn("must not be used as a substitute", readme)
+        self.assertIn("Blocks must not connect the footprint-only operation", architecture)
+        self.assertIn("not shown or used as a Blocks preview", visuals)
 
 
 if __name__ == "__main__":

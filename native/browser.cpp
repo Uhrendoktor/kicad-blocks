@@ -77,6 +77,15 @@ void fill(wxItemContainer& list, const Strings& labels, int selected = 0)
  *
  * @details KUA owns and tracks the panel through an opaque window handle.
  * This wrapper and its weak references do not own the panel or child controls.
+ * The current pane is a catalog/action shell; it does not embed a preview bitmap
+ * or capture the active editor canvas. KUA's exported PCB preview operation is
+ * intentionally limited to one footprint, not a facade symbol, hierarchical
+ * schematic or complete board, so it is not the selected block's preview.
+ * Eeschema's symbol/schematic GAL preview widgets and the complete-board preview
+ * still need KiCad-owned factories. A KiCad-owned preview factory for each remaining
+ * surface must return opaque preview handles and tracked native child windows so each
+ * GAL widget retains KiCad's own pan, zoom and fit interaction. Do not add a KiCad CLI
+ * SVG/PNG or screenshot preview here.
  * Closing the AUI pane hides it; the editor reset path detaches and destroys it.
  */
 struct Browser final
@@ -160,8 +169,8 @@ struct Browser final
         });
 
         auto* actions = row();
-        manage = button(actions, "Preview and manage",
-                        "Preview this block and edit implementations, profiles and PCB layouts", [send] {
+        manage = button(actions, "Manage block",
+                        "Open the current block manager for implementations, profiles and PCB layouts", [send] {
                             send("manage-block", "");
                         });
         publish = button(actions, "Publish", "Publish changes and refresh compatible instances", [send] {
