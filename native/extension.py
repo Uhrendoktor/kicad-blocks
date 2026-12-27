@@ -55,7 +55,7 @@ def on_editor_created():
 
 
 def on_selection_changed():
-    """Refresh menu enablement from copied identities in the active selection.
+    """Refresh menu enablement and the copied selection summary.
 
     Selection items are snapshots supplied by KUA. They are read on the
     owning editor thread and are never retained as native object references.
@@ -63,10 +63,79 @@ def on_selection_changed():
     if _ui is None:
         return
     editor = kua.current_editor
-    items = editor.selection()
+    try:
+        items = editor.selection()
+    except Exception:  # noqa: BLE001 - keep a transient host read failure out of the wx callback.
+        _ui.selection(0, 0, False)
+        _refresh_details(selection_unavailable=True)
+        return
     symbols = sum(item.item_class == "SCH_SYMBOL" for item in items)
     _ui.selection(len(items), symbols, len(items) == 1 and items[0].item_class == "SCH_SHEET")
+    _refresh_details(items)
 
+
+def _selection_overview(items):
+    """Format copied KUA identities for the browser's read-only details control."""
+    if not items:
+        return "Current KiCad selection\nNo items selected."
+    lines = ["Current KiCad selection"]
+    if len(items) == 1:
+        item = items[0]
+        lines.extend((
+            f"Type: {item.item_class}",
+            f"Item UUID: {item.uuid}",
+            f"Document UUID: {item.document_uuid}",
+            f"Sheet path: {item.sheet_path or '(none)'}",
+        ))
+        return "\n".join(lines)
+
+    type_counts = {}
+    for item in items:
+        type_counts[item.item_class] = type_counts.get(item.item_class, 0) + 1
+    counts_text = ", ".join(f"{name} × {count}" for name, count in sorted(type_counts.items()))
+    lines.append(f"{len(items)} items selected")
+    lines.append(f"Types: {counts_text}")
+    lines.extend(f"{item.item_class}: {item.uuid}" for item in items[:8])
+    if len(items) > 8:
+        lines.append(f"... and {len(items) - 8} more")
+    return "\n".join(lines)
+
+
+def _refresh_details(items=None, *, selection_unavailable=False):
+    """Keep live editor selection context visible beside the selected catalog block."""
+    if _ui is None:
+        return
+
+    if selection_unavailable:
+        selection_text = "Current KiCad selection\nSelection details are temporarily unavailable."
+    else:
+        if items is None:
+            try:
+                items = kua.current_editor.selection()
+            except Exception:  # noqa: BLE001 - report the transient state in the details panel.
+                selection_text = "Current KiCad selection\nSelection details are temporarily unavailable."
+                items = None
+        if items is not None:
+            selection_text = _selection_overview(items)
+
+    variants = []
+    layouts = []
+    if _selected is None:
+        block_text = "No block selected. Choose a block from the library to inspect it."
+    else:
+        manifest = _selected.manifest
+        block_text = "\n\n".join(filter(None, (
+            _selected.name,
+            manifest.get("description"),
+            plugin._block_overview_text(_selected),
+            f"Version {manifest['version']}  ·  Revision {manifest['revision'][:12]}",
+        )))
+        default = manifest.get("default_variant")
+        variants = [item["value"] for item in manifest.get("variants", []) if item["value"] != default]
+        variants = [f"Default · {default}" if default else "Default", *variants]
+        layouts = [item.get("name") or item["file"] for item in plugin._layout_choices(_selected)]
+
+    _ui.details(f"{selection_text}\n\n{block_text}", variants, layouts)
 
 def on_editor_reset():
     """Detach native UI and discard this editor's Python-side record snapshot.
@@ -88,7 +157,7 @@ shutdown = on_editor_reset
 
 
 def _select(record):
-    """Resolve the selected Python record and send copied display values to wx.
+    """Resolve a catalog record and refresh it alongside the live editor selection.
 
     The row index is never treated as a durable identity; the selected record
     remains owned by the Python repository and worker actions carry its path,
@@ -96,19 +165,7 @@ def _select(record):
     """
     global _selected
     _selected = record
-    if record is None:
-        _ui.details("No matching blocks. Add a library or change the search.", [], [])
-        return
-    manifest = record.manifest
-    summary = "\n\n".join(filter(None, (
-        record.name, manifest.get("description"), plugin._block_overview_text(record),
-        f"Version {manifest['version']}  ·  Revision {manifest['revision'][:12]}",
-    )))
-    default = manifest.get("default_variant")
-    variants = [item["value"] for item in manifest.get("variants", []) if item["value"] != default]
-    layouts = [item.get("name") or item["file"] for item in plugin._layout_choices(record)]
-    _ui.details(summary, [f"Default · {default}" if default else "Default", *variants], layouts)
-
+    _refresh_details()
 
 def _search(query):
     """Filter the current Python record snapshot and keep a valid selection.
