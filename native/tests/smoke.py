@@ -54,6 +54,9 @@ with tempfile.TemporaryDirectory() as home:
     temp.rename(directory / 'reply.json')
     sys.exit(0)
 """
+        "if len(sys.argv) >= 3 and sys.argv[-2] == '--result-file':\n"
+        "    status = Path(sys.argv[-1])\n"
+        "    status.write_text(json.dumps({'ok': True}))\n"
         "result = Path.home() / 'result.tmp'\n"
         "result.write_text(json.dumps([os.environ['KUA_APPEARANCE'], *sys.argv[1:]]))\n"
         "result.rename(result.with_suffix('.json'))\n"
@@ -70,7 +73,9 @@ with tempfile.TemporaryDirectory() as home:
     theme, *args = json.loads(result.read_text())
     expected = {"Adwaita": "light", "Adwaita:dark": "dark"}.get(env.get("GTK_THEME"))
     assert theme in ("light", "dark") and (not expected or theme == expected), theme
-    assert args == [
+    assert args[:-2] == [
         "-E", archive, "place", "/tmp/Power stage.kicad_sch", "/root", "", str(buck.path),
         buck.manifest["block_id"], buck.manifest["revision"], "",
     ], args
+    assert args[-2] == "--result-file", args
+    assert Path(args[-1]).name == "result.json", args
