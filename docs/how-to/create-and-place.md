@@ -12,6 +12,8 @@ Open the source schematic in Eeschema and choose one of these modes before click
 
 Do not mix a hierarchical sheet symbol with ordinary circuit items in one selection. For circuit selection, include the labels that should be exposed as block pins; KiCad Blocks does not infer an electrical interface from wire endpoints alone.
 
+You can also right-click the Eeschema canvas to open the native Blocks context menu. It offers **Create block from selection or sheet** and **Browse and place blocks**. The create action uses the current selection, or the open sheet when nothing is selected; right-clicking does not automatically select the object under the pointer. Select the circuit items first. The context menu is available in Eeschema; other canvas events continue through KiCad's normal handling.
+
 There is no naming or confirmation dialog. A circuit selection is named from the active sheet filename with Selection appended; sheet-based creation uses the source sheet filename. If the name already exists in the default library, KiCad Blocks adds a numeric suffix rather than overwriting the existing block. The configured default library is the destination; change it beforehand through **Browse and Place Functional Blocks → Manage Libraries → Set default**.
 
 The source project is left unchanged. Open the generated block in the browser and review its pin list and implementation before sharing it. See [facade pin rules](../reference.md#facade-pins).
