@@ -11,6 +11,7 @@ and block-revision identities cross that process boundary.
 import hashlib
 import json
 import os
+import re
 import tempfile
 import time
 import uuid
@@ -29,6 +30,8 @@ _properties_context = None
 _properties_schema = {}
 _properties_last_rows = []
 _configuration_write_pending = False
+
+_KICAD_TEXT_VARIABLE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
 
 
 def _cleanup_abandoned_configuration_results():
@@ -93,9 +96,19 @@ def _validate_property_change(property_name, proposed_value):
 
     kind = schema.get("kind")
     choices = schema.get("choices", [])
-    if kind in {"variant", "profile", "layout"}:
+    if kind == "variant":
         if value == "":
-            return kind in {"variant", "profile"}
+            return True
+        declared = isinstance(choices, list) and value.casefold() in {
+            item.casefold() for item in choices if isinstance(item, str)
+        }
+        # Valid KiCad text-variable references are resolved by the revision-
+        # checked worker, which has project/sheet context. Never perform IPC
+        # or text-variable expansion in this synchronous GUI-thread callback.
+        return declared or bool(_KICAD_TEXT_VARIABLE.search(value))
+    if kind in {"profile", "layout"}:
+        if value == "":
+            return kind == "profile"
         return isinstance(choices, list) and value.casefold() in {
             item.casefold() for item in choices if isinstance(item, str)
         }
