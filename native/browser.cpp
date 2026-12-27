@@ -639,10 +639,9 @@ struct LibraryManagerDialog final
             if (index == wxNOT_FOUND)
                 return;
             const std::string path = list->GetItemText(index, 3).ToStdString(wxConvUTF8);
-            const wxString prompt = wxString::Format(
-                "Unregister %s? Its files remain on disk, but its blocks will no longer appear in this browser.",
-                wxString::FromUTF8(path)
-            );
+            wxString prompt = "Unregister ";
+            prompt += wxString::FromUTF8(path);
+            prompt += "? Its files remain on disk, but its blocks will no longer appear in this browser.";
             if (wxMessageBox(prompt, "Unregister library", wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION,
                              window) == wxYES)
                 emit("manage-library-unregister", path);
@@ -681,7 +680,9 @@ struct LibraryManagerDialog final
             auto* list = list_for_events.get();
             const long index = list ? list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED) : wxNOT_FOUND;
             const bool has_selection = list && index != wxNOT_FOUND;
-            const bool locked = has_selection && list->GetItemData(index) != 0;
+            const long flags = has_selection ? list->GetItemData(index) : 0L;
+            const bool locked = (flags & 1L) != 0;
+            const bool can_set_default = (flags & 2L) != 0;
             const bool has_other_roots = list && list->GetItemCount() > 1;
             const bool already_default = has_selection &&
                 list->GetItemText(index, 2).ToStdString(wxConvUTF8) == "Default";
@@ -691,8 +692,7 @@ struct LibraryManagerDialog final
             if (auto* control = unregister_control.get())
                 control->Enable(has_selection && !locked && has_other_roots);
             if (auto* control = default_control.get())
-                control->Enable(has_selection && !locked && !already_default &&
-                                list->GetItemText(index, 2).ToStdString(wxConvUTF8) != "Environment override");
+                control->Enable(has_selection && !locked && can_set_default && !already_default);
         };
         rows->Bind(wxEVT_LIST_ITEM_SELECTED, [refresh_action_states](wxListEvent&) {
             refresh_action_states();
@@ -730,20 +730,25 @@ struct LibraryManagerDialog final
             list->SetItem(item, 1, wxString::FromUTF8(std::get<2>(row)));
             list->SetItem(item, 2, wxString::FromUTF8(std::get<3>(row)));
             list->SetItem(item, 3, wxString::FromUTF8(std::get<0>(row)));
-            list->SetItemData(item, std::get<4>(row) ? 1 : 0);
+            const long flags = (std::get<4>(row) ? 1L : 0L) | (std::get<5>(row) ? 2L : 0L);
+            list->SetItemData(item, flags);
             if (!selected_path.empty() && std::get<0>(row) == selected_path)
+                selected = item;
+            else if (selected_path.empty() &&
+                     (std::get<3>(row) == "Default" || std::get<3>(row) == "Environment override"))
                 selected = item;
         }
         if (selected != wxNOT_FOUND)
             list->SetItemState(selected, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED,
                                wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
-        if (auto* control = status.get()) {
-            control->SetLabel(wxString::Format("%zu registered libraries", values.size()));
-        }
+        if (auto* control = status.get())
+            control->SetLabel(std::to_string(values.size()) + " registered libraries");
 
         const long index = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
         const bool has_selection = index != wxNOT_FOUND;
-        const bool locked = has_selection && list->GetItemData(index) != 0;
+        const long flags = has_selection ? list->GetItemData(index) : 0L;
+        const bool locked = (flags & 1L) != 0;
+        const bool can_set_default = (flags & 2L) != 0;
         const bool has_other_roots = list->GetItemCount() > 1;
         const bool already_default = has_selection &&
             list->GetItemText(index, 2).ToStdString(wxConvUTF8) == "Default";
@@ -752,8 +757,7 @@ struct LibraryManagerDialog final
         if (auto* control = unregister.get())
             control->Enable(has_selection && !locked && has_other_roots);
         if (auto* control = make_default.get())
-            control->Enable(has_selection && !locked && !already_default &&
-                            list->GetItemText(index, 2).ToStdString(wxConvUTF8) != "Environment override");
+            control->Enable(has_selection && !locked && can_set_default && !already_default);
     }
 
     void show()
