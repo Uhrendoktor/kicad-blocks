@@ -864,7 +864,7 @@ def test_native_implementation_menu_adds_typed_parameter(monkeypatch, tmp_path):
         "default": "4",
         "description": "Number of output channels",
     }
-    assert ui.error.not_called
+    ui.error.assert_not_called()
     browser["on_editor_reset"]()
 
 
@@ -931,4 +931,31 @@ def test_native_parameter_manager_rejects_stale_revision_during_prompt(monkeypat
     assert [item["value"] for item in manifest["variants"]] == ["Fast", "External"]
     ui.error.assert_called_once()
     assert "block changed while" in ui.error.call_args.args[0].casefold()
+    browser["on_editor_reset"]()
+
+
+def test_native_parameter_manager_edits_existing_typed_default(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    ui.prompt.side_effect = [
+        (True, "GAIN"),
+        (True, "2.25"),
+        (True, "Updated gain default"),
+    ]
+    # Implementation menu -> Manage parameters -> GAIN -> Edit -> number -> Close twice.
+    ui.choose.side_effect = [2, 1, 0, 0, 3, 4]
+
+    command("manage-implementations")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    gain = next(item for item in manifest["parameters"] if item["name"] == "GAIN")
+    assert gain == {
+        "name": "GAIN",
+        "type": "number",
+        "default": "2.25",
+        "description": "Updated gain default",
+    }
+    ui.error.assert_not_called()
     browser["on_editor_reset"]()
