@@ -694,7 +694,7 @@ def test_native_pcb_layout_manager_rejects_external_revision_during_add(monkeypa
     assert (block.path / "implementation_external.kicad_sch").is_file()
     assert not (block.path / "layout_controller.kicad_pcb").exists()
     ui.error.assert_called_once()
-    assert "changed while" in ui.error.call_args.args[0].casefold()
+    assert "assets changed while" in ui.error.call_args.args[0].casefold()
     browser["on_editor_reset"]()
 
 
@@ -838,6 +838,223 @@ def test_native_profiles_manager_rejects_external_revision_during_edit(monkeypat
     assert [item["value"] for item in manifest["variants"]] == ["Fast", "External"]
     ui.error.assert_called_once()
     assert "assets changed while" in ui.error.call_args.args[0].casefold()
+    browser["on_editor_reset"]()
+
+
+def test_native_implementation_menu_adds_typed_parameter(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    ui.prompt.side_effect = [
+        (True, "CHANNELS"),
+        (True, "4"),
+        (True, "Number of output channels"),
+    ]
+    # Implementation menu -> Manage parameters -> Add -> integer -> Close twice.
+    ui.choose.side_effect = [2, 0, 2, 4, 4]
+
+    command("manage-implementations")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    channels = next(item for item in manifest["parameters"] if item["name"] == "CHANNELS")
+    assert channels == {
+        "name": "CHANNELS",
+        "type": "integer",
+        "default": "4",
+        "description": "Number of output channels",
+    }
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+def test_native_parameter_manager_rejects_removing_profile_parameter(monkeypatch, tmp_path):
+    block = _make_native_profile_block(
+        tmp_path,
+        profiles=[{
+            "name": "Gain preset",
+            "variant": "Fast",
+            "parameters": {"GAIN": "1.5"},
+            "layout": "base",
+        }],
+    )
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    ui.choose.side_effect = [2, 1, 1]  # Manage parameters, GAIN, Remove.
+    ui.confirm.return_value = True
+
+    command("manage-implementations")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert [item["name"] for item in manifest["parameters"]] == ["GAIN", "ENABLE"]
+    assert manifest["profiles"][0]["parameters"] == {"GAIN": "1.5"}
+    ui.error.assert_called_once()
+    assert "unknown parameter" in ui.error.call_args.args[0].casefold()
+    browser["on_editor_reset"]()
+
+
+def test_native_parameter_manager_rejects_stale_revision_during_prompt(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+
+    def update_block_during_prompt(_title, _message, _initial):
+        external_source = tmp_path / "external.kicad_sch"
+        external_source.write_text("(kicad_sch)", encoding="utf-8")
+        variants = [dict(item) for item in block.manifest.get("variants", [])]
+        variants.append({"value": "External", "source": str(external_source)})
+        plugin._save_block_variants(block, variants, default_variant=None)
+        return True, "CHANNELS"
+
+    remaining_prompts = iter([
+        (True, "2"),
+        (True, "External channel count"),
+    ])
+    race_prompt_pending = [True]
+
+    def prompt_with_concurrent_update(title, message, initial):
+        if race_prompt_pending[0]:
+            race_prompt_pending[0] = False
+            return update_block_during_prompt(title, message, initial)
+        return next(remaining_prompts)
+
+    ui.prompt.side_effect = prompt_with_concurrent_update
+    # Implementation menu -> Manage parameters -> Add -> string.
+    ui.choose.side_effect = [2, 0, 0]
+
+    command("manage-implementations")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert [item["name"] for item in manifest["parameters"]] == ["GAIN", "ENABLE"]
+    assert [item["value"] for item in manifest["variants"]] == ["Fast", "External"]
+    ui.error.assert_called_once()
+    assert "assets changed while" in ui.error.call_args.args[0].casefold()
+    browser["on_editor_reset"]()
+
+
+def test_native_parameter_manager_edits_existing_typed_default(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    ui.prompt.side_effect = [
+        (True, "GAIN"),
+        (True, "2.25"),
+        (True, "Updated gain default"),
+    ]
+    # Implementation menu -> Manage parameters -> GAIN -> Edit -> number -> Close twice.
+    ui.choose.side_effect = [2, 1, 0, 0, 3, 4]
+
+    command("manage-implementations")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    gain = next(item for item in manifest["parameters"] if item["name"] == "GAIN")
+    assert gain == {
+        "name": "GAIN",
+        "type": "number",
+        "default": "2.25",
+        "description": "Updated gain default",
+    }
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+
+def test_native_parameter_manager_rejects_profile_only_metadata_update(monkeypatch, tmp_path):
+    block = _make_native_profile_block(
+        tmp_path,
+        profiles=[{
+            "name": "Original",
+            "description": "Original description",
+            "variant": "Fast",
+            "parameters": {"GAIN": "1.5"},
+            "layout": "base",
+        }],
+    )
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    from kicad_blocks.repository import read_manifest
+
+    before = read_manifest(block.path)
+    before_version = before["version"]
+    before_revision = before["revision"]
+    remaining_prompts = iter([
+        (True, "2"),
+        (True, "Additional channels"),
+    ])
+    first_prompt = [True]
+
+    def concurrent_profile_update(_title, _message, _initial):
+        if first_prompt[0]:
+            first_prompt[0] = False
+            external = [dict(item) for item in before["profiles"]]
+            external[0]["description"] = "External metadata update"
+            plugin._save_block_profiles(
+                block,
+                external,
+                expected_revision=before_revision,
+                expected_block_id=before["block_id"],
+                expected_version=before_version,
+            )
+            after = read_manifest(block.path)
+            assert after["revision"] == before_revision
+            assert after["version"] == before_version + 1
+            return True, "CHANNELS"
+        return next(remaining_prompts)
+
+    ui.prompt.side_effect = concurrent_profile_update
+    # Implementation menu -> Manage parameters -> Add -> string.
+    ui.choose.side_effect = [2, 0, 0]
+
+    command("manage-implementations")
+
+    manifest = read_manifest(block.path)
+    assert [item["name"] for item in manifest["parameters"]] == ["GAIN", "ENABLE"]
+    assert manifest["profiles"][0]["description"] == "External metadata update"
+    assert manifest["version"] == before_version + 1
+    assert manifest["revision"] == before_revision
+    ui.error.assert_called_once()
+    assert "metadata changed while" in ui.error.call_args.args[0].casefold()
+    browser["on_editor_reset"]()
+
+
+def test_native_parameter_manager_can_add_first_parameter_without_implementations(
+    monkeypatch, tmp_path
+):
+    root = tmp_path / "Parameter-only"
+    block = create_block(
+        root,
+        "Parameter-only block",
+        parse_pins("IN:input, OUT:output"),
+        parameters=parse_parameters("GAIN:number=1.0"),
+    )
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    details = ui.details.call_args.args
+    assert details[3] is True  # A block is selected.
+    assert details[4] is True  # Parameters make profiles available too.
+
+    ui.prompt.side_effect = [
+        (True, "CHANNELS"),
+        (True, "4"),
+        (True, "Number of channels"),
+    ]
+    # Manage parameters -> Add -> integer; close parameter and implementation menus.
+    ui.choose.side_effect = [2, 0, 2, 3, 3]
+
+    command("manage-implementations")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    channels = next(item for item in manifest["parameters"] if item["name"] == "CHANNELS")
+    assert channels == {
+        "name": "CHANNELS",
+        "type": "integer",
+        "default": "4",
+        "description": "Number of channels",
+    }
+    ui.error.assert_not_called()
     browser["on_editor_reset"]()
 
 
