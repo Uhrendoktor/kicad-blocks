@@ -277,6 +277,49 @@ void detach_and_destroy_panel(const kua::aui_client& docking, const kua::window_
 }
 
 /**
+ * @brief Read one copied built-in field through KUA's document snapshot API.
+ *
+ * @details Uses the documented length-query/read sequence. Only bounded UTF-8
+ * values cross the C ABI; the active document, sheet and item identity are
+ * revalidated by KUA on each call. Custom user fields are deliberately not
+ * read through KiCad internals.
+ */
+std::string read_builtin_field_value(const KUA_HostApi* host, kua::editor_frame_handle frame,
+                                     const kua::item_identity& item, std::uint32_t field_kind)
+{
+    if (!host || !host->editor || !host->editor->ui_document_get_builtin_field_value)
+        return "Unavailable";
+
+    const auto& scope = item.item.scope;
+    if (scope.document_uuid.empty() || item.item.uuid.empty())
+        return "Unavailable";
+
+    std::int32_t found = 0;
+    const auto read = host->editor->ui_document_get_builtin_field_value;
+    const std::int32_t required =
+        read(frame.value(), scope.document_uuid.c_str(), scope.sheet_path.c_str(), item.item.uuid.c_str(),
+             field_kind, &found, nullptr, 0);
+    if (required < 0 || (found != 0 && found != 1))
+        return "Unavailable";
+    if (found == 0)
+        return "Not set";
+    constexpr std::int32_t maximum_field_bytes = 8192;
+    if (required > maximum_field_bytes)
+        return "Value too long";
+
+    std::vector<char> buffer(static_cast<std::size_t>(required) + 1, '\\0');
+    std::int32_t confirmed_found = 0;
+    const std::int32_t copied =
+        read(frame.value(), scope.document_uuid.c_str(), scope.sheet_path.c_str(), item.item.uuid.c_str(),
+             field_kind, &confirmed_found, buffer.data(), static_cast<std::uint32_t>(buffer.size()));
+    if (copied != required || confirmed_found != 1)
+        return "Unavailable";
+    if (required == 0)
+        return "(empty)";
+    return std::string(buffer.data(), static_cast<std::size_t>(required));
+}
+
+/**
  * @brief Refresh a read-only selection summary in KiCad's persistent Properties panel.
  *
  * The selection is copied through KUA's editor client. No KiCad model pointer,
@@ -313,6 +356,11 @@ void refresh_selection_properties(const KUA_HostApi* host, kua::editor_frame_han
         std::string ids = "Selection unavailable";
         std::string document = "Selection unavailable";
         std::string sheet = "Selection unavailable";
+        std::string reference = "Selection unavailable";
+        std::string value = "Selection unavailable";
+        std::string footprint = "Selection unavailable";
+        std::string datasheet = "Selection unavailable";
+        std::string description = "Selection unavailable";
 
         if (selection) {
             count = std::to_string(selection->size());
@@ -343,6 +391,25 @@ void refresh_selection_properties(const KUA_HostApi* host, kua::editor_frame_han
                 }
             }
 
+            if (selection->empty()) {
+                reference = value = footprint = datasheet = description = "None";
+            } else if (selection->size() != 1) {
+                reference = value = footprint = datasheet = description = "Multiple selection";
+            } else {
+                const auto& item = selection->front();
+                if (item.class_name == "SCH_SYMBOL" || item.class_name == "FOOTPRINT") {
+                    reference = read_builtin_field_value(host, frame, item, KUA_UI_DOCUMENT_FIELD_REFERENCE);
+                    value = read_builtin_field_value(host, frame, item, KUA_UI_DOCUMENT_FIELD_VALUE);
+                    footprint = item.class_name == "SCH_SYMBOL"
+                                    ? read_builtin_field_value(host, frame, item, KUA_UI_DOCUMENT_FIELD_FOOTPRINT)
+                                    : "Not applicable";
+                    datasheet = read_builtin_field_value(host, frame, item, KUA_UI_DOCUMENT_FIELD_DATASHEET);
+                    description = read_builtin_field_value(host, frame, item, KUA_UI_DOCUMENT_FIELD_DESCRIPTION);
+                } else {
+                    reference = value = footprint = datasheet = description = "Not applicable";
+                }
+            }
+
             if (!selection->empty()) {
                 for (const auto& [name, number] : type_counts) {
                     if (!types.empty())
@@ -366,6 +433,11 @@ void refresh_selection_properties(const KUA_HostApi* host, kua::editor_frame_han
         set_read_only("kicad_blocks_selection_ids", "Item UUIDs", ids);
         set_read_only("kicad_blocks_selection_document", "Document UUID", document);
         set_read_only("kicad_blocks_selection_sheet", "Sheet path", sheet);
+        set_read_only("kicad_blocks_field_reference", "Reference", reference);
+        set_read_only("kicad_blocks_field_value", "Value", value);
+        set_read_only("kicad_blocks_field_footprint", "Footprint", footprint);
+        set_read_only("kicad_blocks_field_datasheet", "Datasheet", datasheet);
+        set_read_only("kicad_blocks_field_description", "Description", description);
     } catch (const std::exception& error) {
         if (host && host->core && host->core->log)
             host->core->log(2, error.what());
@@ -398,6 +470,11 @@ void clear_selection_properties(const KUA_HostApi* host, kua::editor_frame_handl
         "kicad_blocks_selection_ids",
         "kicad_blocks_selection_document",
         "kicad_blocks_selection_sheet",
+        "kicad_blocks_field_reference",
+        "kicad_blocks_field_value",
+        "kicad_blocks_field_footprint",
+        "kicad_blocks_field_datasheet",
+        "kicad_blocks_field_description",
     };
     for (const char* name : rows)
         (void)properties.remove(*grid, name);
