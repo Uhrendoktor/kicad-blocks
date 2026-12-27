@@ -46,10 +46,12 @@ def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkey
     command("place")
     ui.error.assert_not_called()
     (args,) = native.launch_worker.call_args.args
-    assert args == [
+    assert args[:8] == [
         "place", editor.path(), "/root/child", "", str(block.path),
         block.manifest["block_id"], block.manifest["revision"], "",
     ]
+    assert args[8] == "--result-file"
+    assert Path(args[9]).name == "result.json"
     place = Mock()
     monkeypatch.setattr(plugin, "place_library_record", place)
     monkeypatch.setattr(plugin, "project_directory", lambda _: tmp_path)
