@@ -11,6 +11,7 @@ PLUGIN = Path(__file__).resolve().parents[1] / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN))
 
 from kicad_blocks.pcb_layout import (
+    _expand_netclass_bus_pattern,
     _merge_project_net_settings,
     _rewrite_nets,
     _transform_item,
@@ -251,6 +252,7 @@ class PCBNetRewriteTests(unittest.TestCase):
                             "netclass_patterns": [
                                 {"pattern": "D[0..2]", "netclass": "BusClass"},
                                 {"pattern": "^CLK(_N)?$", "netclass": "BusClass"},
+                                {"pattern": 'CTRL{"CLOCK IN" RESET\\ OUT}', "netclass": "BusClass"},
                             ],
                         }
                     }
@@ -271,6 +273,8 @@ class PCBNetRewriteTests(unittest.TestCase):
                     "CLK": "CLK_BOARD",
                     "CLK_N": "U1_CLK_N",
                     "CLK_P": "U1_CLK_P",
+                    "CLOCK IN": "U1_CLOCK_IN",
+                    "RESET OUT": "U1_RESET_OUT",
                 },
             )
             assignments = result["data"]["net_settings"]["netclass_assignments"]
@@ -279,6 +283,8 @@ class PCBNetRewriteTests(unittest.TestCase):
             self.assertEqual(assignments["U1_D2"], ["BusClass"])
             self.assertEqual(assignments["CLK_BOARD"], ["BusClass"])
             self.assertEqual(assignments["U1_CLK_N"], ["BusClass"])
+            self.assertEqual(assignments["U1_CLOCK_IN"], ["BusClass"])
+            self.assertEqual(assignments["U1_RESET_OUT"], ["BusClass"])
             self.assertNotIn("U1_CLK_P", assignments)
             self.assertEqual(result["unmatched_patterns"], [])
 
@@ -319,6 +325,29 @@ class PCBNetRewriteTests(unittest.TestCase):
                 ["net_chain_classes:STALE_CHAIN"],
             )
             self.assertEqual(result["data"]["net_settings"]["net_chain_classes"], {})
+
+    def test_bus_group_preserves_quoted_and_escaped_member_names(self):
+        self.assertEqual(
+            _expand_netclass_bus_pattern("BUS{A[0..1] B[2..3]}"),
+            ["A0", "A1", "B2", "B3"],
+        )
+        self.assertEqual(
+            _expand_netclass_bus_pattern(r'CTRL{"CLOCK IN" RESET\ OUT}'),
+            ["CLOCK IN", "RESET OUT"],
+        )
+        self.assertEqual(
+            _expand_netclass_bus_pattern('"DATA BUS"[0..1]'),
+            ["DATA BUS0", "DATA BUS1"],
+        )
+        self.assertEqual(
+            _expand_netclass_bus_pattern(r"DATA\ BUS[0..1]"),
+            ["DATA BUS0", "DATA BUS1"],
+        )
+        self.assertEqual(_expand_netclass_bus_pattern("~{CAS}"), ["~{CAS}"])
+
+    def test_malformed_or_unsupported_bus_groups_are_not_expanded(self):
+        self.assertIsNone(_expand_netclass_bus_pattern("BUS{A B"))
+        self.assertIsNone(_expand_netclass_bus_pattern("BUS{A B{C D}}"))
 
     def test_unknown_net_code_is_rejected(self):
         segment = parse_sexpr('(segment (net 99))')

@@ -414,15 +414,139 @@ def _netclass_signature(netclass: dict[str, Any]) -> str:
     return json.dumps(values, sort_keys=True, separators=(",", ":"))
 
 
-def _expand_netclass_bus_pattern(pattern: str) -> list[str] | None:
+def _parse_netclass_bus_group(pattern: str) -> list[str] | None:
+    """Parse KiCad's bus-group member list without splitting quoted names.
+
+    This mirrors the relevant NET_SETTINGS::ParseBusGroup rules: quoted and
+    backslash-escaped spaces remain inside one member, while unescaped spaces
+    and commas separate members. Formatting braces such as ~{CAS} stay part
+    of a signal name rather than being mistaken for a group delimiter.
+    """
+    def is_escaped(position: int) -> bool:
+        backslashes = 0
+        cursor = position - 1
+        while cursor >= 0 and pattern[cursor] == "\\":
+            backslashes += 1
+            cursor -= 1
+        return backslashes % 2 == 1
+
+    in_quotes = False
+    formatting_depth = 0
+    open_index = None
+    index = 0
+
+    # Find the member-list brace; braces after ^, _ or ~ belong to net-name
+    # formatting and are not the group delimiter.
+    while index < len(pattern):
+        char = pattern[index]
+        if char == '"' and not is_escaped(index):
+            in_quotes = not in_quotes
+            index += 1
+            continue
+        if in_quotes:
+            index += 1
+            continue
+        if char == "\\" and index + 1 < len(pattern):
+            index += 2
+            continue
+        if char == "{" and index > 0 and pattern[index - 1] in "^_~":
+            formatting_depth += 1
+            index += 1
+            continue
+        if char == "}" and formatting_depth:
+            formatting_depth -= 1
+            index += 1
+            continue
+        if char == "{":
+            open_index = index
+            break
+        index += 1
+
+    if open_index is None or in_quotes or formatting_depth:
+        return None
+
+    members: list[str] = []
+    token: list[str] = []
+    in_quotes = False
+    formatting_depth = 0
+    index = open_index + 1
+
+    def append_token() -> None:
+        if token:
+            members.append("".join(token))
+            token.clear()
+
+    while index < len(pattern):
+        char = pattern[index]
+        if char == '"' and not is_escaped(index):
+            in_quotes = not in_quotes
+            index += 1
+            continue
+
+        if in_quotes:
+            if char == "\\" and index + 1 < len(pattern):
+                token.append(pattern[index + 1])
+                index += 2
+            else:
+                token.append(char)
+                index += 1
+            continue
+
+        if char == "\\" and index + 1 < len(pattern):
+            if pattern[index + 1].isspace():
+                token.append(pattern[index + 1])
+            else:
+                token.extend((char, pattern[index + 1]))
+            index += 2
+            continue
+
+        if char == "{" and index > 0 and pattern[index - 1] in "^_~":
+            formatting_depth += 1
+            token.append(char)
+            index += 1
+            continue
+
+        if char == "{":
+            # KiCad does not support a nested bus group here. Nested vector
+            # members are handled by the recursive expansion below.
+            return None
+
+        if char == "}":
+            if formatting_depth:
+                formatting_depth -= 1
+                token.append(char)
+                index += 1
+                continue
+            append_token()
+            return members if not pattern[index + 1:].strip() else None
+
+        if char in " ,\t\r\n":
+            append_token()
+            index += 1
+            continue
+
+        token.append(char)
+        index += 1
+
+    return None
+
+
+def _expand_netclass_bus_pattern(pattern: str, *, _depth: int = 0) -> list[str] | None:
     """Expand KiCad vector/group bus notation used in netclass pattern rules.
 
-    Returns None when the expression looks like a bus pattern but uses syntax
-    this file-level importer does not safely expand.
+    Quoted and escaped spaces in group members are preserved, and vector
+    members inside groups are expanded recursively. Unsupported or malformed
+    bus syntax returns None so it is reported instead of applied too broadly.
     """
+    if _depth > 32:
+        return None
+
     vector = re.fullmatch(r"(.*?)\[(\d+)\.\.(\d+)\]([+-PN]*)", pattern)
     if vector:
         prefix, start_text, end_text, suffix = vector.groups()
+        if prefix.startswith('"') and prefix.endswith('"'):
+            prefix = prefix[1:-1]
+        prefix = prefix.replace(r"\ ", " ")
         start, end = int(start_text), int(end_text)
         if start == end:
             return None
@@ -436,29 +560,38 @@ def _expand_netclass_bus_pattern(pattern: str) -> list[str] | None:
             for value in range(lo, hi + 1)
         ]
 
-    group = re.fullmatch(r"(.*?)\{(.+)\}", pattern)
-    if group:
-        _prefix, body = group.groups()
-        members = [item for item in re.split(r"[\s,]+", body.strip()) if item]
-        if not members:
-            return None
+    members = _parse_netclass_bus_group(pattern)
+    if members is not None:
         expanded: list[str] = []
         for member in members:
-            member_expansion = _expand_netclass_bus_pattern(member)
+            member_expansion = _expand_netclass_bus_pattern(member, _depth=_depth + 1)
             if member_expansion is None:
-                if any(char in member for char in "[]{}"):
-                    return None
-                expanded.append(member)
-            else:
-                expanded.extend(member_expansion)
+                return None
+            expanded.extend(member_expansion)
         return expanded
 
-    # An unmatched bracket/brace is not a valid KiCad bus expression. Leave
-    # it out of the exact-net expansion rather than changing its semantics.
-    if any(char in pattern for char in "[]{}"):
-        return None
-    return [pattern]
+    if pattern.startswith('"') and pattern.endswith('"'):
+        return [pattern[1:-1].replace(r'\"', '"').replace(r"\ ", " ")]
 
+    if not any(char in pattern for char in "[]{}"):
+        return [pattern.replace(r"\ ", " ")]
+
+    # KiCad uses ^{...}, _{...} and ~{...} for formatted net names. Keep
+    # those names intact; other unmatched braces are malformed bus syntax.
+    formatting_depth = 0
+    formatting_only = True
+    for index, char in enumerate(pattern):
+        if char == "{" and index > 0 and pattern[index - 1] in "^_~":
+            formatting_depth += 1
+        elif char == "}" and formatting_depth:
+            formatting_depth -= 1
+        elif char in "{}":
+            formatting_only = False
+            break
+    if formatting_only and formatting_depth == 0:
+        return [pattern]
+
+    return None
 
 def _matches_netclass_pattern(pattern: str, net_name: str) -> bool:
     """Mirror KiCad's anchored CTX_NETCLASS regex + wildcard matcher.
