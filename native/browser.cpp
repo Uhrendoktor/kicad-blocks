@@ -35,6 +35,7 @@
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
+#include <wx/stattext.h>
 #include <wx/srchctrl.h>
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
@@ -95,6 +96,7 @@ struct Browser final
     wxWeakRef<wxSearchCtrl> search;
     wxWeakRef<wxListBox> records;
     wxWeakRef<wxTextCtrl> summary;
+    wxWeakRef<wxStaticText> result_count;
     wxWeakRef<wxChoice> variants;
     wxWeakRef<wxChoice> layouts;
     wxWeakRef<wxButton> open;
@@ -105,69 +107,107 @@ struct Browser final
 
     explicit Browser(wxPanel* parent, const Send& send) : panel(parent)
     {
-        const auto gap = parent->FromDIP(8);
+        const auto inset = parent->FromDIP(12);
+        const auto section_gap = parent->FromDIP(10);
+        const auto control_gap = parent->FromDIP(8);
         auto* body = new wxBoxSizer(wxVERTICAL);
-        auto row = [&] {
-            auto* s = new wxBoxSizer(wxHORIZONTAL);
-            body->Add(s, 0, wxEXPAND | wxALL, gap);
-            return s;
+
+        auto heading = [&](wxSizer* target, const char* text, const char* name) {
+            auto* label = new wxStaticText(parent, wxID_ANY, wxString::FromUTF8(text));
+            label->SetName(name);
+            auto font = label->GetFont();
+            font.SetWeight(wxFONTWEIGHT_BOLD);
+            font.SetPointSize(font.GetPointSize() + 1);
+            label->SetFont(font);
+            target->Add(label, 0, wxLEFT | wxRIGHT | wxTOP, inset);
+            return label;
         };
-        auto button = [&](wxSizer* s, const char* text, const char* tip, auto click) {
-            auto* b = new wxButton(parent, wxID_ANY, wxString::FromUTF8(text), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-            b->SetToolTip(tip);
-            b->Bind(wxEVT_BUTTON, [click](wxCommandEvent&) { click(); });
-            s->Add(b, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
-            return b;
+
+        auto button = [&](wxSizer* target, const char* text, const char* tip, auto click) {
+            auto* control = new wxButton(parent, wxID_ANY, wxString::FromUTF8(text));
+            control->SetToolTip(tip);
+            control->Bind(wxEVT_BUTTON, [click](wxCommandEvent&) { click(); });
+            target->Add(control, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, control_gap);
+            return control;
         };
 
         search = new wxSearchCtrl(parent, wxID_ANY);
+        search->SetName("kicad.blocks.search");
         search->SetDescriptiveText("Search blocks, pins and parameters");
-        search->Bind(wxEVT_TEXT, [send](wxCommandEvent& e) {
-            send("search", e.GetString().ToStdString(wxConvUTF8));
+        search->SetMinSize(parent->FromDIP(wxSize(-1, 34)));
+        search->Bind(wxEVT_TEXT, [send](wxCommandEvent& event) {
+            send("search", event.GetString().ToStdString(wxConvUTF8));
         });
-        body->Add(search.get(), 0, wxEXPAND | wxALL, gap);
-        auto* tools = row();
+        body->AddSpacer(inset);
+        body->Add(search.get(), 0, wxEXPAND | wxLEFT | wxRIGHT, inset);
+
+        auto* tools = new wxBoxSizer(wxHORIZONTAL);
         button(tools, "Libraries…", "Add, remove or change the default library", [send] {
             send("libraries", "");
         });
         tools->AddStretchSpacer();
         button(tools, "Refresh", "Reload all registered libraries", [send] { send("refresh", ""); });
+        body->Add(tools, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, section_gap);
+
+        auto* collection = new wxBoxSizer(wxHORIZONTAL);
+        heading(collection, "Blocks", "kicad.blocks.section.blocks");
+        result_count = new wxStaticText(parent, wxID_ANY, "0 blocks");
+        result_count->SetName("kicad.blocks.result-count");
+        result_count->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+        collection->Add(result_count.get(), 0, wxALIGN_CENTER_VERTICAL | wxLEFT, control_gap);
+        collection->AddStretchSpacer();
+        body->Add(collection, 0, wxEXPAND | wxLEFT | wxRIGHT, inset);
 
         records = new wxListBox(parent, wxID_ANY);
-        records->Bind(wxEVT_LISTBOX, [send](wxCommandEvent& e) {
-            send("select", std::to_string(e.GetSelection()));
+        records->SetName("kicad.blocks.records");
+        records->Bind(wxEVT_LISTBOX, [send](wxCommandEvent& event) {
+            send("select", std::to_string(event.GetSelection()));
         });
-        records->SetMinSize(parent->FromDIP(wxSize(120, 55)));
-        body->Add(records.get(), 2, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
-        summary = new wxTextCtrl(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                                 wxTE_MULTILINE | wxTE_READONLY);
-        summary->SetMargins(gap, gap);
-        summary->SetMinSize(parent->FromDIP(wxSize(120, 66)));
-        body->Add(summary.get(), 3, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        records->SetMinSize(parent->FromDIP(wxSize(120, 116)));
+        body->Add(records.get(), 2, wxEXPAND | wxLEFT | wxRIGHT, inset);
 
-        auto* assets = row();
+        auto* overview_heading = new wxBoxSizer(wxHORIZONTAL);
+        heading(overview_heading, "Overview", "kicad.blocks.section.overview");
+        body->Add(overview_heading, 0, wxEXPAND, 0);
+
+        summary = new wxTextCtrl(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                 wxTE_MULTILINE | wxTE_READONLY | wxBORDER_NONE);
+        summary->SetName("kicad.blocks.overview");
+        summary->SetMargins(0, 0);
+        summary->SetBackgroundColour(parent->GetBackgroundColour());
+        summary->SetMinSize(parent->FromDIP(wxSize(120, 76)));
+        body->Add(summary.get(), 1, wxEXPAND | wxLEFT | wxRIGHT, inset);
+
+        heading(body, "Implementation", "kicad.blocks.section.implementation");
+        auto* implementation_row = new wxBoxSizer(wxHORIZONTAL);
         variants = new wxChoice(parent, wxID_ANY);
+        variants->SetName("kicad.blocks.implementation");
         variants->SetToolTip("Circuit implementation to open");
-        assets->Add(variants.get(), 1, wxALIGN_CENTER_VERTICAL);
+        implementation_row->Add(variants.get(), 1, wxALIGN_CENTER_VERTICAL);
         const wxWeakRef<wxChoice> implementation_choice = variants;
-        open = button(assets, "Open schematic", "Open the selected implementation", [implementation_choice, send] {
+        open = button(implementation_row, "Open schematic", "Open the selected implementation", [implementation_choice, send] {
             auto* choice = implementation_choice.get();
             if (!choice)
                 return;
             send("implementation",
                  choice->GetSelection() == 0 ? "" : choice->GetStringSelection().ToStdString(wxConvUTF8));
         });
-        assets = row();
+        body->Add(implementation_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, control_gap);
+
+        heading(body, "PCB layout", "kicad.blocks.section.pcb-layout");
+        auto* layout_row = new wxBoxSizer(wxHORIZONTAL);
         layouts = new wxChoice(parent, wxID_ANY);
+        layouts->SetName("kicad.blocks.pcb-layout");
         layouts->SetToolTip("Stored PCB layout to open");
-        assets->Add(layouts.get(), 1, wxALIGN_CENTER_VERTICAL);
+        layout_row->Add(layouts.get(), 1, wxALIGN_CENTER_VERTICAL);
         const wxWeakRef<wxChoice> layout_choice = layouts;
-        board = button(assets, "Open PCB", "Open the selected stored layout", [layout_choice, send] {
+        board = button(layout_row, "Open PCB", "Open the selected stored layout", [layout_choice, send] {
             if (auto* choice = layout_choice.get())
                 send("layout", std::to_string(choice->GetSelection()));
         });
+        body->Add(layout_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, control_gap);
 
-        auto* actions = row();
+        auto* actions = new wxBoxSizer(wxHORIZONTAL);
         manage = button(actions, "Edit…",
                         "Preview this block and edit implementations, profiles and PCB layouts", [send] {
                             send("manage-block", "");
@@ -180,9 +220,11 @@ struct Browser final
             send("place", "");
         });
         place->SetBitmap(wxArtProvider::GetBitmap(wxART_PLUS, wxART_BUTTON));
+        body->Add(actions, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, section_gap);
+        body->AddSpacer(inset);
 
         parent->SetSizer(body);
-        parent->SetMinSize(parent->FromDIP(wxSize(300, 420)));
+        parent->SetMinSize(parent->FromDIP(wxSize(360, 480)));
         parent->Layout();
     }
 
@@ -208,6 +250,10 @@ struct Browser final
     {
         if (auto* control = records.get())
             fill(*control, labels, index);
+        if (auto* count = result_count.get()) {
+            const auto suffix = labels.size() == 1 ? " block" : " blocks";
+            count->SetLabel(wxString::FromUTF8(std::to_string(labels.size()) + suffix));
+        }
     }
 
     /**
@@ -218,8 +264,10 @@ struct Browser final
      */
     void details(const std::string& text, const Strings& implementations, const Strings& boards)
     {
-        if (auto* control = summary.get())
+        if (auto* control = summary.get()) {
             control->ChangeValue(wxString::FromUTF8(text));
+            control->SetInsertionPoint(0);
+        }
         if (auto* control = variants.get())
             fill(*control, implementations);
         if (auto* control = layouts.get())
@@ -337,8 +385,8 @@ class Editor final : public wxEvtHandler
         panel->SetName("kicad.blocks.library");
         panel->SetLabel("Functional Block Library");
 
-        const auto preferred = owner->FromDIP(wxSize(460, 560));
-        const auto minimum = owner->FromDIP(wxSize(300, 420));
+        const auto preferred = owner->FromDIP(wxSize(560, 660));
+        const auto minimum = owner->FromDIP(wxSize(360, 480));
         KUA_AuiPaneOptions options{};
         options.name = "kicad_blocks.functional_block_library";
         options.caption = "Functional Block Library";
