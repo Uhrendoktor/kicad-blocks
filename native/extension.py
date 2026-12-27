@@ -131,12 +131,12 @@ def _worker_result_rows(payload):
     }
     for field in fields:
         if not isinstance(field, dict):
-            raise ValueError("The configuration worker returned an invalid field record.")
+            raise TypeError("The configuration worker returned an invalid field record.")
         field_name = field.get("field_name")
         label = field.get("label")
         value = field.get("value")
         if not isinstance(field_name, str) or not isinstance(label, str) or not isinstance(value, str):
-            raise ValueError("The configuration worker returned a non-text field value.")
+            raise TypeError("The configuration worker returned a non-text field value.")
         if not (field_name in allowed or field_name.startswith(plugin.PARAMETER_FIELD_PREFIX)):
             raise ValueError("The configuration worker returned an undeclared Blocks field.")
         if len(field_name) > 96 or not label or len(label) > 256 or len(value.encode("utf-8")) > 8192:
