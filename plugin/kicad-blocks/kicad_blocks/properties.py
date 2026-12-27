@@ -127,6 +127,13 @@ class Inspector:
         self.ui.state(self.message or warning, bool(saved), False)
         self.message = ""
 
+    def _render_unavailable(self, message):
+        """Clear stale controls when the live library no longer has a usable schema."""
+        self.model = {"unavailable": True}
+        self.ui.render("Block unavailable", [], {}, [message], [], False)
+        self.ui.visible(True, False)
+        self.ui.state(message, False, False)
+
     def _start(self, action, **data):
         if self.pending or not self.current:
             return
@@ -173,13 +180,20 @@ class Inspector:
         finally:
             directory.cleanup()
             self.pending = None
-        if result.get("reload"):
+        if result.get("reload") or result.get("stale"):
             self.drafts.pop(key, None)
         if key != self.current:
             if self.current:
                 self.ui.schedule(1)
             return
-        if "error" in result:
+        if result.get("stale"):
+            self.message = result.get("reason") or result.get("message") or "Library changed"
+            refreshed = result.get("snapshot")
+            if isinstance(refreshed, dict) and refreshed.get("identity"):
+                self._render(refreshed)
+            else:
+                self._render_unavailable(self.message)
+        elif "error" in result:
             if self.model:
                 self.ui.state(result["error"], key in self.drafts, False)
             else:
@@ -203,7 +217,13 @@ class Inspector:
     def command(self, action, value):
         """Handle a form event. Fields are stored by ID, never by translated label."""
         model = self.model
-        if not model or self.pending:
+        if self.pending:
+            return
+        if not model:
+            return
+        if model.get("unavailable"):
+            if action == "reread" and self.current:
+                self.select(self.current)
             return
         if action == "draft":
             values = self.ui.values()

@@ -133,15 +133,46 @@ def _review_update(client, schematic, item):
     return replacement, digest, changes
 
 
+class StaleInstanceError(ValueError):
+    """A stale worker request, retaining the direct-call ValueError contract."""
+
+    def __init__(self, message, *, snapshot=None, reason="Library changed"):
+        super().__init__(message)
+        self.snapshot = snapshot
+        self.reason = reason
+
+
 def execute(client, schematic, item, request):
     """Resolve the live occurrence again before each operation and reject stale edits."""
     action = request["action"]
-    roots = plugin.configured_library_roots()
-    project = plugin.project_directory(schematic)
-    record = plugin._block_record_for_instance(roots, project, item)
-    current = snapshot(record, item.reference, ((f.name, f.text.value) for f in item.user_fields))
-    if request["identity"] != current["identity"]:
-        raise ValueError("The symbol or source changed. Refresh before continuing.")
+    try:
+        roots = plugin.configured_library_roots()
+        project = plugin.project_directory(schematic)
+        record = plugin._block_record_for_instance(roots, project, item)
+        current = snapshot(record, item.reference, ((f.name, f.text.value) for f in item.user_fields))
+    except Exception as exc:
+        # Never leave an old editable schema on screen when the live library
+        # entry or its fields can no longer be resolved.
+        raise StaleInstanceError(
+            "The symbol or source changed. Refresh before continuing.",
+            reason="Library changed or unavailable",
+        ) from exc
+
+    expected_identity = request.get("identity")
+    if expected_identity != current["identity"]:
+        expected_source = (
+            expected_identity[:3]
+            if isinstance(expected_identity, (list, tuple)) and len(expected_identity) >= 3
+            else None
+        )
+        live_identity = current["identity"]
+        live_source = live_identity[:3] if isinstance(live_identity, (list, tuple)) else None
+        reason = "Library changed" if expected_source != live_source else "Instance changed"
+        raise StaleInstanceError(
+            "The symbol or source changed. Refresh before continuing.",
+            snapshot=current,
+            reason=reason,
+        )
     if action == "apply":
         if current["missing"] or current["values"].keys() != request["values"].keys():
             raise ValueError("The facade fields no longer match the source. Refresh and check its version.")
