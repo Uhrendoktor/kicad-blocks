@@ -551,8 +551,8 @@ void probe(const char* path)
     check(properties_configuration_category &&
               properties_values["kicad_blocks_cfg_status"].find("root-sheet") != std::string::npos,
           "Root-sheet selection did not explain why custom configuration was unavailable");
-    check(properties_values.size() == 10 && properties_read_only.size() == 10,
-          "Repeated selection refresh appended duplicate PropertyGrid rows");
+    check(properties_values.size() == 11 && properties_read_only.size() == 11,
+          "Root-sheet status row or selection summary was duplicated");
     auto* menu = bar->GetMenu(0);
     int id = menu->FindItem("Browse and place blocks");
     check(id != wxNOT_FOUND, "Missing browser action");
@@ -628,7 +628,7 @@ void probe(const char* path)
     plugin.editor(plugin.instance, &context);
     wxYield();
     check(selection_callback != nullptr, "Selection observer was not restored after editor reset");
-    check(properties_values.size() == 10 && properties_read_only.size() == 10 && properties_category &&
+    check(properties_values.size() == 11 && properties_read_only.size() == 11 && properties_category &&
               properties_configuration_category &&
               properties_values["kicad_blocks_cfg_status"].find("root-sheet") != std::string::npos,
           "KiCad Blocks Properties rows were not recreated after editor reset");
