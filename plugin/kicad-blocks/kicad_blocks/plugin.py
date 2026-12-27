@@ -591,6 +591,63 @@ def _parameter_values_for_instance(instance, block) -> dict[str, str]:
     return resolve_parameter_values(parameters, overrides)
 
 
+def _instance_configuration_snapshot(
+    schematic, project_dir: Path, library_roots: list[Path], expected_item_uuid: str
+) -> dict:
+    """Copy the selected Blocks facade's declared custom-field values.
+
+    This function runs only in the separate KiCad IPC worker. It returns plain
+    strings and stable library identity; no kipy model objects escape the
+    worker process. Field names are taken from the Blocks manifest/schema,
+    rather than trusting arbitrary user fields on the placed symbol.
+    """
+    instance = _selected_symbol(schematic)
+    actual_uuid = str(getattr(getattr(instance, "id", None), "value", "") or "")
+    if not actual_uuid or actual_uuid.casefold() != expected_item_uuid.casefold():
+        raise RuntimeError("The selected block instance changed before its configuration was read.")
+
+    block = _block_record_for_instance(library_roots, project_dir, instance)
+    manifest = block.manifest
+    fields = {
+        str(getattr(field, "name", "")): field
+        for field in getattr(instance, "user_fields", ())
+    }
+
+    requested: list[tuple[str, str]] = []
+    if manifest.get("variants"):
+        requested.append((VARIANT_FIELD_NAME, "Implementation variant"))
+    if manifest.get("profiles"):
+        requested.append((PROFILE_FIELD_NAME, "Configuration profile"))
+    if _layout_choices(block):
+        requested.append((LAYOUT_FIELD_NAME, "PCB layout"))
+    for parameter in manifest.get("parameters", []):
+        parameter_name = str(parameter.get("name", "")).strip()
+        if not parameter_name:
+            continue
+        field_name = parameter_field_name(parameter_name)
+        label = str(parameter.get("label") or parameter_name)
+        requested.append((field_name, f"Parameter · {label}"))
+
+    rows = []
+    for field_name, label in requested:
+        field = fields.get(field_name)
+        if field is None:
+            value = "Missing field — reload or replace this facade"
+        else:
+            field_text = getattr(field, "text", None)
+            raw = getattr(field_text, "value", "")
+            value = "" if raw is None else str(raw)
+        rows.append({"field_name": field_name, "label": label, "value": value})
+
+    return {
+        "item_uuid": actual_uuid,
+        "block_id": str(manifest.get("block_id") or ""),
+        "revision": str(manifest.get("revision") or ""),
+        "block_name": str(record_name(block)),
+        "fields": rows,
+    }
+
+
 def _update_schematic_item_checked(schematic, instance) -> None:
     """Update one schematic item and inspect KiCad's per-item IPC status.
 
