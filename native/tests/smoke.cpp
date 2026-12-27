@@ -3,8 +3,8 @@
 // This host maps KUA's AUI calls to a frame sizer; live KiCad owns the real manager.
 #include "python_bridge.hpp"
 #include <wx/wx.h>
+#include <wx/aui/aui.h>
 #include <wx/panel.h>
-#include <wx/sizer.h>
 #include <wx/srchctrl.h>
 #include <algorithm>
 #include <iostream>
@@ -25,8 +25,8 @@ constexpr uint64_t kPanelHandle = 202;
 constexpr uint64_t kManagerHandle = 303;
 
 wxFrame* frame;
+wxAuiManager* dock_manager;
 wxPanel* browser_panel;
-int pane_add_count;
 
 void check(bool ok, const char* message)
 {
@@ -79,42 +79,69 @@ uint64_t aui_manager_for(uint64_t window)
     return window == kEditorHandle ? kManagerHandle : 0;
 }
 
-int32_t aui_add_pane(uint64_t manager, uint64_t window, const KUA_AuiPaneOptions* options)
+int32_t aui_add_pane(uint64_t manager_handle, uint64_t window, const KUA_AuiPaneOptions* options)
 {
-    if (manager != kManagerHandle || window != kPanelHandle || !browser_panel || !options ||
-        !options->name || std::string(options->name) != "kicad_blocks.functional_block_library" ||
+    if (manager_handle != kManagerHandle || window != kPanelHandle || !dock_manager ||
+        !browser_panel || !options || !options->name ||
+        std::string(options->name) != "kicad_blocks.functional_block_library" ||
         options->direction != KUA_AUI_LEFT || (options->flags & KUA_AUI_DOCKABLE) == 0)
         return -1;
-    if (pane_add_count != 0)
-        return -1;
-    frame->GetSizer()->Add(browser_panel, 1, wxEXPAND);
-    ++pane_add_count;
-    return 1;
-}
-
-int32_t aui_detach_pane(uint64_t manager, uint64_t window)
-{
-    if (manager != kManagerHandle || window != kPanelHandle || !browser_panel)
-        return -1;
-    if (!frame->GetSizer()->Detach(browser_panel))
+    if (dock_manager->GetPane(browser_panel).IsOk())
         return 0;
-    --pane_add_count;
+
+    // Exercise the real wxAuiManager contract instead of merely adding the
+    // panel to a generic sizer. The same value options cross KUA's production
+    // AUI adapter and are translated here into wxAuiPaneInfo.
+    wxAuiPaneInfo pane;
+    pane.Name(wxString::FromUTF8(options->name))
+        .Caption(options->caption ? wxString::FromUTF8(options->caption) : wxString::FromUTF8(options->name))
+        .Layer(options->layer)
+        .Row(options->row)
+        .Position(options->position)
+        .Left()
+        .BestSize(options->best_width, options->best_height)
+        .MinSize(options->min_width, options->min_height)
+        .CloseButton((options->flags & KUA_AUI_CLOSE_BUTTON) != 0)
+        .PinButton((options->flags & KUA_AUI_PIN_BUTTON) != 0)
+        .CaptionVisible((options->flags & KUA_AUI_CAPTION_VISIBLE) != 0)
+        .PaneBorder((options->flags & KUA_AUI_PANE_BORDER) != 0)
+        .Movable((options->flags & KUA_AUI_MOVABLE) != 0)
+        .Resizable((options->flags & KUA_AUI_RESIZABLE) != 0)
+        .Floatable((options->flags & KUA_AUI_FLOATABLE) != 0)
+        .Dockable((options->flags & KUA_AUI_DOCKABLE) != 0)
+        .TopDockable((options->flags & KUA_AUI_TOP_DOCKABLE) != 0)
+        .BottomDockable((options->flags & KUA_AUI_BOTTOM_DOCKABLE) != 0)
+        .LeftDockable((options->flags & KUA_AUI_LEFT_DOCKABLE) != 0)
+        .RightDockable((options->flags & KUA_AUI_RIGHT_DOCKABLE) != 0);
+    return dock_manager->AddPane(browser_panel, pane) ? 1 : 0;
+}
+
+int32_t aui_detach_pane(uint64_t manager_handle, uint64_t window)
+{
+    if (manager_handle != kManagerHandle || window != kPanelHandle || !dock_manager || !browser_panel)
+        return -1;
+    const auto& pane = dock_manager->GetPane(browser_panel);
+    if (!pane.IsOk())
+        return 0;
+    return dock_manager->DetachPane(browser_panel) ? 1 : 0;
+}
+
+int32_t aui_show_pane(uint64_t manager_handle, uint64_t window, int32_t shown)
+{
+    if (manager_handle != kManagerHandle || window != kPanelHandle || !dock_manager || !browser_panel)
+        return -1;
+    auto& pane = dock_manager->GetPane(browser_panel);
+    if (!pane.IsOk())
+        return 0;
+    pane.Show(shown != 0);
     return 1;
 }
 
-int32_t aui_show_pane(uint64_t manager, uint64_t window, int32_t shown)
+int32_t aui_update(uint64_t manager_handle)
 {
-    if (manager != kManagerHandle || window != kPanelHandle || !browser_panel)
+    if (manager_handle != kManagerHandle || !dock_manager)
         return -1;
-    browser_panel->Show(shown != 0);
-    return 1;
-}
-
-int32_t aui_update(uint64_t manager)
-{
-    if (manager != kManagerHandle)
-        return -1;
-    frame->Layout();
+    dock_manager->Update();
     return 1;
 }
 
@@ -171,17 +198,23 @@ void probe(const char* path)
     menu->GetEventHandler()->ProcessEvent(click);
     wxYield();
     auto* panel = wxWindow::FindWindowByName("kicad.blocks.library", frame);
-    check(panel && panel == browser_panel && panel->IsShown(), "Missing dockable browser panel");
-    check(frame->GetSizer()->GetItem(panel) != nullptr, "Browser panel was not attached to the editor layout");
-    check(pane_add_count == 1, "Browser pane was not added exactly once");
+    check(panel && panel == browser_panel && panel->IsShown(), "Missing docked browser panel");
+    const auto& attached = dock_manager->GetPane(panel);
+    check(attached.IsOk() && attached.IsDocked() && attached.IsShown() &&
+              attached.dock_direction == wxAUI_DOCK_LEFT,
+          "Browser panel was not attached as a visible left-docked AUI pane");
+    check(dock_manager->GetAllPanes().GetCount() == 1, "AUI manager does not contain exactly one browser pane");
 
-    check(aui_show_pane(kManagerHandle, kPanelHandle, 0) == 1 && !panel->IsShown(),
-          "Browser pane did not hide");
+    check(aui_show_pane(kManagerHandle, kPanelHandle, 0) == 1, "AUI pane hide request failed");
+    dock_manager->Update();
+    check(!dock_manager->GetPane(panel).IsShown(), "Browser pane did not hide");
     wxCommandEvent restoreClick(wxEVT_MENU, id);
     menu->GetEventHandler()->ProcessEvent(restoreClick);
     wxYield();
-    check(browser_panel == panel && panel->IsShown(), "Blocks menu did not restore the same hidden browser pane");
-    check(pane_add_count == 1, "Restoring the browser created a duplicate AUI pane");
+    const auto& restored = dock_manager->GetPane(panel);
+    check(browser_panel == panel && restored.IsOk() && restored.IsShown(),
+          "Blocks menu did not restore the same hidden AUI pane");
+    check(dock_manager->GetAllPanes().GetCount() == 1, "Restoring the browser created a duplicate AUI pane");
 
     const KUA_EditorContext symbol{KUA_EDITOR_SYMBOL_EDITOR, 303};
     plugin.editor(plugin.instance, &symbol);
@@ -222,15 +255,29 @@ void probe(const char* path)
     plugin.editor(plugin.instance, nullptr);
     wxYield();
     check(bar->GetMenuCount() == 0, "Menu survived reset");
-    check(frame->GetSizer()->GetItem(panel) == nullptr, "Browser pane remained attached after reset");
+    check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane remained attached after editor reset");
     check(wxWindow::FindWindowByName("kicad.blocks.library", frame) == nullptr,
           "Browser panel survived reset");
 
     plugin.editor(plugin.instance, &context);
-    check(bar->GetMenuCount() == 1, "Reopen failed");
-    plugin.shutdown(plugin.instance);
-    check(bar->GetMenuCount() == 0, "Menu survived shutdown");
     wxYield();
+    check(bar->GetMenuCount() == 1, "Menu was not recreated after editor reset");
+    auto* recreated_menu = bar->GetMenu(0);
+    const int recreated_id = recreated_menu->FindItem("Browse and place blocks");
+    check(recreated_id != wxNOT_FOUND, "Recreated menu is missing the browser action");
+    wxCommandEvent recreate_click(wxEVT_MENU, recreated_id);
+    recreated_menu->GetEventHandler()->ProcessEvent(recreate_click);
+    wxYield();
+    auto* recreated_panel = wxWindow::FindWindowByName("kicad.blocks.library", frame);
+    check(recreated_panel && recreated_panel == browser_panel && recreated_panel->IsShown(),
+          "Recreated menu did not lazily create and show a new browser pane");
+    check(dock_manager->GetAllPanes().GetCount() == 1,
+          "Recreated browser did not create exactly one AUI pane");
+
+    plugin.shutdown(plugin.instance);
+    wxYield();
+    check(bar->GetMenuCount() == 0, "Menu survived shutdown");
+    check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane survived extension shutdown");
 }
 
 } // namespace
@@ -240,11 +287,14 @@ int main(int argc, char** argv)
     check(argc == 2 && wxEntryStart(argc, argv) && wxTheApp->CallOnInit(), "Cannot start wxWidgets");
     wxInitAllImageHandlers();
     frame = new wxFrame(nullptr, wxID_ANY, "Test editor");
-    pane_add_count = 0;
     frame->SetMenuBar(new wxMenuBar);
-    frame->SetSizer(new wxBoxSizer(wxVERTICAL));
+    dock_manager = new wxAuiManager(frame);
+    dock_manager->SetManagedWindow(frame);
     frame->Show();
     probe(argv[1]);
+    dock_manager->UnInit();
+    delete dock_manager;
+    dock_manager = nullptr;
     frame->Destroy();
     wxTheApp->OnExit();
     wxEntryCleanup();
