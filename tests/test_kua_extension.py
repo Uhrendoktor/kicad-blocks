@@ -561,14 +561,16 @@ def test_native_pcb_layout_manager_assigns_defaults_and_removes_safely(monkeypat
     manifest = read_manifest(block.path)
     assert manifest["variants"][0]["layout_id"] == "base"
     assert "boost" in manifest["layouts"][0]["implementations"]
-    assert "boost" not in manifest["layouts"][1]["implementations"]
+    # The layout remains available to the implementation as an alternative,
+    # even though its preferred layout_id now points to Base.
+    assert "boost" in manifest["layouts"][1]["implementations"]
 
-    # Make the second board default, then remove it; the remaining board becomes
-    # the default and retains the implementation link.
+    # Set the second board as the preferred base layout without dropping its
+    # previous availability on the first board.
     command("manage-layout-default", "1")
     manifest = read_manifest(block.path)
     assert manifest["default_layout"] == "boost"
-    assert "Default" not in manifest["layouts"][0]["implementations"]
+    assert "Default" in manifest["layouts"][0]["implementations"]
     assert "Default" in manifest["layouts"][1]["implementations"]
     command("manage-layout-remove", "1")
     manifest = read_manifest(block.path)
