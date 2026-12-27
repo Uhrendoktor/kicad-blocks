@@ -647,8 +647,8 @@ def test_instance_configuration_writer_uses_one_commit_and_restores_on_failure(m
     schematic.drop_commit.assert_not_called()
 
     failed_fields = {
-        plugin.VARIANT_FIELD_NAME: SimpleNamespace(text=SimpleNamespace(value="high")),
-        plugin.parameter_field_name("frequency"): SimpleNamespace(text=SimpleNamespace(value="250")),
+        plugin.VARIANT_FIELD_NAME: SimpleNamespace(text=SimpleNamespace(value="low")),
+        plugin.parameter_field_name("frequency"): SimpleNamespace(text=SimpleNamespace(value="100")),
     }
     failed_instance = SimpleNamespace(reference="U1", user_fields=[
         SimpleNamespace(name=name, text=field.text) for name, field in failed_fields.items()
@@ -669,7 +669,7 @@ def test_instance_configuration_writer_uses_one_commit_and_restores_on_failure(m
     with pytest.raises(RuntimeError, match="rejected the item update"):
         plugin._write_instance_configuration(failed_schematic, failed_instance, updates)
 
-    assert [field.text.value for field in failed_instance.user_fields] == ["high", "250"]
+    assert [field.text.value for field in failed_instance.user_fields] == ["low", "100"]
     failed_schematic.begin_commit.assert_called_once_with()
     failed_schematic.drop_commit.assert_called_once_with(failed_commit)
     failed_schematic.push_commit.assert_not_called()
