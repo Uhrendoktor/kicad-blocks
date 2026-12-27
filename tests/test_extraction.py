@@ -113,7 +113,13 @@ class HierarchicalSheetExtractionTests(unittest.TestCase):
             )''',
             encoding="utf-8",
         )
-        selection = '''(symbol (lib_id "Device:R") (at 50 50 0) (unit 1)
+        selection = '''(lib_symbols
+            (symbol "Device:R"
+              (pin_names (offset 0.5))
+              (symbol "R_0_1" (rectangle (start -1 -2) (end 1 2)
+                (stroke (width 0) (type default)) (fill (type background)))))
+          )
+          (symbol (lib_id "Device:R") (at 50 50 0) (unit 1)
             (property "Reference" "R1" (at 50 50 0) (effects (font (size 1 1))))
             (property "Value" "10k" (at 50 50 0) (effects (font (size 1 1))))
             (uuid "22222222-2222-4222-8222-222222222222"))
