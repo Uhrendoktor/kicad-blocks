@@ -508,7 +508,9 @@ struct LibraryManagerDialog final
     wxWeakRef<wxButton> change;
     wxWeakRef<wxButton> unregister;
     wxWeakRef<wxButton> make_default;
-    std::vector<std::tuple<bool, bool, bool>> permissions;
+    std::shared_ptr<std::vector<std::tuple<bool, bool, bool>>> permissions =
+        std::make_shared<std::vector<std::tuple<bool, bool, bool>>>();
+    std::function<void()> refresh_action_states;
     Send send;
 
     explicit LibraryManagerDialog(wxWindow* parent, const Send& callback) : send(callback)
@@ -611,15 +613,16 @@ struct LibraryManagerDialog final
         const wxWeakRef<wxButton> change_for_actions = change;
         const wxWeakRef<wxButton> unregister_for_actions = unregister;
         const wxWeakRef<wxButton> default_for_actions = make_default;
-        auto refresh_action_states = [this, rows_for_actions, change_for_actions,
-                                      unregister_for_actions, default_for_actions] {
+        const auto row_permissions = permissions;
+        refresh_action_states = [row_permissions, rows_for_actions, change_for_actions,
+                                  unregister_for_actions, default_for_actions] {
             auto* control = rows_for_actions.get();
             const long index = control
                 ? control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED)
                 : wxNOT_FOUND;
             const bool valid = index != wxNOT_FOUND && index >= 0 &&
-                               static_cast<size_t>(index) < permissions.size();
-            const auto flags = valid ? permissions[static_cast<size_t>(index)]
+                               static_cast<size_t>(index) < row_permissions->size();
+            const auto flags = valid ? (*row_permissions)[static_cast<size_t>(index)]
                                      : std::tuple<bool, bool, bool>{false, false, false};
             if (auto* button = change_for_actions.get())
                 button->Enable(std::get<0>(flags));
@@ -628,11 +631,11 @@ struct LibraryManagerDialog final
             if (auto* button = default_for_actions.get())
                 button->Enable(std::get<2>(flags));
         };
-        rows->Bind(wxEVT_LIST_ITEM_SELECTED, [refresh_action_states](wxListEvent&) {
-            refresh_action_states();
+        rows->Bind(wxEVT_LIST_ITEM_SELECTED, [refresh = refresh_action_states](wxListEvent&) {
+            refresh();
         });
-        rows->Bind(wxEVT_LIST_ITEM_DESELECTED, [refresh_action_states](wxListEvent&) {
-            refresh_action_states();
+        rows->Bind(wxEVT_LIST_ITEM_DESELECTED, [refresh = refresh_action_states](wxListEvent&) {
+            refresh();
         });
         refresh_action_states();
     }
@@ -658,8 +661,8 @@ struct LibraryManagerDialog final
         if (!control)
             return;
         control->DeleteAllItems();
-        permissions.clear();
-        permissions.reserve(values.size());
+        permissions->clear();
+        permissions->reserve(values.size());
         for (size_t index = 0; index < values.size(); ++index) {
             const auto& row = values[index];
             const long item = control->InsertItem(
@@ -668,29 +671,12 @@ struct LibraryManagerDialog final
             control->SetItem(item, 1, wxString::FromUTF8(std::get<1>(row)));
             control->SetItem(item, 2, wxString::FromUTF8(std::get<2>(row)));
             control->SetItem(item, 3, wxString::FromUTF8(std::get<3>(row)));
-            permissions.emplace_back(std::get<4>(row), std::get<5>(row), std::get<6>(row));
+            permissions->emplace_back(std::get<4>(row), std::get<5>(row), std::get<6>(row));
             if (std::get<3>(row) == selected)
                 control->SetItemState(item, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
         }
-        refresh_action_states();
-    }
-
-    void refresh_action_states()
-    {
-        const auto* control = rows.get();
-        const long index = control
-            ? control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED)
-            : wxNOT_FOUND;
-        const bool valid = index != wxNOT_FOUND && index >= 0 &&
-                           static_cast<size_t>(index) < permissions.size();
-        const auto flags = valid ? permissions[static_cast<size_t>(index)]
-                                 : std::tuple<bool, bool, bool>{false, false, false};
-        if (auto* button = change.get())
-            button->Enable(std::get<0>(flags));
-        if (auto* button = unregister.get())
-            button->Enable(std::get<1>(flags));
-        if (auto* button = make_default.get())
-            button->Enable(std::get<2>(flags));
+        if (refresh_action_states)
+            refresh_action_states();
     }
 
     void show()
