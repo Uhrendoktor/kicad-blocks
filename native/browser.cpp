@@ -71,6 +71,7 @@ struct WorkerResultJob
     long pid{};
     std::filesystem::path output_path;
     std::string request_id;
+    bool cancel_on_close{true};
 };
 
 
@@ -545,6 +546,9 @@ class Editor final
                                       static_cast<std::uint32_t>(value.size())) !=
                 kua::property_operation_result::applied)
                 return;
+            // Lock the just-edited row until the asynchronous transaction returns.
+            // Other rows are vetoed by the Python validator while a write is pending.
+            (void)properties.set_read_only(*self->properties_grid, property_name, true);
             self->send("property-changed", std::string(property_name) + "\t" + value.data());
         } catch (const std::exception& exception) {
             if (self->host && self->host->core && self->host->core->log)
@@ -656,10 +660,29 @@ class Editor final
             worker_timer.Stop();
     }
 
+    void cancel_worker_reads() noexcept
+    {
+        for (auto it = worker_jobs.begin(); it != worker_jobs.end();) {
+            if (!it->cancel_on_close) {
+                ++it;
+                continue;
+            }
+            (void)wxProcess::Kill(static_cast<int>(it->pid), wxSIGTERM);
+            std::error_code error;
+            std::filesystem::remove(it->output_path, error);
+            std::filesystem::remove(it->output_path.string() + ".tmp", error);
+            it = worker_jobs.erase(it);
+        }
+        if (worker_jobs.empty())
+            worker_timer.Stop();
+    }
+
     void stop_worker_results() noexcept
     {
         worker_timer.Stop();
         for (const auto& job : worker_jobs) {
+            if (!job.cancel_on_close)
+                continue; // An accepted write must finish its KiCad commit even if the editor closes.
             (void)wxProcess::Kill(static_cast<int>(job.pid), wxSIGTERM);
             std::error_code error;
             std::filesystem::remove(job.output_path, error);
@@ -883,7 +906,8 @@ class Editor final
      * wxTimer checks the process without blocking the editor event loop. Only the
      * request identifier and copied JSON bytes cross back to the Python callback.
      */
-    void watch_worker(long pid, const std::string& output_path, const std::string& request_id)
+    void watch_worker(long pid, const std::string& output_path, const std::string& request_id,
+                      bool cancel_on_close = true)
     {
         if (!frame || pid <= 0 || pid > std::numeric_limits<int>::max() || request_id.size() != 32 ||
             !std::all_of(request_id.begin(), request_id.end(), [](unsigned char ch) {
@@ -901,8 +925,8 @@ class Editor final
             absolute.filename().string() != expected_filename)
             throw std::runtime_error("Blocks worker result path is outside the expected temporary location");
 
-        stop_worker_results();
-        worker_jobs.push_back({pid, absolute, request_id});
+        cancel_worker_reads();
+        worker_jobs.push_back({pid, absolute, request_id, cancel_on_close});
         if (!worker_timer.IsRunning() && !worker_timer.Start(100)) {
             stop_worker_results();
             throw std::runtime_error("Cannot start the Blocks worker result watcher");
@@ -944,7 +968,7 @@ class Editor final
     }
 
     /** @brief Cancel the currently watched configuration worker, if any. */
-    void cancel_workers() noexcept { stop_worker_results(); }
+    void cancel_workers() noexcept { cancel_worker_reads(); }
 
     /** @brief Replace visible rows with the Python service's filtered result snapshot. */
     void results(const Strings& labels, int index)
@@ -982,7 +1006,8 @@ void kua_bind_plugin(py::module_& module)
         .def(py::init<const py::function&, const py::function&, const std::vector<Command>&>())
         .def("show_browser", &Editor::show_browser)
         .def("selection", &Editor::selection)
-        .def("watch_worker", &Editor::watch_worker)
+        .def("watch_worker", &Editor::watch_worker, py::arg("pid"), py::arg("output_path"),
+             py::arg("request_id"), py::arg("cancel_on_close") = true)
         .def("cancel_workers", &Editor::cancel_workers)
         .def("configuration_fields", &Editor::configuration_fields)
         .def("results", &Editor::results)
