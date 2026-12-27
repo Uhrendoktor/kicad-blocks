@@ -402,5 +402,5 @@ def _poll_workers():
     _workers = pending
     for arguments in queued_launches:
         _launch(arguments)
-    if pending and _ui is not None:
+    if (pending or queued_launches) and _ui is not None:
         _ui.schedule(80)
