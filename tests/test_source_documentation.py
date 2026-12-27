@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugin" / "kicad-blocks" / "kicad_blocks"
-MODULES = ("model.py", "sexpr.py", "pcb_placement.py")
+MODULES = ("model.py", "sexpr.py", "pcb_placement.py", "repository.py", "composition.py", "auto_dependencies.py")
 
 
 class SourceDocumentationTests(unittest.TestCase):
@@ -38,7 +38,7 @@ class SourceDocumentationTests(unittest.TestCase):
                                     f"{module_name}:{member.lineno}: {node.name}.{member.name}"
                                 )
 
-        self.assertEqual(missing, [], "Missing source documentation:\\n" + "\\n".join(missing))
+        self.assertEqual(missing, [], "Missing source documentation:\n" + "\n".join(missing))
 
 
 if __name__ == "__main__":
