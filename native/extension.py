@@ -422,15 +422,29 @@ def _handle_property_changed(event_value):
 
 
 def on_selection_changed():
-    """Refresh selection summaries and request a revision-bound instance snapshot."""
-    global _properties_request
+    """Refresh selection summaries without canceling an accepted configuration write."""
+    global _properties_request, _properties_context, _properties_schema, _properties_last_rows
     if _ui is None:
         return
     editor = kua.current_editor
     items = editor.selection()
     symbols = sum(item.item_class == "SCH_SYMBOL" for item in items)
+
+    if _configuration_write_pending:
+        # Keep the write request alive. Its response is discarded if the worker's
+        # document/sheet/selection identity no longer matches, then we re-read.
+        _properties_context = None
+        _properties_schema = {}
+        _properties_last_rows = []
+        _ui.configuration_fields([])
+        _ui.selection(len(items), symbols, len(items) == 1 and items[0].item_class == "SCH_SHEET")
+        return
+
     _ui.cancel_workers()
     _properties_request = None
+    _properties_context = None
+    _properties_schema = {}
+    _properties_last_rows = []
     _ui.configuration_fields([])
     _ui.selection(len(items), symbols, len(items) == 1 and items[0].item_class == "SCH_SHEET")
 
@@ -452,8 +466,13 @@ def on_editor_reset():
     binding detaches and destroys its AUI pane before the host reclaims the
     editor's child-window tree.
     """
-    global _ui, _selected, _properties_request
+    global _ui, _selected, _properties_request, _properties_context
+    global _properties_schema, _properties_last_rows, _configuration_write_pending
     _properties_request = None
+    _properties_context = None
+    _properties_schema = {}
+    _properties_last_rows = []
+    _configuration_write_pending = False
     if _ui is not None:
         _ui.close()
         _ui = None
@@ -514,6 +533,9 @@ def on_command(action, value=""):
     try:
         if action == "worker-result":
             _handle_worker_result(value)
+            return
+        if action == "property-changed":
+            _handle_property_changed(value)
             return
         if action in ("manage-library", "refresh", "add-library"):
             if action == "add-library":
