@@ -19,10 +19,12 @@ def initialize(native):
 
 def on_editor_created():
     global _ui
-    pcb = kua.current_editor.kind() == kua.EditorKind.pcb
+    kind = kua.current_editor.kind()
+    if kind not in (kua.EditorKind.schematic, kua.EditorKind.pcb):
+        return
     commands = (
         [("place-imported-layout", "Place imported layout", "Move an imported layout at the cursor")]
-        if pcb else [
+        if kind == kua.EditorKind.pcb else [
             (action, label, help_text)
             for _, group in plugin.action_groups()
             for label, help_text, action, _ in group
@@ -63,11 +65,12 @@ def _select(record):
     manifest = record.manifest
     summary = "\n\n".join(filter(None, (
         record.name, manifest.get("description"), plugin._block_overview_text(record),
-        f"Library · {record.path.parent}\nRevision · {manifest.get('revision', '')}",
+        f"Library · {record.path.parent}\nVersion {manifest['version']}  ·  {manifest['revision'][:12]}",
     )))
-    variants = [item["value"] for item in manifest.get("variants", [])]
+    default = manifest.get("default_variant")
+    variants = [item["value"] for item in manifest.get("variants", []) if item["value"] != default]
     layouts = [item.get("name") or item["file"] for item in plugin._layout_choices(record)]
-    _ui.details(summary, ["Default", *variants], layouts)
+    _ui.details(summary, [f"Default · {default}" if default else "Default", *variants], layouts)
 
 
 def _search(query):
@@ -105,10 +108,15 @@ def _dispatch(action, value):
     path = editor.path()
     if not path or not Path(path).is_absolute():
         raise ValueError("Save the active document before using this command.")
-    args = [action, path, editor.sheet_path(), ",".join(sorted(item.uuid for item in editor.selection()))]
-    if action in ("place", "implementation", "layout", "publish"):
+    if action == "place-imported-layout":
+        args = [action, path]
+    else:
+        args = [action, path, editor.sheet_path(), ",".join(item.uuid for item in editor.selection())]
+    if action in ("place", "implementation", "layout", "publish", "manage-block"):
         if _selected is None:
             raise ValueError("Choose a block first.")
+        if action == "layout":
+            value = plugin._layout_choices(_selected)[int(value)]["file"]
         args.extend([str(_selected.path), _selected.manifest["block_id"],
                      _selected.manifest["revision"], value])
     # Never block the KiCad GUI thread on a request to its own IPC server.

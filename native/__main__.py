@@ -57,7 +57,7 @@ def _asset(record, filename, suffix):
     return path
 
 
-def run(action, filename, sheet_path, selection, *choice):
+def run(action, filename, sheet_path="", selection="", *choice):
     path = Path(filename)
     if action == "place-imported-layout":
         from place_imported_layout import main
@@ -78,7 +78,9 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
     if record is None or (record.manifest["block_id"], record.manifest["revision"]) != (block_id, revision):
         raise RuntimeError("The block changed in the library. Refresh the browser and try again.")
     project = plugin.project_directory(schematic)
-    if action == "place":
+    if action == "manage-block":
+        plugin.run_action("manage-library", client=client, initial_record=record)
+    elif action == "place":
         if plugin.place_library_record(record, client, project, roots) is None:
             raise RuntimeError(plugin._LAST_LIBRARY_RELOAD_WARNING or "Eeschema could not reload the library.")
     elif action == "implementation":
@@ -87,8 +89,9 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
         plugin._register_implementation_catalog(record, roots)
         plugin._launch_block_asset(client, asset, "implementation schematic")
     elif action == "layout":
-        layout = plugin._layout_choices(record)[int(option)]
-        plugin._launch_block_asset(client, _asset(record, layout["file"], ".kicad_pcb"), "PCB layout")
+        if option not in {layout["file"] for layout in plugin._layout_choices(record)}:
+            raise RuntimeError("The chosen PCB layout changed. Refresh the browser and try again.")
+        plugin._launch_block_asset(client, _asset(record, option, ".kicad_pcb"), "PCB layout")
     elif action == "publish":
         result = plugin._publish_record(roots, record, client, project, schematic)
         if result["sync_error"]:

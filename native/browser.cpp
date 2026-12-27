@@ -2,6 +2,7 @@
 #include <kicad_unstable_api/native_editor.hpp>
 #include <pybind11/stl.h>
 
+#include <wx/artprov.h>
 #include <wx/button.h>
 #include <wx/choice.h>
 #include <wx/dialog.h>
@@ -12,8 +13,11 @@
 #include <wx/msgdlg.h>
 #include <wx/sizer.h>
 #include <wx/srchctrl.h>
-#include <wx/stattext.h>
+#include <wx/textctrl.h>
+#include <wx/utils.h>
 #include <wx/weakref.h>
+
+#include <map>
 
 namespace py = pybind11;
 using kua::embedded_python::native_editor;
@@ -42,7 +46,7 @@ struct Browser final : wxDialog
     wxListBox* records;
     wxTextCtrl* summary;
     wxChoice *variants, *layouts;
-    wxButton *open, *board, *publish, *place;
+    wxButton *open, *board, *manage, *publish, *place;
 
     Browser(wxFrame* parent, const Send& send)
         : wxDialog(parent, wxID_ANY, "Functional Block Library", wxDefaultPosition, wxDefaultSize,
@@ -94,13 +98,19 @@ struct Browser final : wxDialog
         board = button(assets, "Open PCB", "Open the selected stored layout",
                        [this, send] { send("layout", std::to_string(layouts->GetSelection())); });
         auto* actions = row();
+        manage = button(actions, "Preview and manage",
+                        "Preview this block and edit implementations, profiles and PCB layouts",
+                        [send] { send("manage-block", ""); });
         publish = button(actions, "Publish", "Publish changes and refresh compatible instances",
                          [send] { send("publish", ""); });
         actions->AddStretchSpacer();
         place = button(actions, "Place block", "Register the facade and place it in Eeschema",
                        [send] { send("place", ""); });
+        place->SetBitmap(wxArtProvider::GetBitmap(wxART_PLUS, wxART_BUTTON));
         SetSizer(body);
-        SetMinSize(FromDIP(wxSize(560, 330)));
+        auto minimum = body->CalcMin();
+        minimum.IncTo(FromDIP(wxSize(560, 330)));
+        SetMinClientSize(minimum);
         const auto screen = wxGetClientDisplayRect();
         auto size = FromDIP(wxSize(810, 535));
         size.DecTo(screen.GetSize());
@@ -112,11 +122,12 @@ struct Browser final : wxDialog
     {
         summary->ChangeValue(wxString::FromUTF8(text));
         fill(*variants, implementations);
-        fill(*layouts, boards);
+        fill(*layouts, boards.empty() ? Strings{"No PCB layout"} : boards);
         variants->Enable(!implementations.empty());
         layouts->Enable(!boards.empty());
         open->Enable(!implementations.empty());
         board->Enable(!boards.empty());
+        manage->Enable(!implementations.empty());
         place->Enable(!implementations.empty());
         publish->Enable(!implementations.empty());
     }
@@ -126,7 +137,7 @@ class Editor
 {
     wxWeakRef<wxFrame> frame;
     wxWeakRef<Browser> browser;
-    wxMenu* menu{};
+    wxWeakRef<wxMenu> menu;
     std::map<std::string, wxMenuItem*> items;
     Send send;
 
@@ -184,7 +195,7 @@ class Editor
 
     void selection(int count, int symbols, bool sheet)
     {
-        if (!frame)
+        if (!frame || !menu)
             return;
         for (const auto& [key, item] : items) {
             if (key == "create-block")
@@ -222,12 +233,12 @@ void launch(const std::string& archive, const Strings& arguments)
     wxString python;
     if (!wxGetEnv("KICAD_BLOCKS_PYTHON", &python))
         python = wxString::FromUTF8(BLOCKS_PYTHON);
-    std::vector<wxString> values{python, "-E", wxString::FromUTF8(archive)};
+    std::vector<std::wstring> values{python.ToStdWstring(), L"-E", wxString::FromUTF8(archive).ToStdWstring()};
     for (const auto& value : arguments)
-        values.push_back(wxString::FromUTF8(value));
+        values.push_back(wxString::FromUTF8(value).ToStdWstring());
     std::vector<const wchar_t*> argv;
     for (const auto& value : values)
-        argv.push_back(value.wc_str());
+        argv.push_back(value.c_str());
     argv.push_back(nullptr);
     if (!wxExecute(argv.data(), wxEXEC_ASYNC))
         throw std::runtime_error("Cannot start the Blocks IPC interpreter");

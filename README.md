@@ -61,6 +61,24 @@ python3.12 scripts/install_plugin.py --version 10.99
 
 Then enable the KiCad API in Eeschema's plugin preferences, select the supported CPython interpreter, and restart KiCad. Follow the full [installation and first-run guide](docs/getting-started.md).
 
+## Mixed C++ and Python extension
+
+The optional [KUA extension](native/) adds a **Blocks** menu in Eeschema and PCB Editor. The native browser searches the existing libraries, opens implementations and layouts, publishes revisions and places blocks. **Preview and manage** opens the full editor for the selected block. Existing projects and the official IPC plugin keep their current format.
+
+Build with CPython 3.12 or 3.13, Tk, and the wxWidgets metadata exported from the matching KiCad build. The pinned KUA checkout supplies the SDK and the shared Python runtime.
+
+~~~bash
+python -m pip install uv==0.13.15 pybind11==3.1.0 -r plugin/kicad-blocks/requirements.txt
+cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release \
+  -DKUA_WX_BUILD_CONFIG="$KUA_WX_BUILD_CONFIG" -DPython3_EXECUTABLE="$(command -v python)"
+python -m pip install -r build/native/_deps/kua-src/tools/python-sdk-codegen-requirements.txt
+cmake --build build/native --parallel 2
+~~~
+
+Install the staged `build/native/plugins/kicad_blocks_native/kua-plugin.toml` with [KUA's plugin installer](https://github.com/Uhrendoktor/kicad-unstable-api) and matching proxies. Keep the build interpreter available or set `KICAD_BLOCKS_PYTHON` to an interpreter with the IPC requirements. KiCad's API must be enabled. Commands that call the editor over IPC run outside the GUI thread and verify the target document before acting.
+
+For standalone GUI tests, replace the wxWidgets metadata argument with `-DBLOCKS_TEST_HOST=ON` and use CMake 3.27 or newer with wxWidgets development libraries. Run `ctest --test-dir build/native --output-on-failure` under a display. Use the exact-build configuration for installation.
+
 ## First use
 
 1. **Install and enable the plugin.** Register a shared library folder using the [installation guide](docs/getting-started.md).

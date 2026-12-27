@@ -2747,7 +2747,7 @@ def _preferred_library_selection(visible_records: list, selected_record):
     if selected_record is not None:
         selected_id = str(selected_record.manifest.get("block_id", ""))
         for record in visible_records:
-            if str(record.manifest.get("block_id", "")) == selected_id:
+            if record.path == selected_record.path and str(record.manifest.get("block_id", "")) == selected_id:
                 return record
     return visible_records[0]
 
@@ -5112,6 +5112,7 @@ def _show_library_browser(
     project_dir: Path,
     library_root: Path | list[Path],
     editor_window_id: str | None,
+    initial_record=None,
 ) -> None:
     """Show every registered block library in one KiCad-themed browser."""
     window._kicad_ui_screen_id = "functional-block-library"
@@ -5332,7 +5333,7 @@ def _show_library_browser(
     details_scroll.pack(side="right", fill="y")
     details.configure(state="disabled")
     _bind_mousewheel(details, lambda amount: details.yview_scroll(amount, "units"))
-    selected_record = [None]
+    selected_record = [initial_record]
     selected_project_catalog = [None]
     schematic_pages = [[]]
     implementation_choices = [{}]
@@ -6849,7 +6850,7 @@ def action_groups():
             [
                 (
                     "Browse and place blocks",
-                    "Browse registered libraries, preview a block, and start native cursor placement.",
+                    "Browse registered libraries, preview a block, and place it in the active sheet.",
                     "manage-library",
                     "libraries",
                 ),
@@ -7191,7 +7192,7 @@ def _show_action_hub(
     return tabs
 
 
-def run_action(action: str, *, editor_window_id: str | None = None, client=None) -> None:
+def run_action(action: str, *, editor_window_id: str | None = None, client=None, initial_record=None) -> None:
     """Run one operation from the task hub or KiCad's PCB Editor action."""
     # Older installations may still invoke this identifier; route it to the
     # one library-browser selection and placement workflow.
@@ -7239,7 +7240,7 @@ def run_action(action: str, *, editor_window_id: str | None = None, client=None)
 
         if action == "manage-library":
             _show_library_browser(
-                root, schematic, kicad, project_dir, library_paths, editor_window_id
+                root, schematic, kicad, project_dir, library_paths, editor_window_id, initial_record
             )
             root.mainloop()
             return
