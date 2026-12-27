@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <wx/srchctrl.h>
+#include <wx/listctrl.h>
 #include <algorithm>
 #include <iostream>
 #include <map>
@@ -425,6 +426,36 @@ void probe(const char* path)
     auto* implementations = wxWindow::FindWindowByName("kicad.blocks.manage-implementations", panel);
     check(implementations && implementations->IsEnabled(),
           "Missing native implementation manager button");
+    auto* layout_manager_button = wxWindow::FindWindowByName("kicad.blocks.manage-layouts", panel);
+    check(layout_manager_button && layout_manager_button->IsEnabled(),
+          "Missing native PCB layout manager button");
+    wxCommandEvent open_layout_manager(wxEVT_BUTTON, layout_manager_button->GetId());
+    layout_manager_button->GetEventHandler()->ProcessEvent(open_layout_manager);
+    wxYield();
+    auto* layout_dialog = wxWindow::FindWindowByName("kicad.blocks.layout-manager", frame);
+    auto* layout_rows = wxDynamicCast(
+        wxWindow::FindWindowByName("kicad.blocks.layout-manager.rows", layout_dialog),
+        wxListCtrl
+    );
+    wxListItem layout_column;
+    const bool has_three_columns =
+        layout_rows &&
+        layout_rows->GetColumn(0, layout_column) &&
+        layout_rows->GetColumn(1, layout_column) &&
+        layout_rows->GetColumn(2, layout_column);
+    check(layout_dialog && layout_dialog->IsShown() && has_three_columns,
+          "Native PCB layout manager did not display its report-mode table");
+    check(wxWindow::FindWindowByName("kicad.blocks.layout-manager.add", layout_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.layout-manager.remove", layout_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.layout-manager.default", layout_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.layout-manager.assign", layout_dialog),
+          "Native PCB layout manager is missing an editing action");
+    auto* layout_close = wxWindow::FindWindowByName("kicad.blocks.layout-manager.close", layout_dialog);
+    check(layout_close != nullptr, "Native PCB layout manager is missing Close");
+    wxCommandEvent close_layout_manager(wxEVT_BUTTON, layout_close->GetId());
+    layout_close->GetEventHandler()->ProcessEvent(close_layout_manager);
+    wxYield();
+    check(!layout_dialog->IsShown(), "Native PCB layout manager did not hide on Close");
     properties_panel = new wxPanel(frame);
     auto* layout = new wxBoxSizer(wxVERTICAL);
     auto* grid = new wxPropertyGrid(properties_panel, wxID_ANY);
