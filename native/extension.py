@@ -16,13 +16,14 @@ from pathlib import Path
 
 import kua
 from kicad_blocks import plugin, properties
-from kicad_blocks.repository import add_library_root, remove_library_root
+from kicad_blocks.repository import add_library_root, remove_library_root, set_library_root
 
 _ui = None
 _inspector = None
 _records = []
 _visible = []
 _selected = None
+_search_query = ""
 _workers = []
 _layout_manager_target = None
 _WORKER_RESULT_LIMIT = 64 * 1024
@@ -202,7 +203,9 @@ def _search(query):
     record using its path and stable block ID, or chooses the first visible
     record when the previous selection is filtered out.
     """
-    _visible[:] = plugin._filter_library_records(_records, query)
+    global _search_query
+    _search_query = str(query)
+    _visible[:] = plugin._filter_library_records(_records, _search_query)
     selected = plugin._preferred_library_selection(_visible, _selected)
     _ui.results([f"{r.name}  ·  {r.path.parent.name}" for r in _visible],
                 _visible.index(selected) if selected else -1)
@@ -708,6 +711,212 @@ def _manage_implementations():
             record = _save_implementation_variants(record, variants, new_default)
 
 
+def _library_manager_state():
+    """Build copied rows and permissions for the native registered-library table."""
+
+    roots = [Path(path).expanduser().resolve() for path in plugin.configured_library_roots()]
+    default_root = Path(plugin.default_library_root()).expanduser().resolve()
+    environment_value = os.environ.get("KICAD_BLOCKS_LIBRARY")
+    environment_root = (
+        Path(environment_value).expanduser().resolve()
+        if environment_value else None
+    )
+    rows = []
+    for path in roots:
+        role = (
+            "Environment override"
+            if path == environment_root
+            else "Default"
+            if path == default_root
+            else "Registered"
+        )
+        try:
+            block_count = str(len(plugin.list_blocks(path)))
+        except (OSError, ValueError):
+            block_count = "Unavailable"
+        fixed = path == environment_root
+        rows.append((
+            path.name or str(path),
+            block_count,
+            role,
+            str(path),
+            not fixed,
+            not fixed and len(roots) > 1,
+            not fixed and environment_root is None and path != default_root,
+        ))
+    return rows, roots, environment_root
+
+
+def _refresh_library_manager(selected_path=None):
+    """Refresh copied library rows without changing the modeless dialog's target."""
+
+    if _ui is None:
+        return
+    if selected_path is None:
+        selected_path = _ui.library_manager_selection()
+    rows, roots, _environment_root = _library_manager_state()
+    valid_paths = {str(path) for path in roots}
+    selected = str(Path(selected_path).expanduser().resolve()) if selected_path else ""
+    if selected not in valid_paths:
+        selected = ""
+    _ui.library_manager_rows(rows, selected)
+
+
+def _refresh_library_catalog(selected_path=None):
+    """Reload the browser after a repository-root change and keep the query stable."""
+
+    _records[:] = plugin._list_library_records()
+    _search(_search_query)
+    _refresh_library_manager(selected_path)
+
+
+def _open_library_manager():
+    """Show the modeless native library-root manager owned by the active editor."""
+
+    if _ui is None:
+        return
+    _ui.show_library_manager()
+    _refresh_library_manager("")
+
+
+def _manage_library_add():
+    """Register an existing folder selected using an editor-owned native dialog."""
+
+    selected = _ui.directory_dialog("Add existing block library folder", "")
+    if not selected:
+        return
+    path = Path(selected).expanduser().resolve()
+    add_library_root(path)
+    _refresh_library_catalog(path)
+
+
+def _manage_library_create():
+    """Create and register a new library folder, rolling it back on registration failure."""
+
+    parent_folder = _ui.directory_dialog("Choose where to create the new library", "")
+    if not parent_folder:
+        return
+    accepted, raw_name = _ui.prompt(
+        "Create block library",
+        "Name for the new library folder:",
+        "",
+    )
+    if not accepted:
+        return
+    name = str(raw_name).strip()
+    if (
+        not name
+        or name in {".", ".."}
+        or "/" in name
+        or "\\" in name
+        or Path(name).is_absolute()
+    ):
+        raise ValueError("Enter a single folder name without a path.")
+
+    target = Path(parent_folder).expanduser().resolve() / name
+    target.mkdir(parents=False, exist_ok=False)
+    try:
+        add_library_root(target)
+    except Exception:
+        try:
+            target.rmdir()
+        except OSError:
+            pass
+        raise
+    _refresh_library_catalog(target)
+
+
+def _manage_library_change(old_value):
+    """Replace one registered folder while preserving its default role and rollback behavior."""
+
+    old_path = Path(old_value).expanduser().resolve()
+    roots = [Path(path).expanduser().resolve() for path in plugin.configured_library_roots()]
+    if old_path not in roots:
+        raise ValueError("The selected library is no longer registered. Refresh the manager.")
+    environment_value = os.environ.get("KICAD_BLOCKS_LIBRARY")
+    environment_root = (
+        Path(environment_value).expanduser().resolve()
+        if environment_value else None
+    )
+    if old_path == environment_root:
+        raise ValueError("This library is fixed by KICAD_BLOCKS_LIBRARY and cannot be changed here.")
+
+    selected = _ui.directory_dialog(
+        "Choose the replacement registered folder",
+        str(old_path.parent),
+    )
+    if not selected:
+        return
+    new_path = Path(selected).expanduser().resolve()
+    if new_path == old_path:
+        return
+
+    registered_before = set(roots)
+    was_default = environment_root is None and old_path == Path(
+        plugin.default_library_root()
+    ).expanduser().resolve()
+    default_changed = False
+    try:
+        add_library_root(new_path)
+        if was_default:
+            set_library_root(new_path)
+            default_changed = True
+        remove_library_root(old_path)
+    except (OSError, ValueError):
+        if default_changed:
+            try:
+                set_library_root(old_path)
+            except (OSError, ValueError):
+                pass
+        if new_path not in registered_before:
+            try:
+                remove_library_root(new_path)
+            except (OSError, ValueError):
+                pass
+        raise
+    _refresh_library_catalog(new_path)
+
+
+def _manage_library_remove(value):
+    """Unregister a library without deleting its files or removing the last root."""
+
+    path = Path(value).expanduser().resolve()
+    roots = [Path(item).expanduser().resolve() for item in plugin.configured_library_roots()]
+    if path not in roots:
+        raise ValueError("The selected library is no longer registered. Refresh the manager.")
+    environment_value = os.environ.get("KICAD_BLOCKS_LIBRARY")
+    environment_root = (
+        Path(environment_value).expanduser().resolve()
+        if environment_value else None
+    )
+    if path == environment_root:
+        raise ValueError("This library is fixed by KICAD_BLOCKS_LIBRARY and cannot be removed here.")
+    if len(roots) <= 1:
+        raise ValueError("At least one functional-block library must remain registered.")
+    if not _ui.confirm(
+        f"Unregister {path.name}? Its files remain on disk, but its blocks will no longer "
+        "appear in the browser."
+    ):
+        return
+    remove_library_root(path)
+    _refresh_library_catalog("")
+
+
+def _manage_library_default(value):
+    """Make one registered library the default unless an environment override is active."""
+
+    path = Path(value).expanduser().resolve()
+    roots = [Path(item).expanduser().resolve() for item in plugin.configured_library_roots()]
+    if path not in roots:
+        raise ValueError("The selected library is no longer registered. Refresh the manager.")
+    if os.environ.get("KICAD_BLOCKS_LIBRARY"):
+        raise ValueError(
+            "The default library is fixed by KICAD_BLOCKS_LIBRARY and cannot be changed here."
+        )
+    set_library_root(path)
+    _refresh_library_catalog(path)
+
+
 def on_command(action, value=""):
     """Handle a native menu, search, list or button event on the owning GUI thread.
 
@@ -759,15 +968,22 @@ def on_command(action, value=""):
         elif action == "manage-layout-close":
             _layout_manager_target = None
             _ui.close_layout_manager()
-        elif action == "libraries":
-            _ui.libraries([str(path) for path in plugin.configured_library_roots()])
-        elif action in ("manage-library", "refresh", "add-library", "remove-library", "default-library"):
-            if action == "remove-library":
-                remove_library_root(Path(value))
-            elif action in ("add-library", "default-library"):
-                add_library_root(Path(value), make_default=action == "default-library")
-            _records[:] = plugin._list_library_records()
-            _search(_ui.show_browser())
+        elif action in ("libraries", "manage-library"):
+            _open_library_manager()
+        elif action == "library-add":
+            _manage_library_add()
+        elif action == "library-create":
+            _manage_library_create()
+        elif action == "library-change":
+            _manage_library_change(value)
+        elif action == "library-remove":
+            _manage_library_remove(value)
+        elif action == "library-default":
+            _manage_library_default(value)
+        elif action == "library-close":
+            _ui.close_library_manager()
+        elif action == "refresh":
+            _refresh_library_catalog()
         elif action == "search":
             _search(value)
         elif action == "select":
