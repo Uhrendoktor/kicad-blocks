@@ -76,6 +76,11 @@ void probe(const char* path)
     wxYield();
     auto* dialog = wxWindow::FindWindowByLabel("Functional Block Library");
     check(dialog && dialog->IsShown(), "Missing browser");
+    const KUA_EditorContext symbol{KUA_EDITOR_SYMBOL_EDITOR, 303};
+    plugin.editor(plugin.instance, &symbol);
+    wxYield();
+    check(bar->GetMenuCount() == 1 && bar->GetMenu(0) == menu, "Symbol Editor replaced the schematic menu");
+    check(wxWindow::FindWindowByLabel("Functional Block Library") == dialog, "Symbol Editor closed the browser");
     wxListBox* records{};
     wxSearchCtrl* search{};
     for (auto* child : dialog->GetChildren()) {
