@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import difflib
 import json
 import os
 import re
@@ -448,6 +449,35 @@ def main() -> None:
             # assert that each Create Block operation leaves the originals alone.
             original_files = {path: path.read_bytes() for path in original_files}
 
+            def assert_source_files_unchanged(stage: str) -> None:
+                """Report the first live IPC operation that edits a source fixture."""
+                changed = []
+                for source_path, original in original_files.items():
+                    current = source_path.read_bytes()
+                    if current == original:
+                        continue
+                    original_lines = original.decode("utf-8", errors="replace").splitlines()
+                    current_lines = current.decode("utf-8", errors="replace").splitlines()
+                    diff = list(
+                        difflib.unified_diff(
+                            original_lines,
+                            current_lines,
+                            fromfile=f"baseline/{source_path.relative_to(project_dir)}",
+                            tofile=f"current/{source_path.relative_to(project_dir)}",
+                            lineterm="",
+                        )
+                    )
+                    changed.append(
+                        f"{source_path.relative_to(project_dir)} "
+                        f"(baseline={len(original)} bytes, current={len(current)} bytes):\\n"
+                        + "\\n".join(diff[:100])
+                    )
+                if changed:
+                    raise AssertionError(
+                        f"Create Block changed original project source files after {stage}:\\n"
+                        + "\\n\\n".join(changed)
+                    )
+
             # Exercise the native menu's worker, including a second IPC connection
             # and the same selection and sheet identity checks used after a click.
             root_path = str(root_sheet.path)
@@ -458,6 +488,7 @@ def main() -> None:
                 patch.object(plugin_actions.messagebox, "showerror", side_effect=AssertionError),
             ):
                 run_extension_action("create-block", str(parent_path), root_path, selected.id.value)
+            assert_source_files_unchanged("selected hierarchical-sheet creation")
 
             records = list_blocks(library_root)
             if len(records) != 1:
@@ -508,6 +539,7 @@ def main() -> None:
                 raise AssertionError("Subsheet IPC view unexpectedly retained the previous sheet selection.")
 
             run_creation(open_sheet)
+            assert_source_files_unchanged("active-sheet creation")
 
             records = list_blocks(library_root)
             if len(records) != 2:
@@ -599,6 +631,7 @@ def main() -> None:
                 "Control Interface"
             ].read_bytes()
             run_creation(open_sheet)
+            assert_source_files_unchanged("selected-circuit extraction")
 
             records = list_blocks(library_root)
             if len(records) != 3:
@@ -626,16 +659,7 @@ def main() -> None:
                     "Registering the Blocks catalog removed the pre-existing Device test library."
                 )
 
-            changed_sources = [
-                str(path.relative_to(project_dir))
-                for path, original in original_files.items()
-                if path.read_bytes() != original
-            ]
-            if changed_sources:
-                raise AssertionError(
-                    "Create Block modified original project source files: "
-                    + ", ".join(sorted(changed_sources))
-                )
+            assert_source_files_unchanged("all three creation modes")
 
             _assert_cli_exports(cli, selected_record, parent_path, root)
             _assert_cli_exports(cli, active_record, parent_path, root)
