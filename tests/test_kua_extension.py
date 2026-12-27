@@ -1150,8 +1150,7 @@ def test_native_profiles_manager_is_available_for_parameter_only_block(monkeypat
 
 
 def _project_facade_catalog(tmp_path, block):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir(exist_ok=True)
+    project_dir = tmp_path
     project_file = project_dir / "project.kicad_sch"
     project_file.touch()
     catalog = project_dir / ".kicad_blocks" / plugin.LIBRARY_CATALOG_NAME
@@ -1165,17 +1164,6 @@ def test_native_facade_geometry_edits_project_catalog_and_queues_reload(monkeypa
     block = _make_native_profile_block(tmp_path)
     project_file, catalog = _project_facade_catalog(tmp_path, block)
     browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
-    editor = SimpleNamespace(
-        kind=lambda: "sch",
-        selection=list,
-        path=lambda: str(project_file),
-        sheet_path=lambda: "/root",
-    )
-    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
-    monkeypatch.setitem(
-        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
-    )
-
     ui.choose.side_effect = [0, 2]  # First pin, then Close.
     ui.prompt.return_value = (True, "1.27, 2.54, 90, 2.54")
 
@@ -1200,16 +1188,6 @@ def test_native_facade_geometry_rejects_external_catalog_change(monkeypatch, tmp
     block = _make_native_profile_block(tmp_path)
     project_file, catalog = _project_facade_catalog(tmp_path, block)
     browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
-    editor = SimpleNamespace(
-        kind=lambda: "sch",
-        selection=list,
-        path=lambda: str(project_file),
-        sheet_path=lambda: "/root",
-    )
-    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
-    monkeypatch.setitem(
-        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
-    )
 
     def change_catalog_during_prompt(_title, _message, _initial):
         catalog.write_text(
