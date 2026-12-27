@@ -329,3 +329,104 @@ def test_instance_configuration_worker_result_is_bounded_and_request_scoped(monk
         )
     with pytest.raises(ValueError, match="64 KiB"):
         worker._write_configuration_result(target, {"payload": "x" * (64 * 1024)})
+
+
+def test_configuration_worker_checks_revision_and_returns_restored_snapshot(monkeypatch, tmp_path):
+    import json
+    from contextlib import contextmanager
+
+    request_id = "abcdef0123456789abcdef0123456789"
+    monkeypatch.setattr(worker.tempfile, "gettempdir", lambda: str(tmp_path))
+    result_path = tmp_path / f"kicad-blocks-instance-config-{request_id}.json"
+    filename = tmp_path / "project.kicad_sch"
+    filename.touch()
+    instance = SimpleNamespace(id=SimpleNamespace(value="selected-instance"))
+    block = SimpleNamespace(
+        manifest={"block_id": "block-123", "revision": "revision-456"}
+    )
+    schematic = object()
+
+    @contextmanager
+    def scoped_client(_filename, _sheet_path, _selection):
+        yield object(), schematic
+
+    monkeypatch.setattr(worker, "_scoped_client", scoped_client)
+    monkeypatch.setattr(plugin, "project_directory", lambda _schematic: tmp_path)
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [tmp_path])
+    monkeypatch.setattr(plugin, "_selected_symbol", lambda _schematic: instance)
+    monkeypatch.setattr(plugin, "_block_record_for_instance", lambda *_args: block)
+    monkeypatch.setattr(
+        plugin,
+        "_configuration_updates_for_field",
+        lambda *_args: {
+            plugin.VARIANT_FIELD_NAME: "high",
+            plugin.PROFILE_FIELD_NAME: "",
+        },
+    )
+    snapshots = iter([
+        {
+            "item_uuid": "selected-instance",
+            "block_id": "block-123",
+            "revision": "revision-456",
+            "block_name": "Buck",
+            "fields": [{"field_name": plugin.VARIANT_FIELD_NAME, "label": "Variant", "value": "low"}],
+        },
+        {
+            "item_uuid": "selected-instance",
+            "block_id": "block-123",
+            "revision": "revision-456",
+            "block_name": "Buck",
+            "fields": [{"field_name": plugin.VARIANT_FIELD_NAME, "label": "Variant", "value": "high"}],
+        },
+    ])
+    monkeypatch.setattr(
+        plugin, "_instance_configuration_snapshot", lambda *_args: next(snapshots)
+    )
+    write = Mock()
+    monkeypatch.setattr(plugin, "_write_instance_configuration", write)
+
+    worker._write_instance_configuration_request(
+        filename, "/root/child", ["selected-instance"], request_id, str(result_path),
+        "block-123", "revision-456", plugin.VARIANT_FIELD_NAME, "high",
+    )
+
+    payload = json.loads(result_path.read_text(encoding="utf-8"))
+    assert payload["ok"] is True
+    assert payload["fields"][0]["value"] == "high"
+    write.assert_called_once_with(schematic, instance, {
+        plugin.VARIANT_FIELD_NAME: "high",
+        plugin.PROFILE_FIELD_NAME: "",
+    })
+
+    failed_request = "0123456789abcdef0123456789abcdef"
+    failed_path = tmp_path / f"kicad-blocks-instance-config-{failed_request}.json"
+    before = {
+        "item_uuid": "selected-instance",
+        "block_id": "block-123",
+        "revision": "revision-456",
+        "block_name": "Buck",
+        "fields": [{"field_name": plugin.VARIANT_FIELD_NAME, "label": "Variant", "value": "high"}],
+    }
+    monkeypatch.setattr(plugin, "_instance_configuration_snapshot", lambda *_args: before)
+    write.side_effect = RuntimeError("KiCad rejected the update")
+    worker._write_instance_configuration_request(
+        filename, "/root/child", ["selected-instance"], failed_request, str(failed_path),
+        "block-123", "revision-456", plugin.VARIANT_FIELD_NAME, "low",
+    )
+    failed = json.loads(failed_path.read_text(encoding="utf-8"))
+    assert failed["ok"] is False
+    assert failed["error"] == "KiCad rejected the update"
+    assert failed["fields"][0]["value"] == "high"
+
+    stale_request = "fedcba9876543210fedcba9876543210"
+    stale_path = tmp_path / f"kicad-blocks-instance-config-{stale_request}.json"
+    block.manifest["revision"] = "newer-revision"
+    write.reset_mock()
+    worker._write_instance_configuration_request(
+        filename, "/root/child", ["selected-instance"], stale_request, str(stale_path),
+        "block-123", "revision-456", plugin.VARIANT_FIELD_NAME, "high",
+    )
+    stale = json.loads(stale_path.read_text(encoding="utf-8"))
+    assert stale["ok"] is False
+    assert "revision changed" in stale["error"]
+    write.assert_not_called()
