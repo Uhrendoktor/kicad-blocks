@@ -3447,6 +3447,7 @@ def _save_block_profiles(
     *,
     expected_revision: str | None = None,
     expected_block_id: str | None = None,
+    expected_version: int | None = None,
 ):
     """Validate and atomically save profile definitions without changing block assets.
 
@@ -3473,7 +3474,12 @@ def _save_block_profiles(
             )
         if expected_revision is not None and current.get("revision") != expected_revision:
             raise RuntimeError(
-                "The block changed while the Profiles manager was open. "
+                "The block assets changed while the Profiles manager was open. "
+                "Close and reopen it before making more changes."
+            )
+        if expected_version is not None and current.get("version") != expected_version:
+            raise RuntimeError(
+                "The block metadata changed while the Profiles manager was open. "
                 "Close and reopen it before making more changes."
             )
 
