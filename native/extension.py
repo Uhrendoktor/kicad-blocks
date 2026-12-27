@@ -385,6 +385,19 @@ def _handle_worker_result(raw_payload):
 
     try:
         rows = _worker_result_rows(payload)
+        warning = payload.get("warning")
+        if warning is not None:
+            if not isinstance(warning, str):
+                raise ValueError("The worker returned a non-text configuration refresh warning.")
+            warning = warning.strip()[:2048]
+            if warning:
+                rows.append((
+                    "kicad_blocks_cfg_status",
+                    "Saved; refresh warning",
+                    warning,
+                    True,
+                ))
+                _properties_last_rows = list(rows)
         _properties_context = {
             "document_path": expected["document_path"],
             "document_uuid": expected["document_uuid"],
