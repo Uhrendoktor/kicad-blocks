@@ -814,11 +814,19 @@ def test_native_profiles_manager_rejects_external_revision_during_edit(monkeypat
         )
         return True, "Stale profile"
 
-    ui.prompt.side_effect = [
-        update_block_during_prompt,
+    remaining_prompts = iter([
         (True, "Must not be written"),
         (True, "GAIN=2.0"),
-    ]
+    ])
+    race_prompt_pending = [True]
+
+    def prompt_with_concurrent_update(title, message, initial):
+        if race_prompt_pending[0]:
+            race_prompt_pending[0] = False
+            return update_block_during_prompt(title, message, initial)
+        return next(remaining_prompts)
+
+    ui.prompt.side_effect = prompt_with_concurrent_update
     # Add profile, choose its implementation and layout after the external update.
     ui.choose.side_effect = [0, 0, 0]
 
