@@ -9,7 +9,13 @@ A block has two main parts:
 - The **facade symbol** is an ordinary KiCad library symbol. Its pins are the block's external electrical interface.
 - The **implementation** is an editable hierarchical schematic tree stored in a shared `.kicad_block` library directory.
 
-When a block is created from a selected hierarchical sheet, KiCad Blocks copies that sheet and its child sheets into the library. It derives facade pins from the hierarchical labels on the root sheet. Child-sheet labels remain internal. The original project is left unchanged.
+A block can be created from one of three sources:
+
+- **Selected circuit items:** The designer selects component symbols, wiring/graphics and named labels on the active sheet. KiCad Blocks copies only those selected objects into a standalone schematic. At least one component symbol and one named label are required. Selected local/global labels are promoted to hierarchical labels so they become facade pins; local labels default to passive electrical type because ordinary local labels have no electrical shape. Existing typed global/hierarchical label shapes are retained. The extraction keeps the embedded library definitions for selected symbols and does not infer a public interface from wire endpoints.
+- **Selected hierarchical sheet:** The selected sheet and its child sheets are copied into the library. Hierarchical labels on the copied root sheet define the facade pins; child-sheet labels remain internal.
+- **Currently open sheet:** With an empty selection, the active sheet and its child-sheet hierarchy are copied as the implementation.
+
+A hierarchical sheet symbol cannot be combined with ordinary selected circuit items. Each creation mode writes a new library asset; the source project remains unchanged.
 
 A consuming project gets a combined `KBlocks.kicad_sym` catalog under `.kicad_blocks/` and a normal symbol instance in the schematic. The implementation tree is not inserted as a child sheet in that project.
 

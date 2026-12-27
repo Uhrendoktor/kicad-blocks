@@ -74,8 +74,21 @@ def _scoped_client(path, sheet_path, selected):
     with EditorClient(timeout_ms=30000) as client:
         schematic = client.get_schematic()
         items = plugin._safe_schematic_selection(schematic)
-        if sorted(item.id.value.casefold() for item in items) != selected:
-            raise RuntimeError("The selection changed before the Blocks action started.")
+        actual = sorted(
+            str(getattr(getattr(item, "id", None), "value", "")).casefold()
+            for item in items
+        )
+        if actual != selected:
+            document = getattr(schematic, "document", None)
+            actual_sheet_path = plugin._sheet_path_ids(
+                getattr(document, "sheet_path", None)
+            )
+            raise RuntimeError(
+                "The selection changed before the Blocks action started "
+                f"(expected {len(selected)} UUID(s): {selected!r}; "
+                f"observed {len(actual)} UUID(s): {actual!r}; "
+                f"active sheet path: {actual_sheet_path!r}; expected path: {expected!r})."
+            )
         yield client, schematic
 
 

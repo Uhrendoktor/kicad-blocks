@@ -273,7 +273,8 @@ class Editor
             return;
         for (const auto& [key, item] : items) {
             if (key == "create-block")
-                item->Enable(count == 0 || sheet);
+                // Component selections can become blocks when their named labels are included.
+                item->Enable(count == 0 || sheet || symbols > 0);
             else if (key == "apply-multiple-pcb-layouts")
                 item->Enable(count >= 2 && symbols == count);
             else if (key == "open-implementation" || key == "configure-instance" || key == "make-local-copy" ||

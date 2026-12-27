@@ -40,7 +40,7 @@ The IPC integration registers these Eeschema toolbar actions.
 | Entry point | Action | Context |
 | --- | --- | --- |
 | Eeschema toolbar | **Browse and Place Functional Blocks** | Browse all registered shared libraries. |
-| Eeschema toolbar | **Create Block from Sheet** | Select a hierarchical sheet symbol in its parent, or run with no selection from the open sheet. |
+| Eeschema toolbar | **Create Block from Selection or Sheet** | Select circuit items (including a component and named labels), one hierarchical sheet symbol, or run with no selection from the open sheet. |
 | Eeschema toolbar | **Open Block Implementation** | Select one placed block instance. |
 
 The **KiCad Blocks Tasks** panel groups the remaining IPC commands by workflow. Its actions depend on the active document and selection.
