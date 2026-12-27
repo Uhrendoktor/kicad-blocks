@@ -217,7 +217,13 @@ def on_selection_changed():
     _ui.selection(len(items), symbols, len(items) == 1 and items[0].item_class == "SCH_SHEET")
 
     if len(items) == 1 and items[0].item_class == "SCH_SYMBOL":
-        _start_instance_configuration_read(editor, items[0])
+        try:
+            _start_instance_configuration_read(editor, items[0])
+        except Exception as error:  # noqa: BLE001 - report failure in the Properties panel.
+            _properties_request = None
+            _ui.configuration_fields([
+                ("kicad_blocks_cfg_status", "Configuration", str(error)[:2048])
+            ])
 
 
 
