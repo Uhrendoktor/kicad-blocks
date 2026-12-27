@@ -164,7 +164,7 @@ def on_editor_reset():
     binding detaches and destroys its AUI pane before the host reclaims the
     editor's child-window tree.
     """
-    global _ui, _selected, _inspector, _workers
+    global _ui, _selected, _inspector
     if _inspector:
         _inspector.close()
         _inspector = None
@@ -370,7 +370,7 @@ def _poll_workers():
                 choices = []
                 for item in raw_choices:
                     if not isinstance(item, dict):
-                        raise ValueError("The native choice request contains a malformed option.")
+                        raise TypeError("The native choice request contains a malformed option.")
                     identifier = item.get("id")
                     label = item.get("label")
                     if not isinstance(identifier, str) or not identifier or not isinstance(label, str) or not label:
