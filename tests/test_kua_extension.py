@@ -450,6 +450,76 @@ def test_configuration_worker_checks_revision_and_returns_restored_snapshot(monk
     write.assert_not_called()
 
 
+def test_configuration_worker_reports_committed_write_when_readback_fails(monkeypatch, tmp_path):
+    import json
+    from contextlib import contextmanager
+
+    request_id = "abcdef0123456789abcdef0123456789"
+    monkeypatch.setattr(worker.tempfile, "gettempdir", lambda: str(tmp_path))
+    result_path = tmp_path / f"kicad-blocks-instance-config-{request_id}.json"
+    filename = tmp_path / "project.kicad_sch"
+    filename.touch()
+    instance = SimpleNamespace(id=SimpleNamespace(value="selected-instance"))
+    block = SimpleNamespace(
+        name="Buck",
+        manifest={"block_id": "block-123", "revision": "revision-456"},
+    )
+    schematic = object()
+
+    @contextmanager
+    def scoped_client(_filename, _sheet_path, _selection):
+        yield object(), schematic
+
+    monkeypatch.setattr(worker, "_scoped_client", scoped_client)
+    monkeypatch.setattr(plugin, "project_directory", lambda _schematic: tmp_path)
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [tmp_path])
+    monkeypatch.setattr(plugin, "_selected_symbol", lambda _schematic: instance)
+    monkeypatch.setattr(plugin, "_block_record_for_instance", lambda *_args: block)
+    updates = {
+        plugin.VARIANT_FIELD_NAME: "high",
+        plugin.PROFILE_FIELD_NAME: "",
+    }
+    monkeypatch.setattr(plugin, "_configuration_updates_for_field", lambda *_args: updates)
+    before = {
+        "item_uuid": "selected-instance",
+        "block_id": "block-123",
+        "revision": "revision-456",
+        "block_name": "Buck",
+        "fields": [
+            {"field_name": plugin.VARIANT_FIELD_NAME, "label": "Variant", "value": "low"},
+            {"field_name": plugin.PROFILE_FIELD_NAME, "label": "Profile", "value": "standard"},
+        ],
+    }
+    snapshot_calls = 0
+
+    def snapshot(*_args):
+        nonlocal snapshot_calls
+        snapshot_calls += 1
+        if snapshot_calls == 1:
+            return before
+        raise RuntimeError("IPC snapshot read-back unavailable")
+
+    monkeypatch.setattr(plugin, "_instance_configuration_snapshot", snapshot)
+    write = Mock()
+    monkeypatch.setattr(plugin, "_write_instance_configuration", write)
+
+    worker._write_instance_configuration_request(
+        filename, "/root/child", ["selected-instance"], request_id, str(result_path),
+        "block-123", "revision-456", plugin.VARIANT_FIELD_NAME, "high",
+    )
+
+    payload = json.loads(result_path.read_text(encoding="utf-8"))
+    assert payload["ok"] is True
+    assert payload["block_id"] == "block-123"
+    assert payload["revision"] == "revision-456"
+    assert payload["fields"] == [
+        {"field_name": plugin.VARIANT_FIELD_NAME, "label": "Variant", "value": "high"},
+        {"field_name": plugin.PROFILE_FIELD_NAME, "label": "Profile", "value": ""},
+    ]
+    assert "Configuration saved" in payload["warning"]
+    write.assert_called_once_with(schematic, instance, updates)
+
+
 def test_accepted_write_survives_selection_change_and_discards_stale_result(monkeypatch):
     import json
 
