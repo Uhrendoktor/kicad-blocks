@@ -257,8 +257,10 @@ def test_configuration_field_edits_expand_profile_and_validate_typed_values(monk
             schematic, instance, block, plugin.VARIANT_FIELD_NAME, "${MISSING_VARIANT}"
         )
 
+    # Typed layout identifiers are case-insensitive, but the committed field
+    # value must use the exact canonical spelling declared by the manifest.
     manual_layout = plugin._configuration_updates_for_field(
-        schematic, instance, block, plugin.LAYOUT_FIELD_NAME, "dense"
+        schematic, instance, block, plugin.LAYOUT_FIELD_NAME, "  DENSE  "
     )
     assert manual_layout == {
         plugin.LAYOUT_FIELD_NAME: "dense",
