@@ -142,6 +142,57 @@ def _read_instance_configuration(
     _write_configuration_result(target, payload)
 
 
+def _write_instance_configuration_request(
+    filename: Path,
+    sheet_path: str,
+    selected: list[str],
+    request_id: str,
+    output_path: str,
+    expected_block_id: str,
+    expected_revision: str,
+    field_name: str,
+    proposed_value: str,
+) -> None:
+    """Apply one validated field edit as an undoable KiCad IPC transaction."""
+    target = _configuration_result_path(request_id, output_path)
+    payload = {
+        "request_id": request_id,
+        "ok": False,
+        "document_path": str(filename.resolve()),
+        "sheet_path": sheet_path,
+        "item_uuid": selected[0] if len(selected) == 1 else "",
+    }
+    snapshot = None
+    try:
+        if len(selected) != 1:
+            raise ValueError("Select exactly one block instance to edit its configuration.")
+        with _scoped_client(filename, sheet_path, selected) as (_client, schematic):
+            project_dir = plugin.project_directory(schematic)
+            library_roots = plugin.configured_library_roots()
+            instance = plugin._selected_symbol(schematic)
+            block = plugin._block_record_for_instance(library_roots, project_dir, instance)
+            manifest = block.manifest
+            if (
+                str(manifest.get("block_id") or "") != expected_block_id
+                or str(manifest.get("revision") or "") != expected_revision
+            ):
+                raise RuntimeError("The selected block library revision changed. Refresh Properties before editing.")
+            updates = plugin._configuration_updates_for_field(
+                schematic, instance, block, field_name, proposed_value
+            )
+            plugin._write_instance_configuration(schematic, instance, updates)
+            snapshot = plugin._instance_configuration_snapshot(
+                schematic, project_dir, library_roots, selected[0]
+            )
+        payload.update(snapshot)
+        payload["ok"] = True
+    except Exception as error:  # noqa: BLE001 - return a bounded failure and best-effort restored snapshot.
+        payload["error"] = str(error)[:4096]
+        if snapshot is not None:
+            payload.update(snapshot)
+    _write_configuration_result(target, payload)
+
+
 def run(action, filename, sheet_path="", selection="", *choice):
     """Dispatch one worker command after checking its copied editor identity.
 
@@ -156,6 +207,15 @@ def run(action, filename, sheet_path="", selection="", *choice):
             raise ValueError("Configuration snapshot requires a request ID and result path.")
         request_id, output_path = choice
         _read_instance_configuration(path, sheet_path, selected, request_id, output_path)
+        return
+    if action == "write-instance-configuration":
+        if len(choice) != 6:
+            raise ValueError("Configuration write requires a request ID, result path, block revision and field value.")
+        request_id, output_path, block_id, revision, field_name, proposed_value = choice
+        _write_instance_configuration_request(
+            path, sheet_path, selected, request_id, output_path,
+            block_id, revision, field_name, proposed_value,
+        )
         return
     if action == "place-imported-layout":
         from kicad_blocks.pcb_action import main
