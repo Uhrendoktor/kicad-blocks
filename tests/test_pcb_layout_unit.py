@@ -343,7 +343,24 @@ class PCBNetRewriteTests(unittest.TestCase):
             _expand_netclass_bus_pattern(r"DATA\ BUS[0..1]"),
             ["DATA BUS0", "DATA BUS1"],
         )
-        self.assertEqual(_expand_netclass_bus_pattern("~{CAS}"), ["~{CAS}"])
+
+    def test_bus_vector_preserves_kicad_formatting(self):
+        self.assertEqual(
+            _expand_netclass_bus_pattern("D_{[1..2]}"),
+            ["D1", "D2"],
+        )
+        self.assertEqual(
+            _expand_netclass_bus_pattern("I^{2}C[0..1]"),
+            ["I^{2}C0", "I^{2}C1"],
+        )
+        self.assertEqual(
+            _expand_netclass_bus_pattern("~{BE[0..1]}"),
+            ["~{BE0}", "~{BE1}"],
+        )
+        self.assertEqual(
+            _expand_netclass_bus_pattern("BUS{A[0..1] ~{CAS}}"),
+            ["A0", "A1", "~{CAS}"],
+        )
 
     def test_malformed_or_unsupported_bus_groups_are_not_expanded(self):
         self.assertIsNone(_expand_netclass_bus_pattern("BUS{A B"))

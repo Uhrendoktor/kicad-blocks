@@ -414,14 +414,8 @@ def _netclass_signature(netclass: dict[str, Any]) -> str:
     return json.dumps(values, sort_keys=True, separators=(",", ":"))
 
 
-def _parse_netclass_bus_group(pattern: str) -> list[str] | None:
-    """Parse KiCad's bus-group member list without splitting quoted names.
-
-    This mirrors the relevant NET_SETTINGS::ParseBusGroup rules: quoted and
-    backslash-escaped spaces remain inside one member, while unescaped spaces
-    and commas separate members. Formatting braces such as ~{CAS} stay part
-    of a signal name rather than being mistaken for a group delimiter.
-    """
+def _parse_netclass_bus_vector(pattern: str) -> list[str] | None:
+    """Parse KiCad vector notation, including formatted and quoted prefixes."""
     def is_escaped(position: int) -> bool:
         backslashes = 0
         cursor = position - 1
@@ -430,13 +424,19 @@ def _parse_netclass_bus_group(pattern: str) -> list[str] | None:
             cursor -= 1
         return backslashes % 2 == 1
 
+    prefix: list[str] = []
+    suffix: list[str] = []
+    begin_text: list[str] = []
+    end_text: list[str] = []
+    brace_nesting = 0
+    fmt_wraps_name = False
     in_quotes = False
-    formatting_depth = 0
-    open_index = None
+    parsed_end = False
+    width = 0
+    padded = False
     index = 0
+    found_range = False
 
-    # Find the member-list brace; braces after ^, _ or ~ belong to net-name
-    # formatting and are not the group delimiter.
     while index < len(pattern):
         char = pattern[index]
         if char == '"' and not is_escaped(index):
@@ -444,36 +444,183 @@ def _parse_netclass_bus_group(pattern: str) -> list[str] | None:
             index += 1
             continue
         if in_quotes:
-            index += 1
-            continue
-        if char == "\\" and index + 1 < len(pattern):
-            index += 2
-            continue
-        if char == "{" and index > 0 and pattern[index - 1] in "^_~":
-            formatting_depth += 1
-            index += 1
-            continue
-        if char == "}" and formatting_depth:
-            formatting_depth -= 1
-            index += 1
+            if char == "\\" and index + 1 < len(pattern):
+                prefix.append(pattern[index + 1])
+                index += 2
+            else:
+                prefix.append(char)
+                index += 1
             continue
         if char == "{":
-            open_index = index
+            if index > 0 and pattern[index - 1] in "_^~":
+                brace_nesting += 1
+                prefix.append(char)
+                index += 1
+                continue
+            return None
+        if char == "}":
+            brace_nesting -= 1
+            prefix.append(char)
+            index += 1
+            continue
+        if char == "\\" and index + 1 < len(pattern) and pattern[index + 1] == " ":
+            prefix.append(" ")
+            index += 2
+            continue
+        if char in " ]":
+            return None
+        if char == "[":
+            if brace_nesting > 0:
+                prefix_text = "".join(prefix)
+                format_start = prefix_text.rfind("{")
+                if (
+                    format_start > 0
+                    and prefix_text[format_start - 1] in "_^~"
+                ):
+                    if format_start == len(prefix_text) - 1:
+                        prefix = list(prefix_text[:format_start - 1])
+                    else:
+                        fmt_wraps_name = True
+            found_range = True
+            index += 1
             break
+        prefix.append(char)
         index += 1
 
-    if open_index is None or in_quotes or formatting_depth:
+    if not found_range or in_quotes:
+        return None
+
+    while index < len(pattern):
+        char = pattern[index]
+        if char == "." and index + 1 < len(pattern) and pattern[index + 1] == ".":
+            if not begin_text:
+                return None
+            begin = int("".join(begin_text))
+            width = len(begin_text)
+            padded = width > 1 and begin_text[0] == "0"
+            index += 2
+            break
+        if not char.isdigit():
+            return None
+        begin_text.append(char)
+        index += 1
+    else:
+        return None
+
+    while index < len(pattern):
+        char = pattern[index]
+        if char == "]":
+            if not end_text:
+                return None
+            end = int("".join(end_text))
+            padded = padded or (len(end_text) > 1 and end_text[0] == "0")
+            width = max(width, len(end_text))
+            parsed_end = True
+            index += 1
+            break
+        if not char.isdigit():
+            return None
+        end_text.append(char)
+        index += 1
+
+    if not parsed_end:
+        return None
+
+    while index < len(pattern):
+        char = pattern[index]
+        if char == "}":
+            brace_nesting -= 1
+            if fmt_wraps_name:
+                suffix.append(char)
+        elif char in "+-PN":
+            suffix.append(char)
+        else:
+            return None
+        index += 1
+
+    if brace_nesting != 0 or begin == end:
+        return None
+    if begin > end:
+        begin, end = end, begin
+
+    result: list[str] = []
+    prefix_text = "".join(prefix)
+    suffix_text = "".join(suffix)
+    for value in range(begin, end + 1):
+        number = str(value).zfill(width) if padded else str(value)
+        result.append(f"{prefix_text}{number}{suffix_text}")
+    return result
+
+
+def _parse_netclass_bus_group(pattern: str) -> list[str] | None:
+    """Parse KiCad bus groups and preserve member spaces for recursive parsing."""
+    def is_escaped(position: int) -> bool:
+        backslashes = 0
+        cursor = position - 1
+        while cursor >= 0 and pattern[cursor] == "\\":
+            backslashes += 1
+            cursor -= 1
+        return backslashes % 2 == 1
+
+    prefix: list[str] = []
+    brace_nesting = 0
+    in_quotes = False
+    open_index = None
+    index = 0
+
+    while index < len(pattern):
+        char = pattern[index]
+        if char == '"' and not is_escaped(index):
+            in_quotes = not in_quotes
+            index += 1
+            continue
+        if in_quotes:
+            if char == "\\" and index + 1 < len(pattern):
+                prefix.append(pattern[index + 1])
+                index += 2
+            else:
+                prefix.append(char)
+                index += 1
+            continue
+        if char == "{":
+            if index > 0 and pattern[index - 1] in "_^~":
+                brace_nesting += 1
+                prefix.append(char)
+                index += 1
+                continue
+            open_index = index
+            break
+        if char == "}":
+            brace_nesting -= 1
+            prefix.append(char)
+            index += 1
+            continue
+        if char == "\\" and index + 1 < len(pattern) and pattern[index + 1] == " ":
+            prefix.append(" ")
+            index += 2
+            continue
+        if char in " []":
+            return None
+        prefix.append(char)
+        index += 1
+
+    if (
+        open_index is None
+        or in_quotes
+        or brace_nesting != 0
+        or open_index + 1 >= len(pattern)
+    ):
         return None
 
     members: list[str] = []
     token: list[str] = []
+    brace_nesting = 0
     in_quotes = False
-    formatting_depth = 0
     index = open_index + 1
 
     def append_token() -> None:
         if token:
-            members.append("".join(token))
+            members.append("".join(token).replace(" ", r"\ "))
             token.clear()
 
     while index < len(pattern):
@@ -482,7 +629,6 @@ def _parse_netclass_bus_group(pattern: str) -> list[str] | None:
             in_quotes = not in_quotes
             index += 1
             continue
-
         if in_quotes:
             if char == "\\" and index + 1 < len(pattern):
                 token.append(pattern[index + 1])
@@ -491,40 +637,29 @@ def _parse_netclass_bus_group(pattern: str) -> list[str] | None:
                 token.append(char)
                 index += 1
             continue
-
-        if char == "\\" and index + 1 < len(pattern):
-            if pattern[index + 1].isspace():
-                token.append(pattern[index + 1])
-            else:
-                token.extend((char, pattern[index + 1]))
-            index += 2
-            continue
-
-        if char == "{" and index > 0 and pattern[index - 1] in "^_~":
-            formatting_depth += 1
-            token.append(char)
-            index += 1
-            continue
-
         if char == "{":
-            # KiCad does not support a nested bus group here. Nested vector
-            # members are handled by the recursive expansion below.
+            if index > 0 and pattern[index - 1] in "_^~":
+                brace_nesting += 1
+                token.append(char)
+                index += 1
+                continue
             return None
-
         if char == "}":
-            if formatting_depth:
-                formatting_depth -= 1
+            if brace_nesting:
+                brace_nesting -= 1
                 token.append(char)
                 index += 1
                 continue
             append_token()
             return members if not pattern[index + 1:].strip() else None
-
-        if char in " ,\t\r\n":
+        if char == "\\" and index + 1 < len(pattern) and pattern[index + 1] == " ":
+            token.append(" ")
+            index += 2
+            continue
+        if char in " ,":
             append_token()
             index += 1
             continue
-
         token.append(char)
         index += 1
 
@@ -532,46 +667,23 @@ def _parse_netclass_bus_group(pattern: str) -> list[str] | None:
 
 
 def _expand_netclass_bus_pattern(pattern: str, *, _depth: int = 0) -> list[str] | None:
-    """Expand KiCad vector/group bus notation used in netclass pattern rules.
-
-    Quoted and escaped spaces in group members are preserved, and vector
-    members inside groups are expanded recursively. Unsupported or malformed
-    bus syntax returns None so it is reported instead of applied too broadly.
-    """
+    """Expand KiCad vector/group bus notation with recursive member semantics."""
     if _depth > 32:
         return None
 
-    vector = re.fullmatch(r"(.*?)\[(\d+)\.\.(\d+)\]([+-PN]*)", pattern)
-    if vector:
-        prefix, start_text, end_text, suffix = vector.groups()
-        if prefix.startswith('"') and prefix.endswith('"'):
-            prefix = prefix[1:-1]
-        prefix = prefix.replace(r"\ ", " ")
-        start, end = int(start_text), int(end_text)
-        if start == end:
-            return None
-        lo, hi = sorted((start, end))
-        width = max(len(start_text), len(end_text))
-        padded = (len(start_text) > 1 and start_text.startswith("0")) or (
-            len(end_text) > 1 and end_text.startswith("0")
-        )
-        return [
-            f"{prefix}{str(value).zfill(width) if padded else value}{suffix}"
-            for value in range(lo, hi + 1)
-        ]
+    vector = _parse_netclass_bus_vector(pattern)
+    if vector is not None:
+        return vector
 
     members = _parse_netclass_bus_group(pattern)
     if members is not None:
         expanded: list[str] = []
         for member in members:
-            member_expansion = _expand_netclass_bus_pattern(member, _depth=_depth + 1)
-            if member_expansion is None:
+            expansion = _expand_netclass_bus_pattern(member, _depth=_depth + 1)
+            if expansion is None:
                 return None
-            expanded.extend(member_expansion)
+            expanded.extend(expansion)
         return expanded
-
-    if pattern.startswith('"') and pattern.endswith('"'):
-        return [pattern[1:-1].replace(r'\"', '"').replace(r"\ ", " ")]
 
     if not any(char in pattern for char in "[]{}"):
         return [pattern.replace(r"\ ", " ")]
@@ -581,7 +693,7 @@ def _expand_netclass_bus_pattern(pattern: str, *, _depth: int = 0) -> list[str] 
     formatting_depth = 0
     formatting_only = True
     for index, char in enumerate(pattern):
-        if char == "{" and index > 0 and pattern[index - 1] in "^_~":
+        if char == "{" and index > 0 and pattern[index - 1] in "_^~":
             formatting_depth += 1
         elif char == "}" and formatting_depth:
             formatting_depth -= 1
