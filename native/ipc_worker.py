@@ -109,9 +109,10 @@ def run(action, filename, sheet_path="", selection="", *choice):
     """
     path = Path(filename)
     if action == "place-imported-layout":
-        from kicad_blocks.pcb_action import main
-        main(expected_board=path)
-        return
+        from kicad_blocks.pcb_action import main as place_layout
+        # The third positional argument is the stable placement ID returned by
+        # the previous worker round-trip after the native wx chooser is shown.
+        return place_layout(expected_board=path, placement_id=sheet_path or None)
 
     selected = sorted(filter(None, selection.casefold().split(",")))
     if action == "instance":
@@ -199,7 +200,7 @@ def main(argv=None) -> int:
         arguments = arguments[:-2]
 
     try:
-        run(*arguments)
+        data = run(*arguments)
     except Exception as error:  # noqa: BLE001 - errors cross back as data, never as a worker-owned dialog.
         if result_file is not None:
             _write_worker_result(result_file, {"ok": False, "error": str(error)[:8192]})
@@ -208,7 +209,10 @@ def main(argv=None) -> int:
         return 1
 
     if result_file is not None:
-        _write_worker_result(result_file, {"ok": True})
+        payload = {"ok": True}
+        if isinstance(data, dict):
+            payload.update(data)
+        _write_worker_result(result_file, payload)
     return 0
 
 
