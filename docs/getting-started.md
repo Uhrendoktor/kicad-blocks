@@ -28,7 +28,7 @@ cd kicad-blocks
 
 ## Build the KUA extension
 
-Use a C++17 compiler, CMake, CPython development files and Tk. Set `KUA_WX_BUILD_CONFIG` to the wxWidgets metadata JSON from the **matching KiCad build**. The build fetches the [pinned KUA SDK](../native/CMakeLists.txt).
+Use a C++17 compiler, CMake, CPython development files and Tk. Set `KUA_WX_BUILD_CONFIG` to the wxWidgets metadata JSON from the **matching KiCad build**. The build fetches the [pinned KUA SDK](../native/CMakeLists.txt). The canonical `native/kua-plugin.toml` manifest declares `python-entry = "extension"`, which must match the CMake `ENTRY extension.py` module name; the pinned KUA revision validates this link during native-header generation, archive packaging and plugin loading.
 
 ~~~bash
 python3.12 -m venv .venv

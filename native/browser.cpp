@@ -113,7 +113,7 @@ struct Browser final
             return s;
         };
         auto button = [&](wxSizer* s, const char* text, const char* tip, auto click) {
-            auto* b = new wxButton(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+            auto* b = new wxButton(parent, wxID_ANY, wxString::FromUTF8(text), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
             b->SetToolTip(tip);
             b->Bind(wxEVT_BUTTON, [click](wxCommandEvent&) { click(); });
             s->Add(b, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
@@ -588,9 +588,9 @@ class Editor final : public wxEvtHandler
     void libraries(const Strings& paths)
     {
         wxMenu popup;
-        popup.Append(wxID_ADD, "Add library…");
-        popup.Append(wxID_PREFERENCES, "Set default…");
-        popup.Append(wxID_REMOVE, "Remove library…")->Enable(paths.size() > 1);
+        popup.Append(wxID_ADD, "Add library...");
+        popup.Append(wxID_PREFERENCES, "Set default...");
+        popup.Append(wxID_REMOVE, "Remove library...")->Enable(paths.size() > 1);
         int action = frame->GetPopupMenuSelectionFromUser(popup);
         if (action == wxID_ADD) {
             wxDirDialog directory(frame.get(), "Add block library");

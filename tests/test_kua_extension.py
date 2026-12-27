@@ -63,6 +63,65 @@ def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkey
     ui.close.assert_called_once()
 
 
+
+def test_native_selection_context_updates_with_live_selection(monkeypatch):
+    first = SimpleNamespace(
+        uuid="symbol-uuid",
+        item_class="SCH_SYMBOL",
+        document_uuid="root-document",
+        sheet_path="/root",
+    )
+    second = SimpleNamespace(
+        uuid="track-uuid",
+        item_class="PCB_TRACK",
+        document_uuid="board-document",
+        sheet_path="",
+    )
+    editor = Mock()
+    editor.kind.return_value = "sch"
+    editor.selection.return_value = [first]
+    editor.path.return_value = "/tmp/root.kicad_sch"
+    editor.document_uuid.return_value = first.document_uuid
+    editor.sheet_path.return_value = first.sheet_path
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds))
+
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+
+    ui.selection.assert_called_with(1, 1, False)
+    summary = ui.details.call_args.args[0]
+    assert "Current KiCad selection" in summary
+    assert "Type: SCH_SYMBOL" in summary
+    assert "Item UUID: symbol-uuid" in summary
+    assert "Document UUID: root-document" in summary
+    assert "Sheet path: /root" in summary
+
+    editor.selection.return_value = [first, second]
+    browser["on_selection_changed"]()
+    ui.selection.assert_called_with(2, 1, False)
+    summary = ui.details.call_args.args[0]
+    assert "2 items selected" in summary
+    assert "SCH_SYMBOL × 1" in summary
+    assert "PCB_TRACK × 1" in summary
+    assert "track-uuid" in summary
+
+    editor.selection.return_value = []
+    browser["on_selection_changed"]()
+    ui.selection.assert_called_with(0, 0, False)
+    assert "No items selected." in ui.details.call_args.args[0]
+
+    editor.selection.side_effect = RuntimeError("selection temporarily unavailable")
+    browser["on_selection_changed"]()
+    ui.selection.assert_called_with(0, 0, False)
+    assert "temporarily unavailable" in ui.details.call_args.args[0]
+
+    browser["on_editor_reset"]()
+    ui.close.assert_called_once()
+
 def test_refuse_a_different_sheet_instance_or_selection(monkeypatch, tmp_path):
     kipy = pytest.importorskip("kipy")
     source = tmp_path / "reused.kicad_sch"
