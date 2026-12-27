@@ -1,0 +1,82 @@
+# Native Blocks workflow and migration plan
+
+This is the target for [the KUA migration](https://github.com/Uhrendoktor/kicad-blocks/issues/70). At the [design baseline](https://github.com/Uhrendoktor/kicad-blocks/tree/380bc3d63af36da9e47006b42e3c46f4a6874089), the wxWidgets browser docks, searches, places and opens assets. **Preview and manage** still opens Tk, as do several commands. The [gallery](../visual-evidence.md) identifies the host used for each capture. The editable Block tab and scoped update below are planned.
+
+## Two places to work
+
+**Select a placed facade to work on that instance.** Eeschema's persistent **Properties → Block** tab follows the canvas. For example, with X1 selected, switch its profile, inspect the resolved variant and layout, and choose **Apply**. **Open implementation** now opens X1's resolved schematic. X2 can use the same library block with a different configuration. Neither operation requires opening the browser.
+
+**Open the Blocks dock to work on definitions.** Search, preview, create, place, manage libraries and publish here. Browsing another record never retargets Properties. Selecting X2 never changes the browser search or preview. **Show in library** explicitly locates the source, preserving the instance selection. After placement the new facade becomes the Properties target.
+
+Menu entries, shortcuts and canvas commands call the same actions. **Configure selected instance** reveals Properties and focuses the first editable field. Ordinary selection respects the user's pane visibility, active tab and keyboard focus. No automatic dialogs.
+
+## Properties → Block
+
+Use one scrollable form with collapsible groups. Keep the instance name, scope, **Open implementation** and **Update this instance** visible at narrow widths. When dirty, pin **Apply** and **Revert**. KiCad's existing properties remain available for ordinary symbol fields and geometry.
+
+| Group | What the selected instance shows or does |
+| --- | --- |
+| Source | Reference, block name, sheet, local or shared path, version, available revision and last known source revision. Show **Unknown** if there is no trustworthy baseline. Offer Refresh, Show in library, Make local copy or Synchronize local copy as applicable. |
+| Configuration | Named profile or Custom, implementation variant including the explicit default, and every declared parameter with its type, allowed values, description, default, effective value and reset. Show variable expressions alongside resolved values. |
+| Implementation | Resolved file and scope of edits. Open the exact schematic, open the matching facade for editing, or jump to its definition in the dock. Warn when editing a shared asset will affect other consumers. |
+| PCB | Selected layout and compatible alternatives, implementation links, port mapping, anchor and rotation. Open the stored board or review and apply it to a board copy. Keep placement inputs separate from saved facade fields. |
+| Interface and checks | Inspect pin numbers, names, types and verified connections. Show missing or incompatible pins. Run recursive BOM and ERC for this occurrence and open reports. Interface definitions belong to the implementation. |
+
+Use the [existing field semantics](../reference.md). A profile populates variant, typed parameters and layout together. A differing override makes the configuration custom. Preserve raw expressions. Empty variant means the declared default. An unknown explicit value stays visible with an inline error and never opens a substitute file. Open resolves the applied local copy first, then the exact shared record. Require Apply or Revert before actions that depend on pending edits.
+
+### Selection and edits
+
+- **Empty or unrelated selection** removes the Block controls and leaves KiCad's own properties alone. A selected sheet or circuit can still enable **Create block**.
+- **One recognized facade** loads its live fields. Missing fields, ambiguous sources or broken local links show the exact problem and recovery action. Disable only operations whose targets or values cannot be verified.
+- **Multiple items** clear single-instance editing. Offer a batch PCB review only for eligible block selections. Never pick the first item implicitly.
+- **Selection, sheet, project or editor changes** invalidate outstanding reads immediately. Keep any unsaved draft bound to its original target until reverted or the editor closes. Restore it only on an exact match. If the underlying values changed, show a conflict before allowing another edit. Never apply on focus loss.
+- **Apply** rechecks the target and original fields, validates the complete draft and writes changed fields in one checked IPC commit. Revert discards only the draft. On rejection drop the pending commit. Report a save failure after commit separately. Re-read after success, undo, redo or external edits.
+
+### What “update” means
+
+| Command | Scope and safety |
+| --- | --- |
+| Refresh | Re-read the live instance and its source. No design or library writes. |
+| Update this instance | Preview the selected reference, source revision, facade and field differences. Preserve identity, annotation, transform, pin IDs, wiring, local link and valid overrides. Block incompatible pin changes and unresolved overrides. Confirm and commit once, then verify the result after reopening. |
+| Synchronize local copy | Compare local and shared files with their common baseline. Show direction and conflicts per file before writing. Never pull over divergent local work. |
+| Publish | From the dock, review shared library writes and the list of compatible placements to refresh or skip. Report publication and schematic refresh separately. KiCad undo cannot roll back library writes. |
+
+The current publication path scans all matching symbols. **Update this instance** must never call that path. If a shared embedded definition or repeated sheet would change additional occurrences, disable the single-instance write and list the affected occurrences for a separately confirmed project update. Prove isolation by saving and reopening a design containing two instances before enabling this command.
+
+## Where each window goes
+
+The [screen catalog](../../tests/ui_contract_catalog.json) and [dialog calls](../../tests/dialog_callsite_catalog.json) define the coverage to preserve. Group related tasks into the same editor surface.
+
+| Existing window or prompt | Native destination |
+| --- | --- |
+| Legacy Task Hub | Blocks menu and context actions. Retire the duplicate launcher. |
+| Functional Block Library, Place Functional Block chooser, Record picker | One dock with search, results, detail and Place. Commands without a target focus the dock in the required mode. |
+| Instance configuration, Open implementation chooser, Open PCB layout chooser | Properties for a placement. In the dock, use the displayed record's variant and layout selectors for library assets. |
+| Manage Libraries | Library list in the dock with add, remove and rescan. Removing a root leaves files intact. |
+| Create Block from Selection or Sheet | A short, editor-owned form showing the captured source, destination and derived pins. Support a selected circuit, a selected sheet or the active sheet. Validate before registering anything. |
+| Implementations manager and Implementation details | Expand the selected definition in the dock to add, edit, rename or set a default. Edit parameter declarations and profiles in structured rows. Keep layout links on rename. |
+| PCB Layout Manager and Add PCB layout | The same definition view lists boards and their implementation links. Choose existing or blank, validate, save into the block, refresh and open. Require at least one linked implementation. |
+| Single and batch layout prompts | One review table for mapping ports to nets, anchor, rotation, conflicts and output path. Create a separate board copy. Continue placement in PCB Editor. |
+| Facade pin layout editor | Target the exact project catalog symbol in Symbol Editor. Observe save and close, validate derived pins and offer publication separately. Keep the existing editor until exact targeting works. |
+| Errors, confirmations and reports | Inline field errors, editor-owned confirmations for destructive or wider changes, and a reusable results view with paths to reports. |
+| KiCad editors and file choosers | Activate the exact native document. Use parented system file and directory pickers. Cancel leaves the draft and files untouched. |
+
+## What changes with KUA
+
+The separate IPC client could issue commands but had no persistent place in the editor to follow selection, host controls or share a live tool. This explains the pickers, repeated prompts and separate configuration window. The duplicate task hub and free-text mapping prompts were UI choices. Local copies, conflict detection, separate implementations and non-destructive board copies are product safeguards and stay.
+
+Extend the [existing integration](architecture.md#native-ui-and-python-service-boundary) in this order. Each step retires the corresponding KUA-to-Tk route once the real editor passes its checks.
+
+1. **One selection and configuration service.** Extract validation from the Tk callback. Share it across both front ends and the IPC worker. Use copied project, document, sheet instance path and symbol UUID plus source identity, revision and original fields. Resolve from live data, never translated grid labels, a browser index or a saved-file approximation. Coalesce reads and discard late replies. Keep blocking IPC off the editor thread.
+2. **Editable Properties and navigation.** Mount one revocable page in KiCad's Properties panel. If the pinned SDK lacks a safe slot, add generic page registration in KUA. Preserve KiCad's grid parent and panel identity. Disconnect events and release only extension-owned controls on reset. Deliver Apply, Revert and Open first, then scoped update, local operations, checks and PCB review.
+3. **Complete the dock and creation flow.** Replace the remaining management dialogs above. Use KiCad and wxWidgets for theme, focus, sizing and persistence. Prefer supported chooser components where available. Keep Blocks policy and data formats in Python, native controls in C++ and the binding limited to copied data and commands.
+4. **Replace rendering and tool workarounds as capabilities land.** Require isolated KiCad GAL views for facade, multi-sheet schematic and PCB with pan, zoom and fit. Preserve the active viewport, selection and undo stack. Offer hover and context actions only on a verified hit. Keep ordinary KiCad input untouched. Retain page-centre placement and normal Move until a supported schematic tool can snap, confirm, cancel cleanly and undo in one step. Verify PCB move and exact Symbol Editor targeting independently.
+5. **Retire compatibility UI.** Run every mapped action with Tk unavailable in the installed KUA extension. Drop redundant launchers, raster previews and Tk dependencies when the supported distributions have parity. Keep one extension entry point and the private worker for IPC.
+
+Track generic editor gaps in [KUA #31](https://github.com/Uhrendoktor/kicad-unstable-api/issues/31). Test each shipped capability against the pinned SDK.
+
+## Release evidence
+
+In a real Eeschema session, select X1 while browsing a different definition. Change a profile, verify one undo and redo, open its exact implementation, then check X2 and the reopened project. Repeat with a local copy, repeated sheets, stale replies, an invalid value, a changed source, cancellation and reset. Verify ordinary KiCad properties and hotkeys still work.
+
+Capture the full editor with the dock, canvas selection and Block tab visible together. Include a narrow layout, a scoped update review, a conflict, native previews and PCB placement in light and dark appearances. Label standalone wx tests and legacy Tk captures separately. Link each capture to the workflow it demonstrates and keep behavioral checks independent of screenshots.

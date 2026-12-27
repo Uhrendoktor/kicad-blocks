@@ -12,6 +12,8 @@ The KUA integration keeps editor ownership, application logic, and KiCad IPC in 
 
 The worker is not a general-purpose socket bridge and does not receive native pointers or KUA handles. The Python package remains the authority for block formats, repository operations, validation, variants, publication, and PCB policy. The native layer supplies the editor-owned UI and the narrow host integration required to invoke those operations safely.
 
+See the [native workflow and migration plan](native-workflows.md) for how the dock and Properties panel divide library and instance operations.
+
 ## Facade and implementation
 
 A block has two main parts:
