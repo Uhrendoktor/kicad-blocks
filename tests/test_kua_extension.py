@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "plugin" / "kicad-blocks"))
 
 from kicad_blocks import plugin
-from kicad_blocks.model import parse_pins
+from kicad_blocks.model import parse_parameters, parse_pins
 from kicad_blocks.repository import create_block
 
 from native import ipc_worker as worker
@@ -693,6 +693,141 @@ def test_native_pcb_layout_manager_rejects_external_revision_during_add(monkeypa
     assert [item["value"] for item in manifest["variants"]] == ["external"]
     assert (block.path / "implementation_external.kicad_sch").is_file()
     assert not (block.path / "layout_controller.kicad_pcb").exists()
+    ui.error.assert_called_once()
+    assert "block changed while" in ui.error.call_args.args[0].casefold()
+    browser["on_editor_reset"]()
+
+
+def _make_native_profile_block(tmp_path, *, profiles=None):
+    root = tmp_path / "Power stages"
+    variant_source = tmp_path / "fast.kicad_sch"
+    variant_source.write_text("(kicad_sch)", encoding="utf-8")
+    board_source = tmp_path / "base.kicad_pcb"
+    board_source.write_text("(kicad_pcb)", encoding="utf-8")
+    return create_block(
+        root,
+        "Profiled Buck",
+        parse_pins("VIN:input, VOUT:output"),
+        parameters=parse_parameters("GAIN:number=1.0, ENABLE:boolean=true"),
+        variant_files=[{"value": "Fast", "path": variant_source, "layout_id": "base"}],
+        layout_files=[{"id": "base", "name": "Base", "path": board_source}],
+        profiles=profiles or [],
+    )
+
+
+def _native_profile_browser(monkeypatch, tmp_path, block):
+    project = tmp_path / "project.kicad_sch"
+    project.touch()
+    root = block.path.parent
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [root])
+    editor = SimpleNamespace(
+        kind=lambda: "sch",
+        selection=list,
+        path=lambda: str(project),
+        sheet_path=lambda: "/root",
+    )
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+    browser["_select"](block)
+    command, menu = native.Editor.call_args.args
+    return browser, native, ui, command
+
+
+def test_native_profiles_manager_adds_typed_profile_and_layout(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    ui.prompt.side_effect = [
+        (True, "Low gain"),
+        (True, "Quiet low-gain profile"),
+        (True, "GAIN=2.5, ENABLE=false"),
+    ]
+    # Add profile, choose Fast, choose Base, then close the refreshed list.
+    ui.choose.side_effect = [0, 0, 0, 2]
+
+    command("manage-profiles")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert manifest["profiles"] == [{
+        "id": "low_gain",
+        "name": "Low gain",
+        "description": "Quiet low-gain profile",
+        "variant": "Fast",
+        "parameters": {"GAIN": "2.5", "ENABLE": "false"},
+        "layout": "base",
+    }]
+    assert "Profiles · 1" in ui.details.call_args.args[0]
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+def test_native_profiles_manager_edits_and_removes_profile(monkeypatch, tmp_path):
+    block = _make_native_profile_block(
+        tmp_path,
+        profiles=[{
+            "name": "Original",
+            "description": "Before edit",
+            "variant": "Fast",
+            "parameters": {"GAIN": "1.5"},
+            "layout": "base",
+        }],
+    )
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    ui.prompt.side_effect = [
+        (True, "Updated profile"),
+        (True, "Updated description"),
+        (True, "GAIN=3.0, ENABLE=true"),
+    ]
+    # Select Original, edit it, select it again, remove it, then close.
+    ui.choose.side_effect = [1, 0, 0, 0, 1, 1, 1]
+    ui.confirm.return_value = True
+
+    command("manage-profiles")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert manifest["profiles"] == []
+    assert ui.confirm.called
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+def test_native_profiles_manager_rejects_external_revision_during_edit(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+
+    def update_block_during_prompt(_title, _message, _initial):
+        layouts = [dict(item) for item in plugin._layout_choices(block)]
+        plugin._save_block_layouts(
+            block,
+            layouts,
+            default_layout_id="base",
+        )
+        return True, "Stale profile"
+
+    ui.prompt.side_effect = [
+        update_block_during_prompt,
+        (True, "Must not be written"),
+        (True, "GAIN=2.0"),
+    ]
+    # Add profile, choose its implementation and layout after the external update.
+    ui.choose.side_effect = [0, 0, 0]
+
+    command("manage-profiles")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert manifest["profiles"] == []
     ui.error.assert_called_once()
     assert "block changed while" in ui.error.call_args.args[0].casefold()
     browser["on_editor_reset"]()
