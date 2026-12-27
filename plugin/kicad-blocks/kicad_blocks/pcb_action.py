@@ -12,6 +12,11 @@ from kicad_blocks.pcb_placement import (
 
 
 def _active_board_path(board) -> Path:
+    """Resolve the active board filename, using the KiCad project path if relative.
+
+    Raises when the active document has no usable filename or a relative
+    filename has no project directory.
+    """
     document = board.document
     filename = str(getattr(document, "board_filename", "") or getattr(board, "name", "")).strip()
     if not filename:
@@ -31,6 +36,10 @@ def _active_board_path(board) -> Path:
 
 
 def _choose_placement(placements: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Return the sole placement or show a chooser for multiple imported groups.
+
+    Returns None when the user cancels or closes the chooser.
+    """
     if len(placements) == 1:
         return placements[0]
 
@@ -81,6 +90,7 @@ def _choose_placement(placements: list[dict[str, Any]]) -> dict[str, Any] | None
 
 
 def _show_error(error: Exception, *, title: str = "KiCad Blocks — PCB placement") -> None:
+    """Present a placement failure in a Tk error dialog with a console fallback."""
     try:
         import tkinter as tk
         from tkinter import messagebox
@@ -94,6 +104,13 @@ def _show_error(error: Exception, *, title: str = "KiCad Blocks — PCB placemen
 
 
 def main(*, expected_board: Path | None = None) -> None:
+    """Run the active-board imported-block placement action.
+
+    expected_board prevents a delayed action from targeting a different
+    document than the one that launched it. The sidecar selects the imported
+    item group; KiCad owns the interactive move/confirm/cancel loop. Errors
+    are shown to the user rather than escaping the IPC entry point.
+    """
     try:
         from kipy import KiCad
 

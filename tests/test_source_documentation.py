@@ -8,7 +8,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugin" / "kicad-blocks" / "kicad_blocks"
-MODULES = ("model.py", "sexpr.py", "pcb_placement.py", "repository.py", "composition.py", "auto_dependencies.py")
+MODULES = (
+    "model.py",
+    "sexpr.py",
+    "pcb_placement.py",
+    "repository.py",
+    "composition.py",
+    "auto_dependencies.py",
+    "ui_components.py",
+    "theme.py",
+    "pcb_action.py",
+)
 
 
 class SourceDocumentationTests(unittest.TestCase):
