@@ -766,10 +766,11 @@ void probe(const char* path)
     check(selection_callback != nullptr, "Selection observer was not restored after editor reset");
     check(properties_changed_callback != nullptr && properties_changing_callback != nullptr,
           "Native Properties event callbacks were not restored after editor reset");
-    check(properties_values.size() == 11 && properties_read_only.size() == 11 && properties_category &&
+    check(properties_values.size() == 14 && properties_read_only.size() == 14 && properties_category &&
               properties_configuration_category &&
-              properties_values["kicad_blocks_cfg_status"].find("root-sheet") != std::string::npos,
-          "KiCad Blocks Properties rows were not recreated after editor reset");
+              properties_values["kicad_blocks_cfg_block"] == "Buck Converter" &&
+              properties_values["kicad_blocks_cfg_revision"] == "aaaaaaaaaaaa",
+          "KiCad Blocks root-sheet Properties rows were not recreated after editor reset");
     check(bar->GetMenuCount() == 1, "Menu was not recreated after editor reset");
     auto* recreated_menu = bar->GetMenu(0);
     const int recreated_id = recreated_menu->FindItem("Browse and place blocks");

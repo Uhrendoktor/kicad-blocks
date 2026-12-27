@@ -915,7 +915,8 @@ def test_root_sheet_instance_path_is_normalized_for_properties_worker(monkeypatc
     native.launch_worker.return_value = 2468
     browser["initialize"](native)
     state = browser["_start_instance_configuration_read"].__globals__
-    ui = state["_ui"]
+    ui = Mock()
+    state["_ui"] = ui
 
     browser["_start_instance_configuration_read"](
         editor, SimpleNamespace(uuid="root-sheet-symbol", sheet_path="")
@@ -948,7 +949,8 @@ def test_missing_nested_sheet_identity_is_not_inferred_for_properties_worker(mon
     native = Mock()
     browser["initialize"](native)
     state = browser["_start_instance_configuration_read"].__globals__
-    ui = state["_ui"]
+    ui = Mock()
+    state["_ui"] = ui
 
     browser["_start_instance_configuration_read"](
         editor, SimpleNamespace(uuid="nested-symbol", sheet_path="")
