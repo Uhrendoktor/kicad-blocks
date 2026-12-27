@@ -18,9 +18,11 @@
 #include <kicad_unstable_api/aui_client.hpp>
 #include <kicad_unstable_api/kua.hpp>
 #include <kicad_unstable_api/native_editor.hpp>
+#include <kicad_unstable_api/properties_client.hpp>
 #include <kicad_unstable_api/window_client.hpp>
 #include <pybind11/stl.h>
 
+#include <wx/app.h>
 #include <wx/artprov.h>
 #include <wx/button.h>
 #include <wx/choice.h>
@@ -35,6 +37,7 @@
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -42,6 +45,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace py = pybind11;
@@ -50,6 +54,7 @@ using kua::embedded_python::native_editor;
 namespace
 {
 using Strings = std::vector<std::string>;
+using PropertyRows = std::vector<std::pair<std::string, std::string>>;
 using Command = std::tuple<std::string, std::string, std::string>;
 using Send = std::function<void(const std::string&, const std::string&)>;
 
@@ -294,6 +299,171 @@ class Editor final
     kua::window_handle browser_panel_handle;
     wxWeakRef<wxMenu> menu;
     std::unique_ptr<Browser> browser;
+    std::vector<kua::property_grid_event_binding_token> property_grid_bindings;
+
+    static constexpr const char* kInstancePropertiesCategory = "KBlocks_Instance_Properties";
+
+    /**
+     * @brief Defer relevant native Properties changes to the owning Python editor callback.
+     * @details The event's property name is copied before the callback returns.
+     * The queued closure retains only the KUA-safe Python callback wrapper, not
+     * an Editor pointer or a native wx/KiCad object.
+     */
+    static void property_grid_event(std::uint64_t, std::uint32_t event_kind, const char* property_name,
+                                    void* user_data) noexcept
+    {
+        auto* self = static_cast<Editor*>(user_data);
+        if (!self || !self->send)
+            return;
+
+        const bool page_changed = event_kind == KUA_UI_PROPERTY_GRID_PAGE_CHANGED;
+        if (!page_changed && event_kind != KUA_UI_PROPERTY_GRID_CHANGED)
+            return;
+
+        const std::string name = property_name ? property_name : "";
+        const bool relevant = page_changed || name == "Block ID" || name == "Value" || name == "Reference" ||
+                              name == "KB_PROFILE" || name == "KB_VARIANT" || name == "KB_LAYOUT" ||
+                              name.rfind("KB_PARAM_", 0) == 0;
+        if (!relevant || !wxTheApp)
+            return;
+
+        auto emit = self->send;
+        wxTheApp->CallAfter([emit = std::move(emit), name] {
+            emit("properties-changed", name);
+        });
+    }
+
+    /** @brief Observe symbol-field and page changes so the copied Blocks summary stays current. */
+    void bind_property_grid_refresh()
+    {
+        if (!host || host->editor_kind != KUA_EDITOR_SCHEMATIC)
+            return;
+
+        kua::properties_client properties(host);
+        const auto panel = properties.panel_for(editor_frame);
+        if (!panel)
+            return;
+        const auto grid = properties.grid_for(*panel);
+        if (!grid)
+            return;
+
+        const auto changed = properties.bind_event(*grid, KUA_UI_PROPERTY_GRID_CHANGED,
+                                                    &Editor::property_grid_event, this);
+        if (changed)
+            property_grid_bindings.push_back(*changed);
+
+        const auto page_changed = properties.bind_event(*grid, KUA_UI_PROPERTY_GRID_PAGE_CHANGED,
+                                                         &Editor::property_grid_event, this);
+        if (page_changed)
+            property_grid_bindings.push_back(*page_changed);
+    }
+
+    /** @brief Unbind the PropertyGrid observer before editor-scoped callback state is released. */
+    void unbind_property_grid_refresh() noexcept
+    {
+        if (property_grid_bindings.empty() || !host)
+            return;
+        const kua::properties_client properties(host);
+        for (const auto binding : property_grid_bindings)
+            (void)properties.unbind_event(binding);
+        property_grid_bindings.clear();
+    }
+
+    /**
+     * @brief Remove only the KBlocks-owned category from the selected item's Properties grid.
+     *
+     * @details The Properties panel and grid remain KiCad-owned. The category
+     * is identified by a stable private row name; no other extension rows or
+     * selected-symbol fields are modified.
+     */
+    bool clear_instance_properties()
+    {
+        if (!host || !editor_frame)
+            return false;
+
+        kua::properties_client properties(host);
+        const auto panel = properties.panel_for(editor_frame);
+        if (!panel)
+            return false;
+
+        const auto grid = properties.grid_for(*panel);
+        if (!grid)
+            return false;
+
+        if (!properties.property_index(*grid, kInstancePropertiesCategory))
+            return true;
+
+        return properties.remove(*grid, kInstancePropertiesCategory) ==
+               kua::property_operation_result::applied;
+    }
+
+    /**
+     * @brief Replace the KBlocks-owned, read-only instance summary in KiCad's Properties panel.
+     *
+     * @param block_name Manifest display name for the selected functional block.
+     * @param rows Copied labels and values; no Python or KiCad item references cross this call.
+     * @return True when the category is synchronized or absent; false if KUA cannot apply it.
+     * @details Every row is created through the KUA PropertyGrid client and
+     * marked read-only. The existing Configure Instance IPC workflow remains
+     * the only write path for KB_* fields.
+     */
+    bool instance_properties(const std::string& block_name, const PropertyRows& rows)
+    {
+        if (rows.empty() || block_name.empty())
+            return clear_instance_properties();
+
+        if (!host || !editor_frame)
+            return false;
+
+        kua::properties_client properties(host);
+        const auto panel = properties.panel_for(editor_frame);
+        if (!panel)
+            return false;
+
+        const auto grid = properties.grid_for(*panel);
+        if (!grid)
+            return false;
+
+        if (properties.property_index(*grid, kInstancePropertiesCategory) &&
+            properties.remove(*grid, kInstancePropertiesCategory) !=
+                kua::property_operation_result::applied)
+            return false;
+
+        const std::string category_label = "KiCad Blocks — " + block_name;
+        if (properties.append_category(*grid, category_label.c_str(), kInstancePropertiesCategory) !=
+            kua::property_operation_result::applied)
+            return false;
+
+        constexpr std::size_t kMaximumRows = 64;
+        const std::size_t count = std::min(rows.size(), kMaximumRows);
+        for (std::size_t index = 0; index < count; ++index) {
+            const std::string property_name = "KBlocks_Instance_Field_" + std::to_string(index);
+            const auto& [label, value] = rows[index];
+            if (properties.append_string_in_category(*grid, kInstancePropertiesCategory, label.c_str(),
+                                                     property_name.c_str(), value.c_str()) !=
+                    kua::property_operation_result::applied ||
+                properties.set_read_only(*grid, property_name.c_str(), true) !=
+                    kua::property_operation_result::applied) {
+                (void)properties.remove(*grid, kInstancePropertiesCategory);
+                return false;
+            }
+        }
+
+        if (rows.size() > kMaximumRows) {
+            const std::string omitted_name = "KBlocks_Instance_Field_Omitted";
+            const std::string omitted_value = std::to_string(rows.size() - kMaximumRows) + " additional fields";
+            if (properties.append_string_in_category(*grid, kInstancePropertiesCategory, "Additional fields",
+                                                     omitted_name.c_str(), omitted_value.c_str()) !=
+                    kua::property_operation_result::applied ||
+                properties.set_read_only(*grid, omitted_name.c_str(), true) !=
+                    kua::property_operation_result::applied) {
+                (void)properties.remove(*grid, kInstancePropertiesCategory);
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /**
      * @brief Create, register and attach the native panel to the current editor's AUI manager.
@@ -391,6 +561,8 @@ class Editor final
         if (!frame || !frame->GetMenuBar())
             throw std::runtime_error("KiCad Blocks requires an editor menu bar");
 
+        bind_property_grid_refresh();
+
         auto owned = std::make_unique<wxMenu>();
         for (const auto& [action, label, tip] : commands) {
             auto* item = owned->Append(wxID_ANY, wxString::FromUTF8(label), wxString::FromUTF8(tip));
@@ -415,6 +587,8 @@ class Editor final
      */
     void close()
     {
+        unbind_property_grid_refresh();
+        (void)clear_instance_properties();
         browser.reset();
         if (browser_panel_handle) {
             const kua::aui_client docking(host);
@@ -484,6 +658,16 @@ class Editor final
         }
     }
 
+    /**
+     * @brief Replace the read-only, selection-scoped KBlocks Properties category.
+     * @details Python supplies copied labels and values; this method re-resolves
+     * the editor-owned PropertyGrid and retains no native property references.
+     */
+    bool show_instance_properties(const std::string& block_name, const PropertyRows& rows)
+    {
+        return instance_properties(block_name, rows);
+    }
+
     /** @brief Replace visible rows with the Python service's filtered result snapshot. */
     void results(const Strings& labels, int index)
     {
@@ -520,6 +704,7 @@ void kua_bind_plugin(py::module_& module)
         .def(py::init<const py::function&, const std::vector<Command>&>())
         .def("show_browser", &Editor::show_browser)
         .def("selection", &Editor::selection)
+        .def("instance_properties", &Editor::show_instance_properties)
         .def("results", &Editor::results)
         .def("details", &Editor::details)
         .def("error", &Editor::error)
