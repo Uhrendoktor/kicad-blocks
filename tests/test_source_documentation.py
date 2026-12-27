@@ -18,10 +18,47 @@ MODULES = (
     "ui_components.py",
     "theme.py",
     "pcb_action.py",
+    "pcb_layout.py",
+    "operations.py",
+    "theme_tokens.py",
 )
 
 
 class SourceDocumentationTests(unittest.TestCase):
+    def test_pcb_layout_internal_helpers_keep_their_contracts_documented(self):
+        required = {
+            "pcb_layout.py": (
+                "_num",
+                "_fmt",
+                "_xy",
+                "_get_nets",
+                "_get_layers",
+                "_reference",
+                "_rewrite_footprint",
+                "_unique_reference",
+                "_atomic_write",
+            ),
+            "operations.py": ("_ordered_block_tree",),
+        }
+        for module_name, names in required.items():
+            source_path = PLUGIN / module_name
+            tree = ast.parse(
+                source_path.read_text(encoding="utf-8"),
+                filename=str(source_path),
+            )
+            declarations = {
+                node.name: node
+                for node in tree.body
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            }
+            for name in names:
+                with self.subTest(module=module_name, helper=name):
+                    self.assertIn(name, declarations)
+                    self.assertTrue(
+                        ast.get_docstring(declarations[name]),
+                        f"{module_name}.{name} has no source contract docstring",
+                    )
+
     def test_public_source_declarations_have_docstrings(self):
         missing: list[str] = []
         for module_name in MODULES:
