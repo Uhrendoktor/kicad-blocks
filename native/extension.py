@@ -71,9 +71,15 @@ def _start_instance_configuration_read(editor, item):
             ("kicad_blocks_cfg_status", "Configuration", "Save the schematic to view instance configuration.")
         ])
         return
-    if not sheet_path:
+    item_sheet_path = str(getattr(item, "sheet_path", "") or "")
+    if not item_sheet_path:
         _ui.configuration_fields([
-            ("kicad_blocks_cfg_status", "Configuration", "The active root-sheet identity is unavailable to the IPC worker.")
+            ("kicad_blocks_cfg_status", "Configuration", "The selected item is on the root sheet, whose instance identity is unavailable to the IPC worker.")
+        ])
+        return
+    if not sheet_path or item_sheet_path != sheet_path:
+        _ui.configuration_fields([
+            ("kicad_blocks_cfg_status", "Configuration", "The selected item is not on the active sheet instance.")
         ])
         return
     if not document_uuid or not item_uuid:
