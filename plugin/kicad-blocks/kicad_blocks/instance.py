@@ -144,9 +144,9 @@ class StaleInstanceError(RuntimeError):
 def execute(client, schematic, item, request):
     """Resolve the live occurrence again before each operation and reject stale edits."""
     action = request["action"]
-    roots = plugin.configured_library_roots()
-    project = plugin.project_directory(schematic)
     try:
+        roots = plugin.configured_library_roots()
+        project = plugin.project_directory(schematic)
         record = plugin._block_record_for_instance(roots, project, item)
         current = snapshot(record, item.reference, ((f.name, f.text.value) for f in item.user_fields))
     except Exception as exc:
