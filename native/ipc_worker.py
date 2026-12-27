@@ -108,6 +108,27 @@ def run(action, filename, sheet_path="", selection="", *choice):
     ordinary plugin action or resolving a revision-bound library operation.
     """
     path = Path(filename)
+    if action == "reload-facade-library":
+        from kipy import KiCad
+
+        with KiCad(timeout_ms=30000) as client:
+            schematic = client.get_schematic()
+            if schematic is None:
+                raise RuntimeError("The active Eeschema document is no longer available.")
+            active_sheet, _sheet_uuid = plugin._active_sheet_source(
+                schematic, plugin.project_directory(schematic)
+            )
+            if active_sheet.resolve() != path.resolve():
+                raise RuntimeError(
+                    "The active schematic changed before the facade library reload started."
+                )
+            if not plugin._reload_symbol_library(client, plugin.LIBRARY_NICKNAME):
+                raise RuntimeError(
+                    plugin._LAST_LIBRARY_RELOAD_WARNING
+                    or "Eeschema could not reload the project-local KBlocks catalog."
+                )
+        return {"message": "Reloaded the project-local KBlocks symbol library."}
+
     if action == "place-imported-layout":
         from kicad_blocks.pcb_action import run_native_placement as place_layout
         # The third positional argument is the stable placement ID returned by
