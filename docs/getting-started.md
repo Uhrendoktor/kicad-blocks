@@ -15,7 +15,7 @@ Enable the KiCad API in **Preferences → Plugins** in each editor you use. Save
 
 Launch **Blocks → Browse and place blocks** from Eeschema to open the native dockable pane. Closing the pane hides it; the menu shows the same pane again. The KUA build bundles the Python entry and its declared pure-Python dependencies beside the shared library. There is one user-facing KUA plugin entrypoint.
 
-The native menu currently exposes the KUA-owned browser, Create Block, Open implementation and selected-instance configuration workflows. In the browser, **Implementations…** opens the native variant manager for adding a schematic, opening a variant in Eeschema, renaming its selector, replacing its source file, changing the default or removing an unreferenced variant. The existing Python manifest transaction remains responsible for validating and persisting those changes. Actions that still require an unported Tk window are intentionally not routed through the old dialog dispatcher. Those workflows remain migration work tracked in [architecture issue #72](https://github.com/Uhrendoktor/kicad-blocks/issues/72).
+The native menu currently exposes the KUA-owned browser, Create Block, Open implementation and selected-instance configuration workflows. The browser's **Libraries…** action opens a native table for registering an existing folder, creating a named library, changing a registered folder, unregistering a library without deleting its files, and selecting the default destination. The table marks any `KICAD_BLOCKS_LIBRARY` override as fixed. **Implementations…** opens the native variant manager for adding a schematic, opening a variant in Eeschema, renaming a selector, replacing its source file, changing the default or removing an unreferenced variant. Existing Python repository and manifest operations remain responsible for validating and persisting these changes. Actions that still require an unported Tk window are intentionally not routed through the old dialog dispatcher. Those workflows remain migration work tracked in [architecture issue #72](https://github.com/Uhrendoktor/kicad-blocks/issues/72).
 
 **Blocks → Open block implementation** uses the verified schematic selection. It opens the linked local copy when present and resolves the placed variant using sheet and project variables. The browser's implementation button instead opens the variant of the highlighted library record. Both paths use the KiCad document API without creating a separate window.
 
@@ -71,7 +71,7 @@ The older `plugin/kicad-blocks/plugin.json` package is retained temporarily for 
 
 ## Register a shared library folder
 
-In the KUA native browser, choose **Libraries…** to add, remove or change the default library root. Unregistering a root leaves its files intact.
+In the KUA native browser, choose **Libraries…** to manage registered roots. You can add an existing folder, create a named folder, replace a registered folder, unregister it without deleting its files, or change the default destination. An environment override set through `KICAD_BLOCKS_LIBRARY` is displayed as fixed and cannot be changed or removed from the manager. At least one registered root must remain.
 
 New blocks go to `~/Documents/KiCad/Blocks/` by default. To override that destination, set `KICAD_BLOCKS_LIBRARY` before launching KiCad. Continue with the [first-block tutorial](tutorials/first-block.md).
 
