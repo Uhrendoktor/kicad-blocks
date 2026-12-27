@@ -321,11 +321,17 @@ def _capture_modal(
                 )
             if prepare is not None:
                 prepare(dialog)
-            # Keyboard focus also opens tooltips. Focus the dialog itself so
-            # the exported form is readable without disabling its event handlers.
+            # Xvfb recenters its pointer when the last window closes. Park it
+            # while this dialog is mapped and clear keyboard-triggered help.
+            subprocess.run([xdotool, "mousemove", "0", "0"], check=True)
             dialog.focus_force()
-            dialog.update_idletasks()
             dialog.update()
+            for widget in walk_widgets(dialog):
+                if (
+                    isinstance(widget, plugin_actions.tk.Toplevel)
+                    and widget.wm_overrideredirect() and widget.winfo_ismapped()
+                ):
+                    raise RuntimeError(f"A popup obscures {title!r}")
             _capture_visible_window(
                 xdotool, title, destination, minimum_size=minimum_size
             )
@@ -837,9 +843,6 @@ def main() -> int:
 
     import tempfile
 
-    # Xvfb starts with its pointer centered over the forms. Keep hover help
-    # out of the documentation captures without changing production controls.
-    subprocess.run([find_executable("xdotool"), "mousemove", "0", "0"], check=True)
     with tempfile.TemporaryDirectory(prefix="kicad-blocks-visual-docs-") as temporary:
         library = Path(temporary) / "library"
         sensor = create_block(
