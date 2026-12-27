@@ -431,6 +431,38 @@ _LAST_LIBRARY_RELOAD_WARNING: str | None = None
 _LAST_LIBRARY_RELOAD_OK = True
 
 
+def _load_new_catalog(schematic):
+    """Refresh a first-use KBlocks row in the running project's library manager."""
+    from kipy.errors import LibraryCommandError
+    from kipy.kicad import LibraryCommandStatus, LibraryTableScope, LibraryType
+    from kipy.proto.common.commands import library_commands_pb2 as commands
+
+    folder = project_directory(schematic)
+    relative = Path(".kicad_blocks") / LIBRARY_CATALOG_NAME
+    uri = "${KIPRJMOD}/" + relative.as_posix()
+    scope = LibraryTableScope.LTS_PROJECT
+    request = commands.GetLibraryTable(scope=scope, type=LibraryType.LT_SYMBOL)
+    table = schematic.client.send(request, commands.LibraryTableResponse)
+    if not (folder / relative).is_file() or Path(table.table.path).resolve() != folder / "sym-lib-table":
+        raise RuntimeError("The live project does not match the generated library table.")
+    row = next((r for r in table.rows if r.nickname == LIBRARY_NICKNAME), None)
+    if row is None:
+        command = commands.AddLibraryTableEntry(scope=scope)
+        command.entry.type = request.type
+        command.entry.nickname = LIBRARY_NICKNAME
+        command.entry.uri = uri
+        command.entry.description = "KiCad Blocks — all registered functional-block libraries"
+    else:
+        # KiCad can discover the on-disk row lazily, after ReloadLibrary
+        # missed it. Preserve its options and never enable or redirect a row.
+        if row.disabled or row.uri != uri:
+            raise RuntimeError("The existing KBlocks row is disabled or points to a different catalog.")
+        command = commands.UpdateLibraryTableEntry(scope=scope, entry=row)
+    result = schematic.client.send(command, LibraryCommandStatus)
+    if result.code != LibraryCommandStatus.LCS_OK:
+        raise LibraryCommandError(result.error_message, code=result.code)
+
+
 def _reload_symbol_library(kicad, nickname: str) -> bool:
     """Reload a project library using GUI-supported commands only."""
     global _LAST_LIBRARY_RELOAD_WARNING, _LAST_LIBRARY_RELOAD_OK
@@ -445,26 +477,9 @@ def _reload_symbol_library(kicad, nickname: str) -> bool:
         try:
             kicad.reload_library(type=symbols, scope=project, nicknames=[nickname])
         except LibraryCommandError as exc:
-            # ReloadLibrary only sees rows already in memory. A new project
-            # needs the supported table command to discover its first catalog.
             if exc.code != LibraryCommandStatus.LCS_NOT_FOUND or nickname != LIBRARY_NICKNAME:
                 raise
-            from kipy.proto.common.commands.library_commands_pb2 import (
-                AddLibraryTableEntry,
-            )
-
-            schematic = kicad.get_schematic()
-            relative = Path(".kicad_blocks") / LIBRARY_CATALOG_NAME
-            if not (project_directory(schematic) / relative).is_file():
-                raise
-            command = AddLibraryTableEntry(scope=project)
-            command.entry.type = symbols
-            command.entry.nickname = nickname
-            command.entry.uri = "${KIPRJMOD}/" + relative.as_posix()
-            command.entry.description = "KiCad Blocks — all registered functional-block libraries"
-            result = schematic.client.send(command, LibraryCommandStatus)
-            if result.code != LibraryCommandStatus.LCS_OK:
-                raise LibraryCommandError(result.error_message, code=result.code) from exc
+            _load_new_catalog(kicad.get_schematic())
             kicad.reload_library(type=symbols, scope=project, nicknames=[nickname])
         statuses = kicad.wait_for_libraries(types=[symbols], scope=project, timeout_s=60.0)
         status_items = statuses if isinstance(statuses, (list, tuple)) else ()
@@ -480,7 +495,7 @@ def _reload_symbol_library(kicad, nickname: str) -> bool:
         _LAST_LIBRARY_RELOAD_OK = False
         _LAST_LIBRARY_RELOAD_WARNING = (
             f"The block and project library table were saved, but Eeschema could not "
-            f"reload {nickname!r}: {exc}. Placement was stopped before inserting a symbol."
+            f"reload {nickname!r}: {exc}"
         )
         LOG.warning(_LAST_LIBRARY_RELOAD_WARNING)
         return False

@@ -499,6 +499,9 @@ def main() -> None:
 
             _assert_cli_exports(cli, selected_record, parent_path, root)
             _assert_cli_exports(cli, active_record, parent_path, root)
+            print("Live project catalog", kicad.get_library_statuses([1], scope=2),
+                  list(kicad.get_library_symbols([LIBRARY_NICKNAME])))
+            print(symbol_table.read_text(encoding="utf-8"))
             # Only after checking that creation left the originals intact, place
             # a facade on the disposable project and verify the live selection.
             with patch.dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library_root)):
