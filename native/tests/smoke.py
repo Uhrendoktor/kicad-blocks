@@ -44,6 +44,6 @@ with tempfile.TemporaryDirectory() as home:
     expected = {"Adwaita": "light", "Adwaita:dark": "dark"}.get(env.get("GTK_THEME"))
     assert theme in ("light", "dark") and (not expected or theme == expected), theme
     assert args == [
-        "-E", archive, "place", "/tmp/Power stage.kicad_sch", "/root", "selected-block-symbol", str(buck.path),
+        "-E", archive, "place", "/tmp/Power stage.kicad_sch", "/root", "root-sheet-symbol", str(buck.path),
         buck.manifest["block_id"], buck.manifest["revision"], "",
     ], args
