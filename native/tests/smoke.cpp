@@ -470,16 +470,20 @@ void probe(const char* path)
     std::size_t configuration_row_count = 0;
     bool saw_variant = false;
     bool saw_parameter = false;
+    bool saw_block_name = false;
+    bool saw_revision = false;
     for (const auto& [name, value] : properties_values) {
         if (name.rfind("kicad_blocks_cfg_", 0) == 0) {
             ++configuration_row_count;
             saw_variant = saw_variant || value == "variant-default";
             saw_parameter = saw_parameter || value == "250 kHz";
+            saw_block_name = saw_block_name || value == "Buck Converter";
+            saw_revision = saw_revision || value == "aaaaaaaaaaaa";
             check(properties_read_only[name], "Instance configuration field was not read-only");
         }
     }
-    check(configuration_row_count == 2 && saw_variant && saw_parameter,
-          "Native Properties did not receive the two copied Blocks custom fields");
+    check(configuration_row_count == 4 && saw_variant && saw_parameter && saw_block_name && saw_revision,
+          "Native Properties did not receive the copied Blocks fields and revision identity");
 
     // A mixed document/sheet selection must update every row in place without
     // appending duplicate category or property entries.
