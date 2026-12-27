@@ -552,6 +552,11 @@ def main() -> None:
             # subsequent assertion that block creation never edits the source.
             original_files[parent_path] = parent_path.read_bytes()
             original_files[project_path] = project_path.read_bytes()
+            # Eeschema normalizes child instance metadata when the project is
+            # saved, even though only the root-sheet fixture symbol was added.
+            original_files.update(
+                {path: path.read_bytes() for path in child_paths.values()}
+            )
 
             schematic.clear_selection()
             schematic.add_to_selection([component])
