@@ -12,10 +12,11 @@ import os
 from pathlib import Path
 
 import kua
-from kicad_blocks import plugin
-from kicad_blocks.repository import add_library_root
+from kicad_blocks import plugin, properties
+from kicad_blocks.repository import add_library_root, remove_library_root
 
 _ui = None
+_inspector = None
 _records = []
 _visible = []
 _selected = None
@@ -38,7 +39,7 @@ def on_editor_created():
     the browser pane only when requested. Symbol Editor notifications do not
     replace the schematic/PCB editor state.
     """
-    global _ui
+    global _ui, _inspector
     kind = kua.current_editor.kind()
     if kind not in (kua.EditorKind.schematic, kua.EditorKind.pcb):
         return
@@ -51,6 +52,8 @@ def on_editor_created():
         ]
     )
     _ui = _native.Editor(on_command, commands)
+    if kind == kua.EditorKind.schematic:
+        _inspector = properties.Inspector(_ui, _launch)
     on_selection_changed()
 
 
@@ -67,10 +70,14 @@ def on_selection_changed():
         items = editor.selection()
     except Exception:  # noqa: BLE001 - keep a transient host read failure out of the wx callback.
         _ui.selection(0, 0, False)
+        if _inspector:
+            _inspector.select(None)
         _refresh_details(selection_unavailable=True)
         return
     symbols = sum(item.item_class == "SCH_SYMBOL" for item in items)
     _ui.selection(len(items), symbols, len(items) == 1 and items[0].item_class == "SCH_SHEET")
+    if _inspector:
+        _inspector.select(properties.target(editor, items))
     _refresh_details(items)
 
 
@@ -144,7 +151,10 @@ def on_editor_reset():
     binding detaches and destroys its AUI pane before the host reclaims the
     editor's child-window tree.
     """
-    global _ui, _selected
+    global _ui, _selected, _inspector
+    if _inspector:
+        _inspector.close()
+        _inspector = None
     if _ui is not None:
         _ui.close()
         _ui = None
@@ -188,12 +198,40 @@ def on_command(action, value=""):
     and UI updates stay here; operations that talk back to KiCad are handed to
     the one-shot IPC worker to avoid blocking the editor's GUI/IPC server.
     """
+    global _selected
     if _ui is None:
         return
     try:
-        if action in ("manage-library", "refresh", "add-library"):
-            if action == "add-library":
-                add_library_root(Path(value))
+        if action == "tick":
+            _inspector.tick(kua.current_editor)
+        elif action == "configure-instance":
+            editor = kua.current_editor
+            key = properties.target(editor, editor.selection())
+            if _inspector.model and key == _inspector.current:
+                _ui.visible(True, True)
+            else:
+                _inspector.select(key, focus=True)
+        elif action == "show-source":
+            if _inspector and _inspector.model:
+                source = _inspector.model["source"]
+                _records[:] = plugin._list_library_records()
+                _selected = next((r for r in _records if str(r.path) == source), None)
+                if _selected is None:
+                    raise ValueError("This instance's source library is no longer registered.")
+                _ui.show_browser()
+                _ui.clear_search()
+                _search("")
+        elif action in ("draft", "apply", "revert", "reread", "review", "open-board") or (_inspector and _inspector.model and action in (
+            "open-implementation", "make-local-copy", "synchronize-local-copy", "recursive-bom", "recursive-erc"
+        )):
+            _inspector.command(action, value)
+        elif action == "libraries":
+            _ui.libraries([str(path) for path in plugin.configured_library_roots()])
+        elif action in ("manage-library", "refresh", "add-library", "remove-library", "default-library"):
+            if action == "remove-library":
+                remove_library_root(Path(value))
+            elif action in ("add-library", "default-library"):
+                add_library_root(Path(value), make_default=action == "default-library")
             _records[:] = plugin._list_library_records()
             _search(_ui.show_browser())
         elif action == "search":
@@ -202,6 +240,12 @@ def on_command(action, value=""):
             index = int(value)
             if 0 <= index < len(_visible):
                 _select(_visible[index])
+        elif action == "publish":
+            if _selected and _ui.confirm(
+                f"Publish {_selected.name} to the shared library and refresh compatible placements? "
+                "Schematic Undo cannot revert shared files."
+            ):
+                _dispatch(action, value)
         else:
             _dispatch(action, value)
     except Exception as error:  # noqa: BLE001 - catch at the UI boundary.
@@ -231,7 +275,12 @@ def _dispatch(action, value):
             value = plugin._layout_choices(_selected)[int(value)]["file"]
         args.extend([str(_selected.path), _selected.manifest["block_id"],
                      _selected.manifest["revision"], value])
-    # Never block the KiCad GUI thread on a request to its own IPC server.
+    _launch(args)
+
+
+def _launch(args):
+    """Keep KiCad's IPC server responsive while the worker runs."""
+
     interpreter = os.environ.get("KICAD_BLOCKS_PYTHON")
     if interpreter:
         _native.launch_worker(args, python=interpreter)

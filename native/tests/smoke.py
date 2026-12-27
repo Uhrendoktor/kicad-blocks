@@ -11,31 +11,58 @@ from pathlib import Path
 host, module = sys.argv[1:]
 archive = str(Path(module).with_suffix(".python.zip"))
 sys.path.insert(0, archive)
-from kicad_blocks.model import parse_pins
+from kicad_blocks.instance import snapshot
+from kicad_blocks.model import parse_parameters, parse_pins
 from kicad_blocks.repository import create_block
 
 with tempfile.TemporaryDirectory() as home:
     library = Path(home) / "Power stages"
+    board = Path(home) / "Compact.kicad_pcb"
+    board.write_text("(kicad_pcb)")
     buck = create_block(
         library, "Buck Converter", parse_pins("VIN:input, GND:passive, VOUT:output"),
         description="Step down a 12 V supply to a regulated 3.3 V rail.",
+        parameters=parse_parameters("OUTPUT_VOLTAGE:number=3.3, ENABLE:boolean=true"),
+        profiles=[{"id": "standard", "name": "Standard 3.3 V", "parameters": {}}],
+        layout_files=[{"id": "compact", "name": "Compact", "path": board}],
     )
     create_block(library, "Signal Driver", parse_pins("IN:input, OUT:output"))
 
+    fields = {"KB_PARAM_OUTPUT_VOLTAGE": "3.3", "KB_PARAM_ENABLE": "true",
+              "KB_PROFILE": "standard", "KB_LAYOUT": "compact"}
+    model = snapshot(buck, "X1", fields.items())
+    (Path(home) / "model.json").write_text(json.dumps(model))
     # Capture the actual argv and inherited appearance without contacting a live editor.
     recorder = Path(home) / "worker probe"
     recorder.write_text(
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
         "from pathlib import Path\n"
+        """if sys.argv[3] == 'instance':
+    assert sys.argv[4:7] == ['/tmp/Power stage.kicad_sch', '/root', 'x1']
+    directory = Path(sys.argv[7])
+    request = json.loads((directory / 'request.json').read_text())
+    path = Path.home() / 'model.json'
+    model = json.loads(path.read_text())
+    assert request['action'] == 'apply'  # Selection and refresh must use the SDK only.
+    assert request['identity'] == model['identity']
+    assert request['values'] == model['values'] | {'KB_PARAM_OUTPUT_VOLTAGE': '1.8', 'KB_PROFILE': ''}
+    (Path.home() / 'applied').touch()
+    reply = {'reload': True, 'message': 'Applied'}
+    temp = directory / 'reply.tmp'
+    temp.write_text(json.dumps(reply))
+    temp.rename(directory / 'reply.json')
+    sys.exit(0)
+"""
         "result = Path.home() / 'result.tmp'\n"
         "result.write_text(json.dumps([os.environ['KUA_APPEARANCE'], *sys.argv[1:]]))\n"
         "result.rename(result.with_suffix('.json'))\n"
     )
     recorder.chmod(0o700)
     env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, KICAD_BLOCKS_LIBRARY=str(library),
-               KICAD_BLOCKS_PYTHON=str(recorder))
+               BLOCKS_SYMBOL=buck.manifest["symbol_name"], KICAD_BLOCKS_PYTHON=str(recorder))
     subprocess.run([host, module], env=env, check=True)
+    assert (Path(home) / "applied").exists()
     result = Path(home) / "result.json"
     deadline = time.monotonic() + 5
     while not result.exists() and time.monotonic() < deadline:

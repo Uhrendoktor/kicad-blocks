@@ -539,7 +539,11 @@ def _list_library_records(library_paths=None) -> list:
 
 
 def _library_record_for_instance(library_root: Path | list[Path], instance):
-    library_nickname, symbol_name = _symbol_identifier(instance)
+    return library_record_for_symbol(library_root, *_symbol_identifier(instance))
+
+
+def library_record_for_symbol(library_root, library_nickname: str, symbol_name: str):
+    """Match the exact library ID from either KUA or the live IPC client."""
     matches = [
         record
         for record in _list_library_records(library_root)
@@ -565,9 +569,10 @@ def _library_record_for_instance(library_root: Path | list[Path], instance):
     return matches[0]
 
 
-def make_selected_local(schematic, kicad, project_dir: Path, library_root: Path) -> Path:
+def make_selected_local(schematic, kicad, project_dir: Path, library_root: Path, *, instance=None) -> Path:
     """Create an independent implementation copy bound to this symbol KIID."""
-    instance = _selected_symbol(schematic)
+    if instance is None:
+        instance = _selected_symbol(schematic)
     library_roots = _library_roots_for(library_root)
     source = _library_record_for_instance(library_roots, instance)
     source = synchronize_block_dependencies(
@@ -653,18 +658,30 @@ def _write_instance_configuration(schematic, instance, values: dict[str, str]) -
         name: str(getattr(getattr(fields[name], "text", None), "value", "") or "")
         for name in values
     }
-    commit = schematic.begin_commit()
     try:
-        for name, value in values.items():
-            fields[name].text.value = str(value)
-        _update_schematic_item_checked(schematic, instance)
-        schematic.push_commit(commit, "Configure KiCad block instance")
+        with _instance_edit(schematic, instance, "Configure KiCad block instance"):
+            for name, value in values.items():
+                fields[name].text.value = str(value)
+    except InstanceSaveError:
+        raise
     except Exception:
-        with contextlib.suppress(Exception):
-            schematic.drop_commit(commit)
         for name, value in original_values.items():
             with contextlib.suppress(Exception):
                 fields[name].text.value = value
+        raise
+
+
+@contextlib.contextmanager
+def _instance_edit(schematic, instance, title):
+    """Submit one checked edit, distinguishing IPC rejection from a disk failure."""
+    commit = schematic.begin_commit()
+    try:
+        yield
+        _update_schematic_item_checked(schematic, instance)
+        schematic.push_commit(commit, title)
+    except Exception:
+        with contextlib.suppress(Exception):
+            schematic.drop_commit(commit)
         raise
 
     # KiCad already owns the committed edit. A disk failure cannot drop it.
@@ -1015,9 +1032,10 @@ def _show_selected_block_configuration(
     dialog.wait_window()
 
 
-def sync_selected_local(schematic, kicad, project_dir: Path) -> dict:
+def sync_selected_local(schematic, kicad, project_dir: Path, *, instance=None) -> dict:
     """Synchronize the local implementation linked to the selected symbol KIID."""
-    instance = _selected_symbol(schematic)
+    if instance is None:
+        instance = _selected_symbol(schematic)
     local_record = local_copy_for_instance(project_dir, str(instance.id))
     if local_record is None:
         raise ValueError(
@@ -1470,29 +1488,15 @@ def _layout_choices(block) -> list[dict]:
     return []
 
 
-def _choose_block_layout(
-    block, parent, title: str = "Select PCB Layout", instance=None
-) -> dict | None:
-    """Resolve the instance's explicit or implementation-linked PCB layout."""
+def instance_layout(block, instance, resolved_variant=None):
+    """Resolve the instance layout without opening a chooser or guessing an ambiguous board."""
     layouts = _layout_choices(block)
     if not layouts:
         raise ValueError(f"Block {block.name!r} has no stored PCB layout.")
-
-    selected_id = ""
-    selected_variant = ""
-    if instance is not None:
-        for field in getattr(instance, "user_fields", ()):
-            name = str(getattr(field, "name", ""))
-            field_text = getattr(field, "text", None)
-            value = str(getattr(field_text, "value", "") or "").strip()
-            if name == LAYOUT_FIELD_NAME:
-                selected_id = value
-            elif name == VARIANT_FIELD_NAME:
-                selected_variant = value
-    if not selected_variant:
-        selected_variant = str(block.manifest.get("default_variant") or "")
-    if not selected_variant:
-        selected_variant = str(block.manifest.get("default_variant") or "")
+    selected_id = _field_value(instance, LAYOUT_FIELD_NAME)
+    if resolved_variant is None:
+        resolved_variant = _field_value(instance, VARIANT_FIELD_NAME)
+    selected_variant = resolved_variant or str(block.manifest.get("default_variant") or "")
     variant = next(
         (
             item for item in block.manifest.get("variants", [])
@@ -1520,6 +1524,17 @@ def _choose_block_layout(
         )
     if len(layouts) == 1:
         return layouts[0]
+    return None
+
+
+def _choose_block_layout(
+    block, parent, title: str = "Select PCB Layout", instance=None
+) -> dict | None:
+    """Ask only if the occurrence does not already determine the board."""
+    layout = instance_layout(block, instance)
+    if layout:
+        return layout
+    layouts = _layout_choices(block)
     labels = [f"{item.get('name', item.get('id'))} [{item.get('id')}]" for item in layouts]
     selected = simpledialog.askstring(
         title,

@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN))
 
+from kicad_blocks import instance as properties
 from kicad_blocks.model import (
     facade_pin_connection_points,
     parse_parameters,
@@ -28,7 +29,6 @@ from kicad_blocks.plugin import (
     LIBRARY_NICKNAME,
     _refresh_placed_facade_instances,
     _register_block,
-    _write_instance_configuration,
     make_selected_local,
     sync_selected_local,
 )
@@ -180,20 +180,29 @@ def main() -> None:
             # IPC helper used by the manager's configuration form. The KIID and
             # library identity must remain stable.
             original_configured_id = str(instance.id)
-            _write_instance_configuration(
-                schematic,
-                instance,
-                {
-                    "KB_PARAM_OUTPUT_VOLTAGE": "1.8",
-                    "KB_PARAM_ENABLE": "false",
-                    "KB_LAYOUT": "default",
+            os.environ["KICAD_BLOCKS_LIBRARY"] = str(library_root)
+            model = properties.snapshot(
+                block, instance.reference, ((f.name, f.text.value) for f in instance.user_fields)
+            )
+            request = {
+                "action": "apply", "identity": model["identity"],
+                "values": model["values"] | {
+                    "KB_PARAM_OUTPUT_VOLTAGE": "1.8", "KB_PARAM_ENABLE": "false",
                     "KB_PROFILE": "default_profile",
                 },
-            )
+            }
+            properties.execute(kicad, schematic, next(iter(schematic.get_symbols())), request)
             configured_symbols = list(schematic.get_symbols())
             if len(configured_symbols) != 1:
                 raise AssertionError("Instance configuration duplicated the facade.")
             instance = configured_symbols[0]
+            try:
+                properties.execute(kicad, schematic, instance, request)
+            except ValueError as exc:
+                if "symbol or source changed" not in str(exc):
+                    raise
+            else:
+                raise AssertionError("A stale Properties draft was replayed.")
             configured_values = {
                 name: next(
                     field.text.value
@@ -211,7 +220,7 @@ def main() -> None:
                 "KB_PARAM_OUTPUT_VOLTAGE": "1.8",
                 "KB_PARAM_ENABLE": "false",
                 "KB_LAYOUT": "default",
-                "KB_PROFILE": "default_profile",
+                "KB_PROFILE": "",  # Manual overrides no longer match the named profile.
             }:
                 raise AssertionError(
                     f"KiCad IPC did not persist the edited instance fields: {configured_values!r}"

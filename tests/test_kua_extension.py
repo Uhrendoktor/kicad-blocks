@@ -80,6 +80,9 @@ def test_native_selection_context_updates_with_live_selection(monkeypatch):
     editor = Mock()
     editor.kind.return_value = "sch"
     editor.selection.return_value = [first]
+    editor.path.return_value = "/tmp/root.kicad_sch"
+    editor.document_uuid.return_value = first.document_uuid
+    editor.sheet_path.return_value = first.sheet_path
     kinds = SimpleNamespace(schematic="sch", pcb="pcb")
     monkeypatch.setitem(sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds))
 

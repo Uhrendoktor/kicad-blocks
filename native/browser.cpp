@@ -21,6 +21,10 @@
 #include <kicad_unstable_api/window_client.hpp>
 #include <pybind11/stl.h>
 
+#include <kicad_unstable_api/properties_client.hpp>
+#include <wx/choicdlg.h>
+#include <wx/filedlg.h>
+#include <wx/timer.h>
 #include <wx/artprov.h>
 #include <wx/button.h>
 #include <wx/choice.h>
@@ -53,6 +57,12 @@ using Strings = std::vector<std::string>;
 using Command = std::tuple<std::string, std::string, std::string>;
 using Send = std::function<void(const std::string&, const std::string&)>;
 
+} // namespace
+
+#include "instance_panel.hpp"
+
+namespace
+{
 /**
  * @brief Replace a native list or choice's entries and apply a valid selection.
  *
@@ -103,40 +113,37 @@ struct Browser final
             return s;
         };
         auto button = [&](wxSizer* s, const char* text, const char* tip, auto click) {
-            auto* b = new wxButton(parent, wxID_ANY, text);
+            auto* b = new wxButton(parent, wxID_ANY, wxString::FromUTF8(text), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
             b->SetToolTip(tip);
             b->Bind(wxEVT_BUTTON, [click](wxCommandEvent&) { click(); });
             s->Add(b, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
             return b;
         };
 
-        auto* tools = row();
         search = new wxSearchCtrl(parent, wxID_ANY);
-        search->SetDescriptiveText("Search blocks, pins, parameters and layouts");
+        search->SetDescriptiveText("Search blocks, pins and parameters");
         search->Bind(wxEVT_TEXT, [send](wxCommandEvent& e) {
             send("search", e.GetString().ToStdString(wxConvUTF8));
         });
-        tools->Add(search.get(), 1, wxALIGN_CENTER_VERTICAL);
-        button(tools, "Add library", "Register a folder of functional blocks", [parent, send] {
-            wxDirDialog dialog(parent, "Add block library", {}, wxDD_DIR_MUST_EXIST);
-            if (dialog.ShowModal() == wxID_OK)
-                send("add-library", dialog.GetPath().ToStdString(wxConvUTF8));
+        body->Add(search.get(), 0, wxEXPAND | wxALL, gap);
+        auto* tools = row();
+        button(tools, "Libraries…", "Add, remove or change the default library", [send] {
+            send("libraries", "");
         });
-        button(tools, "Refresh", "Reload all registered libraries", [send] {
-            send("refresh", "");
-        });
+        tools->AddStretchSpacer();
+        button(tools, "Refresh", "Reload all registered libraries", [send] { send("refresh", ""); });
 
-        auto* center = new wxBoxSizer(wxHORIZONTAL);
         records = new wxListBox(parent, wxID_ANY);
         records->Bind(wxEVT_LISTBOX, [send](wxCommandEvent& e) {
             send("select", std::to_string(e.GetSelection()));
         });
+        records->SetMinSize(parent->FromDIP(wxSize(120, 55)));
+        body->Add(records.get(), 2, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
         summary = new wxTextCtrl(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                                  wxTE_MULTILINE | wxTE_READONLY);
         summary->SetMargins(gap, gap);
-        center->Add(records.get(), 2, wxEXPAND | wxRIGHT, gap);
-        center->Add(summary.get(), 3, wxEXPAND);
-        body->Add(center, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        summary->SetMinSize(parent->FromDIP(wxSize(120, 66)));
+        body->Add(summary.get(), 3, wxEXPAND | wxLEFT | wxRIGHT, gap);
 
         auto* assets = row();
         variants = new wxChoice(parent, wxID_ANY);
@@ -150,9 +157,10 @@ struct Browser final
             send("implementation",
                  choice->GetSelection() == 0 ? "" : choice->GetStringSelection().ToStdString(wxConvUTF8));
         });
+        assets = row();
         layouts = new wxChoice(parent, wxID_ANY);
         layouts->SetToolTip("Stored PCB layout to open");
-        assets->Add(layouts.get(), 1, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+        assets->Add(layouts.get(), 1, wxALIGN_CENTER_VERTICAL);
         const wxWeakRef<wxChoice> layout_choice = layouts;
         board = button(assets, "Open PCB", "Open the selected stored layout", [layout_choice, send] {
             if (auto* choice = layout_choice.get())
@@ -160,11 +168,11 @@ struct Browser final
         });
 
         auto* actions = row();
-        manage = button(actions, "Preview and manage",
+        manage = button(actions, "Edit…",
                         "Preview this block and edit implementations, profiles and PCB layouts", [send] {
                             send("manage-block", "");
                         });
-        publish = button(actions, "Publish", "Publish changes and refresh compatible instances", [send] {
+        publish = button(actions, "Publish…", "Publish changes and refresh compatible instances", [send] {
             send("publish", "");
         });
         actions->AddStretchSpacer();
@@ -174,7 +182,7 @@ struct Browser final
         place->SetBitmap(wxArtProvider::GetBitmap(wxART_PLUS, wxART_BUTTON));
 
         parent->SetSizer(body);
-        parent->SetMinSize(parent->FromDIP(wxSize(300, 240)));
+        parent->SetMinSize(parent->FromDIP(wxSize(300, 420)));
         parent->Layout();
     }
 
@@ -283,8 +291,11 @@ void detach_and_destroy_panel(const kua::aui_client& docking, const kua::window_
  * browser pane has a stable AUI name so KiCad can retain its docking state.
  * Python callbacks are resolved by module/name into the owning subinterpreter.
  */
-class Editor final
+class Editor final : public wxEvtHandler
 {
+    wxTimer timer{this};
+    wxWeakRef<InstancePanel> block;
+    kua::window_handle properties;
     wxWeakRef<wxFrame> frame;
     std::map<std::string, wxMenuItem*> items;
     Send send;
@@ -327,7 +338,7 @@ class Editor final
         panel->SetLabel("Functional Block Library");
 
         const auto preferred = owner->FromDIP(wxSize(460, 560));
-        const auto minimum = owner->FromDIP(wxSize(300, 240));
+        const auto minimum = owner->FromDIP(wxSize(300, 420));
         KUA_AuiPaneOptions options{};
         options.name = "kicad_blocks.functional_block_library";
         options.caption = "Functional Block Library";
@@ -391,6 +402,7 @@ class Editor final
         if (!frame || !frame->GetMenuBar())
             throw std::runtime_error("KiCad Blocks requires an editor menu bar");
 
+        Bind(wxEVT_TIMER, [this](wxTimerEvent&) { send("tick", ""); });
         auto owned = std::make_unique<wxMenu>();
         for (const auto& [action, label, tip] : commands) {
             auto* item = owned->Append(wxID_ANY, wxString::FromUTF8(label), wxString::FromUTF8(tip));
@@ -415,6 +427,17 @@ class Editor final
      */
     void close()
     {
+        timer.Stop();
+        if (block) {
+            auto* parent = block->GetParent();
+            if (parent && parent->GetSizer())
+                parent->GetSizer()->Detach(block.get());
+            block->Hide();
+            block->Destroy();
+            block = nullptr;
+            if (parent && !parent->IsBeingDeleted())
+                parent->Layout();
+        }
         browser.reset();
         if (browser_panel_handle) {
             const kua::aui_client docking(host);
@@ -498,6 +521,111 @@ class Editor final
             browser->details(text, implementations, layouts);
     }
 
+    // Only the child is ours. KiCad keeps the panel, its own grid and the
+    // AUI pane. Explicit Configure can reveal a hidden pane, selection cannot.
+    bool attach()
+    {
+        if (block)
+            return true;
+        const auto token = kua::properties_client(host).panel_for(editor_frame);
+        if (!frame || !token)
+            return false;
+        auto* panel = kua::borrowed_wx_window(host, token->value()).get();
+        if (!panel || !panel->GetSizer())
+            return false;
+        properties = *token;
+        block = new InstancePanel(panel, send);
+        block->Hide();
+        panel->GetSizer()->Add(block.get(), 1, wxEXPAND);
+        return true;
+    }
+
+    void visible(bool show, bool focus)
+    {
+        if (!block)
+            return;
+        block->Show(show);
+        auto* parent = block->GetParent();
+        parent->Layout();
+        if (show && focus) {
+            const kua::aui_client docking(host);
+            if (auto manager = docking.manager_for(editor_frame)) {
+                (void)docking.show_pane(*manager, properties, true);
+                (void)docking.update(*manager);
+            }
+            block->focus();
+        }
+    }
+
+    void schedule(int ms) { timer.StartOnce(ms); }
+
+    void clear_search()
+    {
+        if (browser && browser->search)
+            browser->search->ChangeValue("");
+    }
+
+    void render(const std::string& title, const std::vector<Field>& fields, const Values& values,
+                const Strings& info, const Choices& actions, bool editable)
+    {
+        if (block)
+            block->render(title, fields, values, info, actions, editable);
+    }
+
+    void state(const std::string& text, bool dirty, bool busy)
+    {
+        if (block)
+            block->state(text, dirty, busy);
+    }
+
+    Values values() const { return block ? block->values() : Values{}; }
+    void set_values(const Values& values)
+    {
+        if (block)
+            block->set_values(values);
+    }
+
+    void libraries(const Strings& paths)
+    {
+        wxMenu popup;
+        popup.Append(wxID_ADD, "Add library...");
+        popup.Append(wxID_PREFERENCES, "Set default...");
+        popup.Append(wxID_REMOVE, "Remove library...")->Enable(paths.size() > 1);
+        int action = frame->GetPopupMenuSelectionFromUser(popup);
+        if (action == wxID_ADD) {
+            wxDirDialog directory(frame.get(), "Add block library");
+            if (directory.ShowModal() == wxID_OK)
+                send("add-library", directory.GetPath().ToStdString(wxConvUTF8));
+        } else if (action == wxID_PREFERENCES || action == wxID_REMOVE) {
+            bool remove = action == wxID_REMOVE;
+            wxArrayString choices;
+            for (const auto& path : paths)
+                choices.Add(wxString::FromUTF8(path));
+            wxSingleChoiceDialog dialog(frame.get(), remove ? "Unregister this folder without deleting its files"
+                                                          : "Choose the default folder for new blocks",
+                                        remove ? "Remove library" : "Set default library", choices);
+            if (dialog.ShowModal() == wxID_OK)
+                send(remove ? "remove-library" : "default-library", paths.at(dialog.GetSelection()));
+        }
+    }
+
+    bool confirm(const std::string& prompt)
+    {
+        return wxMessageBox(wxString::FromUTF8(prompt), "KiCad Blocks",
+                            wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, frame.get()) == wxYES;
+    }
+
+    std::string output(bool bom)
+    {
+        if (bom) {
+            wxFileDialog save(frame.get(), "Export recursive BOM", {}, "blocks.csv",
+                              "CSV files (*.csv)|*.csv", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+            return save.ShowModal() == wxID_OK ? save.GetPath().ToStdString(wxConvUTF8) : "";
+        }
+        wxDirDialog directory(frame.get(), "Select the folder for recursive ERC reports");
+        return directory.ShowModal() == wxID_OK ? directory.GetPath().ToStdString(wxConvUTF8) : "";
+    }
+
     /** @brief Show one native error message owned by the active editor frame. */
     void error(const std::string& text)
     {
@@ -519,6 +647,17 @@ void kua_bind_plugin(py::module_& module)
     py::class_<Editor>(module, "Editor")
         .def(py::init<const py::function&, const std::vector<Command>&>())
         .def("show_browser", &Editor::show_browser)
+        .def("clear_search", &Editor::clear_search)
+        .def("attach", &Editor::attach)
+        .def("visible", &Editor::visible)
+        .def("schedule", &Editor::schedule)
+        .def("render", &Editor::render)
+        .def("state", &Editor::state)
+        .def("values", &Editor::values)
+        .def("set_values", &Editor::set_values)
+        .def("libraries", &Editor::libraries)
+        .def("confirm", &Editor::confirm)
+        .def("output", &Editor::output)
         .def("selection", &Editor::selection)
         .def("results", &Editor::results)
         .def("details", &Editor::details)
