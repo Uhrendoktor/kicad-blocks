@@ -35,7 +35,8 @@ def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkey
     ui.show_browser.return_value = ""
     browser["initialize"](native)
     browser["on_editor_created"]()
-    command, menu = native.Editor.call_args.args
+    command, validator, menu = native.Editor.call_args.args
+    assert validator("kicad_blocks_cfg_field_invalid", "bad") is False
     assert {row[0] for row in menu} == {item[2] for _, group in plugin.action_groups() for item in group}
     command("manage-library")
     command("place")
