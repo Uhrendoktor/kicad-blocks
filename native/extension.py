@@ -161,7 +161,7 @@ def on_editor_reset():
     if _inspector:
         _inspector.close()
         _inspector = None
-    for directory, _result_file, _started, _action in _workers:
+    for directory, _result_file, _started, _args in _workers:
         directory.cleanup()
     _workers.clear()
     if _ui is not None:
@@ -317,7 +317,7 @@ def _launch(args):
         directory.cleanup()
         raise
 
-    _workers.append((directory, result_file, time.monotonic(), args[0] if args else "unknown"))
+    _workers.append((directory, result_file, time.monotonic(), list(args)))
     if _ui is not None:
         _ui.schedule(80)
 
@@ -327,10 +327,11 @@ def _poll_workers():
 
     global _workers, _selected
     pending = []
-    for directory, result_file, started, action in _workers:
+    for directory, result_file, started, args in _workers:
+        action = args[0] if args else "unknown"
         if not result_file.is_file():
             if time.monotonic() - started < _WORKER_TIMEOUT_SECONDS:
-                pending.append((directory, result_file, started, action))
+                pending.append((directory, result_file, started, args))
                 continue
             if _ui is not None:
                 _ui.error(f"The {action} operation did not return a worker result.")
@@ -342,9 +343,42 @@ def _poll_workers():
                 raise ValueError("The operation result exceeds the native UI limit.")
             result = json.loads(result_file.read_text(encoding="utf-8"))
             if not isinstance(result, dict) or result.get("ok") is not True:
-                message = result.get("error", "The operation failed without an error message.") if isinstance(result, dict) else "The worker returned an invalid result."
+                message = (
+                    result.get("error", "The operation failed without an error message.")
+                    if isinstance(result, dict)
+                    else "The worker returned an invalid result."
+                )
                 if _ui is not None:
                     _ui.error(str(message))
+                continue
+
+            choice_request = result.get("choice_request")
+            if choice_request is not None:
+                if not isinstance(choice_request, dict):
+                    raise ValueError("The worker returned a malformed native choice request.")
+                raw_choices = choice_request.get("choices")
+                if not isinstance(raw_choices, list) or not raw_choices or len(raw_choices) > 100:
+                    raise ValueError("The native choice request contains no valid choices.")
+                choices = []
+                for item in raw_choices:
+                    if not isinstance(item, dict):
+                        raise ValueError("The native choice request contains a malformed option.")
+                    identifier = item.get("id")
+                    label = item.get("label")
+                    if not isinstance(identifier, str) or not identifier or not isinstance(label, str) or not label:
+                        raise ValueError("The native choice request contains an invalid option.")
+                    choices.append((identifier, label))
+
+                if _ui is None:
+                    raise RuntimeError("The owning native editor is no longer available.")
+                selected_index = _ui.choose(
+                    str(choice_request.get("title") or "KiCad Blocks"),
+                    str(choice_request.get("prompt") or "Choose an item:"),
+                    [label for _identifier, label in choices],
+                )
+                if selected_index is not None and 0 <= int(selected_index) < len(choices):
+                    _launch([args[0], args[1], choices[int(selected_index)][0]])
+                # Cancel is a normal outcome, not an error.
                 continue
 
             if action == "create-block" and _ui is not None:
