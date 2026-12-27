@@ -141,6 +141,8 @@ def _refresh_details(items=None, *, selection_unavailable=False):
 
     variants = []
     layouts = []
+    has_block = _selected is not None
+    profile_capable = False
     if _selected is None:
         block_text = "No block selected. Choose a block from the library to inspect it."
     else:
@@ -155,8 +157,18 @@ def _refresh_details(items=None, *, selection_unavailable=False):
         variants = [item["value"] for item in manifest.get("variants", []) if item["value"] != default]
         variants = [f"Default · {default}" if default else "Default", *variants]
         layouts = [item.get("name") or item["file"] for item in plugin._layout_choices(_selected)]
+        profile_capable = bool(
+            manifest.get("parameters") or manifest.get("variants") or manifest.get("layouts")
+            or manifest.get("layout_file")
+        )
 
-    _ui.details(f"{selection_text}\n\n{block_text}", variants, layouts)
+    _ui.details(
+        f"{selection_text}\n\n{block_text}",
+        variants,
+        layouts,
+        has_block,
+        profile_capable,
+    )
 
 def on_editor_reset():
     """Detach native UI and discard this editor's Python-side record snapshot.
@@ -287,10 +299,14 @@ def _profile_details(record, existing=None):
             parameter_text, parameters
         )
 
-    layouts = [
-        dict(item)
-        for item in plugin._layout_choices(record)
-    ]
+    from kicad_blocks.model import slugify
+
+    layouts = [dict(item) for item in plugin._layout_choices(record)]
+    for item in layouts:
+        item["id"] = str(
+            item.get("id")
+            or slugify(str(item.get("name") or Path(str(item.get("file") or "")).stem))
+        ).casefold()
     layout_id = None
     if layouts:
         current_layout = str(existing.get("layout") or "").casefold()
@@ -382,6 +398,7 @@ def _manage_profiles():
             profiles,
             expected_revision=record.manifest["revision"],
             expected_block_id=record.manifest["block_id"],
+            expected_version=int(record.manifest["version"]),
         )
         _selected = record
         _refresh_details()
@@ -856,6 +873,7 @@ def _manage_parameters(record):
             parameters,
             expected_revision=record.manifest["revision"],
             expected_block_id=record.manifest["block_id"],
+            expected_version=int(record.manifest["version"]),
         )
         _selected = record
         _refresh_details()
