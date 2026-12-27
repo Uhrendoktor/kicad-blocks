@@ -657,8 +657,10 @@ def main() -> None:
             _assert_cli_exports(cli, selected_record, parent_path, root)
             _assert_cli_exports(cli, active_record, parent_path, root)
             _assert_cli_exports(cli, selection_record, parent_path, root)
-            # Only after checking that creation left the originals intact, place
-            # a facade on the disposable project and verify the live selection.
+            # Only after checking that creation left the originals intact, clear
+            # the circuit selection and place a facade on the disposable project.
+            # The worker must receive an empty selection for this catalog action.
+            schematic.clear_selection()
             with patch.dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library_root)):
                 run_extension_action(
                     "place", str(parent_path), root_path, "", str(selected_record.path),
