@@ -108,6 +108,7 @@ struct Browser final
     wxWeakRef<wxButton> board;
     wxWeakRef<wxButton> manage;
     wxWeakRef<wxButton> layout_manage;
+    wxWeakRef<wxButton> profile_manage;
     wxWeakRef<wxButton> publish;
     wxWeakRef<wxButton> place;
 
@@ -187,6 +188,13 @@ struct Browser final
                                });
         layout_manage->SetName("kicad.blocks.manage-layouts");
 
+        auto* profiles = row();
+        profile_manage = button(profiles, "Profiles…",
+                                "Add, edit or remove named configuration profiles", [send] {
+                                    send("manage-profiles", "");
+                                });
+        profile_manage->SetName("kicad.blocks.manage-profiles");
+
         auto* actions = row();
         publish = button(actions, "Publish…", "Publish changes and refresh compatible instances", [send] {
             send("publish", "");
@@ -254,6 +262,8 @@ struct Browser final
         if (auto* control = manage.get())
             control->Enable(has_implementations);
         if (auto* control = layout_manage.get())
+            control->Enable(has_implementations);
+        if (auto* control = profile_manage.get())
             control->Enable(has_implementations);
         if (auto* control = place.get())
             control->Enable(has_implementations);
