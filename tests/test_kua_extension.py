@@ -40,7 +40,8 @@ def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkey
     browser["on_editor_created"]()
     command, menu = native.Editor.call_args.args
     assert {row[0] for row in menu} == {
-        "manage-library", "create-block", "open-implementation", "configure-instance"
+        "manage-library", "create-block", "open-implementation",
+        "configure-instance", "edit-facade",
     }
     command("manage-library")
     command("place")
