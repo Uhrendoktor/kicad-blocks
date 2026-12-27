@@ -322,15 +322,15 @@ Package selected schematic circuit items, one hierarchical sheet, or the sheet c
 
 **Coverage:** Partial — targeted GUI, integration, or visual checks exist.
 
-This is a native Eeschema action rather than a Tk window. Unit tests cover selected-item filtering, embedded symbol definitions, local/global label promotion and validation. The real Eeschema IPC integration test verifies typed SheetSymbol selection, active-subsheet creation, and a live component-plus-label selection, including derived facade pins, catalog registration, and unchanged source files. The action does not open a naming form or success popup.
+This is a native Eeschema action rather than a Tk window. Unit tests verify extraction of selected symbols and named labels into a standalone schematic, local/global label promotion, selected-item filtering, and validation. The real Eeschema IPC integration test verifies typed SheetSymbol selection, active-subsheet creation with an empty selection, and a live component-plus-label circuit selection. The action does not open a naming form or success popup.
 
 **Major functionality**
 
-- Select component symbols, wires and named labels; at least one component and one named label are required
-- Promote selected local/global labels to hierarchical labels; local labels use passive electrical type by default
-- Select exactly one hierarchical sheet symbol to copy that sheet and its complete child-sheet hierarchy
+- Select circuit symbols, wires, and named labels to package only those items; labels become facade pins
+- Select exactly one hierarchical sheet symbol to copy that sheet and its child hierarchy
 - With no selection, use the sheet currently open in Eeschema
-- Derive a collision-safe name and register the generated facade in the configured project catalog
+- Derive a collision-safe block name and create it in the configured default library
+- Register the facade catalog in the project without changing the source schematic
 
 **Current automated evidence**
 
