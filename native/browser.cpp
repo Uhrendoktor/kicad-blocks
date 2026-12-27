@@ -284,6 +284,211 @@ void detach_and_destroy_panel(const kua::aui_client& docking, const kua::window_
 }
 
 /**
+ * @brief Read one copied built-in field through KUA's document snapshot API.
+ *
+ * @details Uses the documented length-query/read sequence. Only bounded UTF-8
+ * values cross the C ABI; the active document, sheet and item identity are
+ * revalidated by KUA on each call. Custom user fields are deliberately not
+ * read through KiCad internals.
+ */
+std::string read_builtin_field_value(const KUA_HostApi* host, kua::editor_frame_handle frame,
+                                     const kua::item_identity& item, std::uint32_t field_kind)
+{
+    if (!host || !host->editor || !host->editor->ui_document_get_builtin_field_value)
+        return "Unavailable";
+
+    const auto& scope = item.item.scope;
+    if (scope.document_uuid.empty() || item.item.uuid.empty())
+        return "Unavailable";
+
+    std::int32_t found = 0;
+    const auto read = host->editor->ui_document_get_builtin_field_value;
+    const std::int32_t required =
+        read(frame.value(), scope.document_uuid.c_str(), scope.sheet_path.c_str(), item.item.uuid.c_str(),
+             field_kind, &found, nullptr, 0);
+    if (required < 0 || (found != 0 && found != 1))
+        return "Unavailable";
+    if (found == 0)
+        return "Not set";
+    constexpr std::int32_t maximum_field_bytes = 8192;
+    if (required > maximum_field_bytes)
+        return "Value too long";
+
+    std::vector<char> buffer(static_cast<std::size_t>(required) + 1, '\0');
+    std::int32_t confirmed_found = 0;
+    const std::int32_t copied =
+        read(frame.value(), scope.document_uuid.c_str(), scope.sheet_path.c_str(), item.item.uuid.c_str(),
+             field_kind, &confirmed_found, buffer.data(), static_cast<std::uint32_t>(buffer.size()));
+    if (copied != required || confirmed_found != 1)
+        return "Unavailable";
+    if (required == 0)
+        return "(empty)";
+    return std::string(buffer.data(), static_cast<std::size_t>(required));
+}
+
+/**
+ * @brief Refresh a read-only selection summary in KiCad's persistent Properties panel.
+ *
+ * The selection is copied through KUA's editor client. No KiCad model pointer,
+ * selection index, or wxWidgets object crosses the extension boundary.
+ */
+void refresh_selection_properties(const KUA_HostApi* host, kua::editor_frame_handle frame)
+{
+    try {
+        kua::properties_client properties(host);
+        const auto panel = properties.panel_for(frame);
+        if (!panel)
+            return;
+        const auto grid = properties.grid_for(*panel);
+        if (!grid)
+            return;
+
+        constexpr const char* category_name = "kicad_blocks_selection";
+        if (!properties.property_index(*grid, category_name))
+            (void)properties.append_category(*grid, "KiCad Blocks · Selection", category_name);
+
+        const auto set_read_only = [&](const char* name, const char* label, const std::string& value) {
+            if (properties.property_index(*grid, name)) {
+                (void)properties.set_string(*grid, name, value.c_str());
+                (void)properties.set_read_only(*grid, name, true);
+            } else if (properties.append_string_in_category(*grid, category_name, label, name, value.c_str()) ==
+                       kua::property_operation_result::applied) {
+                (void)properties.set_read_only(*grid, name, true);
+            }
+        };
+
+        const auto selection = kua::editor_client(host, frame).selection();
+        std::string count = "Unavailable";
+        std::string types = "Selection unavailable";
+        std::string ids = "Selection unavailable";
+        std::string document = "Selection unavailable";
+        std::string sheet = "Selection unavailable";
+        std::string reference = "Selection unavailable";
+        std::string value = "Selection unavailable";
+        std::string footprint = "Selection unavailable";
+        std::string datasheet = "Selection unavailable";
+        std::string description = "Selection unavailable";
+
+        if (selection) {
+            count = std::to_string(selection->size());
+            types = selection->empty() ? "None" : "";
+            ids = selection->empty() ? "None" : "";
+            document = selection->empty() ? "None" : "";
+            sheet = selection->empty() ? "None" : "";
+
+            std::map<std::string, std::size_t> type_counts;
+            std::vector<std::string> item_ids;
+            item_ids.reserve(selection->size());
+            std::string first_document;
+            std::string first_sheet;
+            bool first_item = true;
+            bool multiple_documents = false;
+            bool multiple_sheets = false;
+            for (const auto& item : *selection) {
+                ++type_counts[item.class_name.empty() ? "Unknown" : item.class_name];
+                if (item_ids.size() < 8)
+                    item_ids.push_back(item.item.uuid);
+                if (first_item) {
+                    first_document = item.item.scope.document_uuid;
+                    first_sheet = item.item.scope.sheet_path;
+                    first_item = false;
+                } else {
+                    multiple_documents = multiple_documents || first_document != item.item.scope.document_uuid;
+                    multiple_sheets = multiple_sheets || first_sheet != item.item.scope.sheet_path;
+                }
+            }
+
+            if (selection->empty()) {
+                reference = value = footprint = datasheet = description = "None";
+            } else if (selection->size() != 1) {
+                reference = value = footprint = datasheet = description = "Multiple selection";
+            } else {
+                const auto& item = selection->front();
+                if (item.class_name == "SCH_SYMBOL" || item.class_name == "FOOTPRINT") {
+                    reference = read_builtin_field_value(host, frame, item, KUA_UI_DOCUMENT_FIELD_REFERENCE);
+                    value = read_builtin_field_value(host, frame, item, KUA_UI_DOCUMENT_FIELD_VALUE);
+                    footprint = item.class_name == "SCH_SYMBOL"
+                                    ? read_builtin_field_value(host, frame, item, KUA_UI_DOCUMENT_FIELD_FOOTPRINT)
+                                    : "Not applicable";
+                    datasheet = read_builtin_field_value(host, frame, item, KUA_UI_DOCUMENT_FIELD_DATASHEET);
+                    description = read_builtin_field_value(host, frame, item, KUA_UI_DOCUMENT_FIELD_DESCRIPTION);
+                } else {
+                    reference = value = footprint = datasheet = description = "Not applicable";
+                }
+            }
+
+            if (!selection->empty()) {
+                for (const auto& [name, number] : type_counts) {
+                    if (!types.empty())
+                        types += ", ";
+                    types += name + " × " + std::to_string(number);
+                }
+                for (const auto& item_id : item_ids) {
+                    if (!ids.empty())
+                        ids += ", ";
+                    ids += item_id;
+                }
+                if (selection->size() > item_ids.size())
+                    ids += ", …";
+                document = multiple_documents ? "Multiple documents" : first_document;
+                sheet = multiple_sheets ? "Multiple sheets" : (first_sheet.empty() ? "(root)" : first_sheet);
+            }
+        }
+
+        set_read_only("kicad_blocks_selection_count", "Selected items", count);
+        set_read_only("kicad_blocks_selection_types", "Item types", types);
+        set_read_only("kicad_blocks_selection_ids", "Item UUIDs", ids);
+        set_read_only("kicad_blocks_selection_document", "Document UUID", document);
+        set_read_only("kicad_blocks_selection_sheet", "Sheet path", sheet);
+        set_read_only("kicad_blocks_field_reference", "Reference", reference);
+        set_read_only("kicad_blocks_field_value", "Value", value);
+        set_read_only("kicad_blocks_field_footprint", "Footprint", footprint);
+        set_read_only("kicad_blocks_field_datasheet", "Datasheet", datasheet);
+        set_read_only("kicad_blocks_field_description", "Description", description);
+    } catch (const std::exception& error) {
+        if (host && host->core && host->core->log)
+            host->core->log(2, error.what());
+    } catch (...) {
+        if (host && host->core && host->core->log)
+            host->core->log(2, "KiCad Blocks could not refresh its native Properties summary");
+    }
+}
+
+/**
+ * @brief Remove only the Properties rows owned by the Blocks selection summary.
+ *
+ * @details The Properties panel belongs to KiCad and outlives the extension
+ * pane. Remove the extension's unique rows/category before editor reset or
+ * shutdown so a stale selection snapshot is not left visible in the host UI.
+ */
+void clear_selection_properties(const KUA_HostApi* host, kua::editor_frame_handle frame) noexcept
+{
+    kua::properties_client properties(host);
+    const auto panel = properties.panel_for(frame);
+    if (!panel)
+        return;
+    const auto grid = properties.grid_for(*panel);
+    if (!grid)
+        return;
+
+    constexpr const char* rows[] = {
+        "kicad_blocks_selection_count",
+        "kicad_blocks_selection_types",
+        "kicad_blocks_selection_ids",
+        "kicad_blocks_selection_document",
+        "kicad_blocks_selection_sheet",
+        "kicad_blocks_field_reference",
+        "kicad_blocks_field_value",
+        "kicad_blocks_field_footprint",
+        "kicad_blocks_field_datasheet",
+        "kicad_blocks_field_description",
+    };
+    for (const char* name : rows)
+        (void)properties.remove(*grid, name);
+    (void)properties.remove(*grid, "kicad_blocks_selection");
+}
+
+/**
  * @brief Own one editor's Blocks menu and dockable Functional Block Library pane.
  *
  * @details The editor frame, AUI manager and panel are host-owned resources.
@@ -428,6 +633,7 @@ class Editor final : public wxEvtHandler
     void close()
     {
         timer.Stop();
+        clear_selection_properties(host, editor_frame);
         if (block) {
             auto* parent = block->GetParent();
             if (parent && parent->GetSizer())
@@ -505,6 +711,7 @@ class Editor final : public wxEvtHandler
                      key == "synchronize-local-copy" || key == "apply-pcb-layout")
                 item->Enable(count == 1 && symbols == 1);
         }
+        refresh_selection_properties(host, editor_frame);
     }
 
     /** @brief Replace visible rows with the Python service's filtered result snapshot. */
