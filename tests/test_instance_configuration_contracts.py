@@ -233,12 +233,17 @@ def _install_update_spy(monkeypatch):
     return updates
 
 
+@pytest.mark.parametrize("save_error", [None, OSError("disk full")])
 def test_profile_selection_updates_variant_parameter_and_layout_then_saves_one_ipc_edit(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, save_error
 ):
     library, project, _block, instance, schematic, commit = _fixture(tmp_path)
     root, context = _new_root(monkeypatch)
     updates = _install_update_spy(monkeypatch)
+
+    schematic.save.side_effect = save_error
+    error = Mock()
+    monkeypatch.setattr(plugin_actions.messagebox, "showerror", error)
 
     def select_profile_and_save(dialog):
         _assert_initial_state(context, dialog)
@@ -280,6 +285,12 @@ def test_profile_selection_updates_variant_parameter_and_layout_then_saves_one_i
         )
         schematic.save.assert_called_once_with()
         schematic.drop_commit.assert_not_called()
+        if save_error:
+            error.assert_called_once()
+            assert error.call_args.args[0] == "Schematic Not Saved"
+            assert "disk full" in error.call_args.args[1]
+        else:
+            error.assert_not_called()
     finally:
         root.destroy()
 

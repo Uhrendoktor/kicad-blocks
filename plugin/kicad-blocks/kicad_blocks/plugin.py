@@ -631,6 +631,10 @@ def _update_schematic_item_checked(schematic, instance) -> None:
         raise RuntimeError(message)
 
 
+class InstanceSaveError(RuntimeError):
+    """The instance edit is committed in the editor but has not reached disk."""
+
+
 def _write_instance_configuration(schematic, instance, values: dict[str, str]) -> None:
     """Write validated facade fields through KiCad IPC as one undoable edit."""
     fields = {
@@ -667,7 +671,7 @@ def _write_instance_configuration(schematic, instance, values: dict[str, str]) -
     try:
         schematic.save()
     except Exception as exc:
-        raise RuntimeError(
+        raise InstanceSaveError(
             f"Configuration applied in KiCad, but saving failed. Save or undo in the editor. {exc}"
         ) from exc
 
@@ -687,7 +691,7 @@ def instance_configuration_fields(
         raise ValueError(f"Missing instance parameters: {', '.join(sorted(missing))}")
     fields = {parameter_field_name(name): value for name, value in values.items()}
     resolved = ""
-    if manifest.get("variants"):
+    if variant or manifest.get("variants"):
         resolved = _resolve_variant_text(
             variant, schematic.get_project(), _sheet_variables_for_symbol(schematic, instance)
         )
@@ -695,12 +699,12 @@ def instance_configuration_fields(
         fields[VARIANT_FIELD_NAME] = variant.strip()
 
     layouts = _layout_choices(block)
-    if layouts:
+    if layouts or layout_id is not None:
         if layout_id is None or layout_id not in {str(item.get("id") or "") for item in layouts}:
             raise ValueError("Select one of the declared PCB layout alternatives.")
         fields[LAYOUT_FIELD_NAME] = layout_id
 
-    if manifest.get("profiles"):
+    if profile_id or manifest.get("profiles"):
         fields[PROFILE_FIELD_NAME] = ""
         if profile_id:
             profile = resolve_profile_configuration(manifest, profile_id)
@@ -980,8 +984,12 @@ def _show_selected_block_configuration(
             )
             _write_instance_configuration(schematic, instance, updates)
         except Exception as exc:
-            LOG.exception("Could not configure block instance %s", instance.reference)
-            messagebox.showerror("Invalid Block Configuration", str(exc), parent=dialog)
+            LOG.exception("Could not save block instance %s", instance.reference)
+            committed = isinstance(exc, InstanceSaveError)
+            title = "Schematic Not Saved" if committed else "Invalid Block Configuration"
+            messagebox.showerror(title, str(exc), parent=dialog)
+            if committed:
+                dialog.destroy()
             return
 
         LOG.info("%s: %s", "Block Instance Updated", f"Saved configuration for {instance.reference}.\n\n"
