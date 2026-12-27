@@ -207,6 +207,140 @@ def _search(query):
     _select(selected)
 
 
+def _refresh_selected_record(path):
+    """Reload a selected catalog entry after a manifest-backed domain update."""
+
+    global _selected
+    _records[:] = plugin._list_library_records()
+    _selected = next((record for record in _records if str(record.path) == str(path)), None)
+    if _selected is None:
+        raise RuntimeError("The selected block was removed or its library is no longer registered.")
+    _refresh_details()
+    return _selected
+
+
+def _save_implementation_variants(record, variants, default_variant):
+    """Use the existing transactional manifest writer, then refresh native state."""
+
+    path = record.path
+    plugin._save_block_variants(record, variants, default_variant=default_variant)
+    return _refresh_selected_record(path)
+
+
+def _manage_implementations():
+    """Manage implementation variants with native wx dialogs and Python domain writes."""
+
+    if _selected is None:
+        raise ValueError("Choose a block in the native library browser first.")
+
+    record = _selected
+    while _ui is not None:
+        variants = [dict(item) for item in record.manifest.get("variants", [])]
+        labels = ["Add implementation…", "Set default implementation…"]
+        labels.extend(
+            f"{item['value']}  ·  {item['file']}" for item in variants
+        )
+        labels.append("Close")
+
+        selected = _ui.choose(
+            f"Implementations — {record.name}",
+            "Add an implementation or select an existing variant to manage:",
+            labels,
+        )
+        if selected < 0 or selected == len(labels) - 1:
+            return
+
+        default_value = record.manifest.get("default_variant")
+        if selected == 0:
+            accepted, value = _ui.prompt(
+                "Add implementation",
+                "Enter a unique implementation selector value:",
+                "",
+            )
+            if not accepted:
+                continue
+            value = value.strip()
+            if not value:
+                raise ValueError("An implementation selector value is required.")
+            source = _ui.file_dialog(
+                "Choose implementation schematic",
+                "KiCad schematics (*.kicad_sch)|*.kicad_sch",
+                "",
+            )
+            if not source:
+                continue
+            variants.append({"value": value, "source": source})
+            record = _save_implementation_variants(record, variants, default_value)
+            continue
+
+        if selected == 1:
+            defaults = ["Base implementation", *[item["value"] for item in variants]]
+            default_index = _ui.choose(
+                "Default implementation",
+                "Choose the implementation used when no KB_VARIANT is specified:",
+                defaults,
+            )
+            if default_index >= 0:
+                chosen_default = None if default_index == 0 else variants[default_index - 1]["value"]
+                record = _save_implementation_variants(record, variants, chosen_default)
+            continue
+
+        variant_index = selected - 2
+        if not 0 <= variant_index < len(variants):
+            continue
+        variant = variants[variant_index]
+        action = _ui.choose(
+            f"Implementation — {variant['value']}",
+            "Choose an action for this implementation:",
+            ["Open in Eeschema", "Rename selector", "Replace schematic source", "Remove implementation", "Back"],
+        )
+        if action < 0 or action == 4:
+            continue
+        if action == 0:
+            _dispatch("implementation", variant["value"])
+            continue
+        if action == 1:
+            accepted, value = _ui.prompt(
+                "Rename implementation selector",
+                "Enter the new selector value:",
+                variant["value"],
+            )
+            if not accepted:
+                continue
+            value = value.strip()
+            if not value:
+                raise ValueError("An implementation selector value is required.")
+            variants[variant_index]["value"] = value
+            new_default = value if default_value and default_value.casefold() == variant["value"].casefold() else default_value
+            record = _save_implementation_variants(record, variants, new_default)
+            continue
+        if action == 2:
+            source = _ui.file_dialog(
+                "Replace implementation schematic",
+                "KiCad schematics (*.kicad_sch)|*.kicad_sch",
+                str(record.path / variant["file"]),
+            )
+            if not source:
+                continue
+            variants[variant_index]["source"] = source
+            record = _save_implementation_variants(record, variants, default_value)
+            continue
+        if action == 3:
+            if not _ui.confirm(
+                f"Remove implementation {variant['value']}? The source file is removed only "
+                "when no remaining variant uses it. Profiles that still reference this "
+                "implementation prevent the change."
+            ):
+                continue
+            variants.pop(variant_index)
+            new_default = (
+                None
+                if default_value and default_value.casefold() == variant["value"].casefold()
+                else default_value
+            )
+            record = _save_implementation_variants(record, variants, new_default)
+
+
 def on_command(action, value=""):
     """Handle a native menu, search, list or button event on the owning GUI thread.
 
@@ -243,6 +377,8 @@ def on_command(action, value=""):
             "open-implementation", "make-local-copy", "synchronize-local-copy", "recursive-bom", "recursive-erc"
         )):
             _inspector.command(action, value)
+        elif action == "manage-implementations":
+            _manage_implementations()
         elif action == "libraries":
             _ui.libraries([str(path) for path in plugin.configured_library_roots()])
         elif action in ("manage-library", "refresh", "add-library", "remove-library", "default-library"):
