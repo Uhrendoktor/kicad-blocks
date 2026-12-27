@@ -14,6 +14,15 @@ The worker is not a general-purpose socket bridge and does not receive native po
 
 See the [native workflow and migration plan](native-workflows.md) for how the dock and Properties panel divide library and instance operations.
 
+
+## Native preview boundary
+
+The docked wxWidgets browser is a catalog/action surface: it lists library blocks, shows copied details and exposes workflow controls. It does not embed a GAL-backed symbol, schematic or PCB preview widget. The current **Edit…** action hands off to the separate management workflow; it must not be described as a preview embedded in the native dock.
+
+A true in-dock preview must use KiCad-owned native widgets and their own model/view state, camera and lifetime. The required surfaces are the facade symbol, the hierarchical schematic implementation and the complete PCB layout. Each must preserve KiCad's native pan, zoom and fit behavior without changing the active editor's viewport, document, selection or undo state. The current KUA host does not expose the factories needed to create those preview surfaces under an extension-owned parent window, so this remains an integration gap.
+
+Do not fill that gap with a screenshot, bitmap, CLI-exported SVG/PNG or a lookalike renderer. Such assets can document an example, but they are not an interactive native preview and cannot replace KiCad's GAL-backed widgets.
+
 ## Facade and implementation
 
 A block has two main parts:
