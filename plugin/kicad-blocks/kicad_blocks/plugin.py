@@ -2190,6 +2190,59 @@ def _apply_facade_pin_geometry(
     }
 
 
+def _facade_pin_geometry_rows(catalog_path: str | Path, symbol_name: str):
+    """Read editable geometry rows and the catalog digest for one facade symbol."""
+
+    from .repository import _named_symbol_node, sha256_file
+    from .sexpr import _all, _direct, _head, parse_sexpr
+
+    target = Path(catalog_path).expanduser().resolve()
+    if not target.is_file():
+        raise FileNotFoundError(f"The project facade catalog is missing: {target}")
+    symbol_name = str(symbol_name or "").strip()
+    if not symbol_name or any(char.isspace() for char in symbol_name):
+        raise ValueError("The selected block has an invalid library symbol identifier.")
+
+    document = parse_sexpr(target.read_text(encoding="utf-8"))
+    symbol = _named_symbol_node(document, symbol_name, target)
+    pin_units = [
+        child for child in symbol[1:]
+        if _head(child) == "symbol" and len(child) >= 2
+        and str(child[1]).startswith(symbol_name + "_")
+    ]
+    rows = []
+    for unit in pin_units:
+        unit_name = str(unit[1])
+        for pin_index, pin in enumerate(_all(unit, "pin")):
+            name_node = _direct(pin, "name")
+            number_node = _direct(pin, "number")
+            at_node = _direct(pin, "at")
+            length_node = _direct(pin, "length")
+            if (
+                name_node is None or len(name_node) < 2
+                or number_node is None or len(number_node) < 2
+                or at_node is None or len(at_node) < 4
+                or length_node is None or len(length_node) < 2
+            ):
+                raise ValueError(
+                    f"Facade pin {unit_name}[{pin_index}] has an incomplete geometry definition."
+                )
+            rows.append({
+                "unit": unit_name,
+                "index": pin_index,
+                "name": str(name_node[1]),
+                "number": str(number_node[1]),
+                "electrical_type": str(pin[1]),
+                "x": str(at_node[1]),
+                "y": str(at_node[2]),
+                "angle": str(at_node[3]),
+                "length": str(length_node[1]),
+            })
+    if not rows:
+        raise ValueError(f"The facade {symbol_name!r} contains no editable pins.")
+    return rows, sha256_file(target)
+
+
 def _edit_facade_symbol(
     record,
     kicad,
@@ -7050,8 +7103,8 @@ def action_groups():
                     "configure",
                 ),
                 (
-                    "Edit facade symbol",
-                    "Open Symbol Editor for a selected library block.",
+                    "Edit facade pin geometry",
+                    "Edit only the generated facade pin positions, angles and lengths in this project's symbol catalog.",
                     "edit-facade",
                     "facade",
                 ),
