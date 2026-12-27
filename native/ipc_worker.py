@@ -142,6 +142,38 @@ def _read_instance_configuration(
     _write_configuration_result(target, payload)
 
 
+def _configuration_snapshot_with_updates(snapshot: dict | None, updates: dict[str, str]) -> dict:
+    """Reconstruct copied field values after a committed write when read-back fails.
+
+    The caller invokes this only after the transactional writer returns. It
+    preserves the pre-write manifest metadata and overlays the accepted
+    normalized field update map; it never claims that an uncommitted edit was
+    saved.
+    """
+    result = dict(snapshot) if isinstance(snapshot, dict) else {}
+    source_fields = result.get("fields")
+    fields = []
+    observed = set()
+    if isinstance(source_fields, list):
+        for raw_field in source_fields:
+            if not isinstance(raw_field, dict):
+                continue
+            field = dict(raw_field)
+            name = field.get("field_name")
+            if isinstance(name, str) and name in updates:
+                field["value"] = str(updates[name])
+                observed.add(name)
+            fields.append(field)
+    result["fields"] = fields
+    missing = sorted(set(updates) - observed)
+    if missing:
+        result["warning"] = (
+            "The committed update contains fields absent from the previous snapshot: "
+            + ", ".join(missing[:8])
+        )
+    return result
+
+
 def _write_instance_configuration_request(
     filename: Path,
     sheet_path: str,
@@ -163,6 +195,9 @@ def _write_instance_configuration_request(
         "item_uuid": selected[0] if len(selected) == 1 else "",
     }
     snapshot = None
+    updates: dict[str, str] = {}
+    block_name = ""
+    write_committed = False
     try:
         if len(selected) != 1:
             raise ValueError("Select exactly one block instance to edit its configuration.")
@@ -177,6 +212,7 @@ def _write_instance_configuration_request(
                 or str(manifest.get("revision") or "") != expected_revision
             ):
                 raise RuntimeError("The selected block library revision changed. Refresh Properties before editing.")
+            block_name = str(getattr(block, "name", "") or "")
             snapshot = plugin._instance_configuration_snapshot(
                 schematic, project_dir, library_roots, selected[0]
             )
@@ -184,15 +220,39 @@ def _write_instance_configuration_request(
                 schematic, instance, block, field_name, proposed_value
             )
             plugin._write_instance_configuration(schematic, instance, updates)
-            snapshot = plugin._instance_configuration_snapshot(
-                schematic, project_dir, library_roots, selected[0]
-            )
+            # Once the transaction helper returns, KiCad has accepted and saved
+            # the one undoable edit. A later snapshot/IPC-close error must not
+            # turn that committed write into a failed result.
+            write_committed = True
+            try:
+                snapshot = plugin._instance_configuration_snapshot(
+                    schematic, project_dir, library_roots, selected[0]
+                )
+            except Exception as refresh_error:  # noqa: BLE001 - preserve a committed edit on read-back failure.
+                snapshot = _configuration_snapshot_with_updates(snapshot, updates)
+                payload["warning"] = (
+                    "Configuration saved, but the updated Properties values could not be read back: "
+                    f"{str(refresh_error)[:1800]}"
+                )
         payload.update(snapshot)
         payload["ok"] = True
-    except Exception as error:  # noqa: BLE001 - return a bounded failure and best-effort restored snapshot.
-        payload["error"] = str(error)[:4096]
-        if snapshot is not None:
+    except Exception as error:  # noqa: BLE001 - distinguish transaction failure from post-commit worker failure.
+        if write_committed:
+            snapshot = _configuration_snapshot_with_updates(snapshot, updates)
+            if not snapshot.get("block_name"):
+                snapshot["block_name"] = block_name
+            snapshot.setdefault("block_id", expected_block_id)
+            snapshot.setdefault("revision", expected_revision)
             payload.update(snapshot)
+            payload["ok"] = True
+            payload["warning"] = (
+                "Configuration saved, but the worker could not complete its refreshed read-back: "
+                f"{str(error)[:1800]}"
+            )
+        else:
+            payload["error"] = str(error)[:4096]
+            if snapshot is not None:
+                payload.update(snapshot)
     _write_configuration_result(target, payload)
 
 
