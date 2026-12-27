@@ -170,12 +170,14 @@ struct Browser final
                 send("layout", std::to_string(choice->GetSelection()));
         });
 
-        auto* actions = row();
-        manage = button(actions, "Implementations…",
+        auto* management = row();
+        manage = button(management, "Implementations…",
                         "Add, rename, choose the default, or remove implementation variants", [send] {
                             send("manage-implementations", "");
                         });
         manage->SetName("kicad.blocks.manage-implementations");
+
+        auto* actions = row();
         publish = button(actions, "Publish…", "Publish changes and refresh compatible instances", [send] {
             send("publish", "");
         });
