@@ -25,7 +25,7 @@ Legacy compatibility screen. Action buttons track the live Eeschema selection an
 
 - **Use & build**
   - Browse and place blocks (`task-hub.action.manage-library`; behavior asserted)
-  - Create block from sheet (`task-hub.action.create-block`; behavior asserted)
+  - Create block from selection or sheet (`task-hub.action.create-block`; behavior asserted)
   - Open block implementation (`task-hub.action.open-implementation`; behavior asserted)
 - **Edit & maintain**
   - Configure selected instance (`task-hub.action.configure-instance`; behavior asserted)
