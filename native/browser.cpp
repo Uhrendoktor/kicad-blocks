@@ -31,12 +31,18 @@
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
+#include <wx/process.h>
+#include <wx/timer.h>
 #include <wx/sizer.h>
 #include <wx/srchctrl.h>
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <limits>
 #include <functional>
 #include <map>
 #include <memory>
@@ -53,6 +59,14 @@ namespace
 using Strings = std::vector<std::string>;
 using Command = std::tuple<std::string, std::string, std::string>;
 using Send = std::function<void(const std::string&, const std::string&)>;
+
+struct WorkerResultJob
+{
+    long pid{};
+    std::filesystem::path output_path;
+    std::string request_id;
+};
+
 
 /**
  * @brief Replace a native list or choice's entries and apply a valid selection.
@@ -500,6 +514,60 @@ class Editor final
     kua::window_handle browser_panel_handle;
     wxWeakRef<wxMenu> menu;
     std::unique_ptr<Browser> browser;
+    wxTimer worker_timer;
+    std::vector<WorkerResultJob> worker_jobs;
+
+    void poll_worker_results(wxTimerEvent&)
+    {
+        for (auto it = worker_jobs.begin(); it != worker_jobs.end();) {
+            if (wxProcess::Exists(static_cast<int>(it->pid))) {
+                ++it;
+                continue;
+            }
+
+            std::string payload;
+            std::error_code error;
+            const auto size = std::filesystem::file_size(it->output_path, error);
+            if (!error && size > 0 && size <= 64 * 1024) {
+                std::ifstream input(it->output_path, std::ios::binary);
+                if (input)
+                    payload.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+            }
+
+            if (payload.empty() || payload.size() > 64 * 1024) {
+                payload = "{\\"request_id\\":\\"" + it->request_id +
+                          "\\",\\"ok\\":false,\\"error\\":\\"Worker exited without a valid result file\\"}";
+            }
+
+            std::filesystem::remove(it->output_path, error);
+            std::filesystem::remove(it->output_path.string() + ".tmp", error);
+            try {
+                send("worker-result", payload);
+            } catch (const std::exception& exception) {
+                if (host && host->core && host->core->log)
+                    host->core->log(2, exception.what());
+            } catch (...) {
+                if (host && host->core && host->core->log)
+                    host->core->log(2, "KiCad Blocks could not deliver a worker result");
+            }
+            it = worker_jobs.erase(it);
+        }
+
+        if (worker_jobs.empty())
+            worker_timer.Stop();
+    }
+
+    void stop_worker_results() noexcept
+    {
+        worker_timer.Stop();
+        for (const auto& job : worker_jobs) {
+            (void)wxProcess::Kill(static_cast<int>(job.pid), wxSIGTERM);
+            std::error_code error;
+            std::filesystem::remove(job.output_path, error);
+            std::filesystem::remove(job.output_path.string() + ".tmp", error);
+        }
+        worker_jobs.clear();
+    }
 
     /**
      * @brief Create, register and attach the native panel to the current editor's AUI manager.
@@ -597,6 +665,9 @@ class Editor final
         if (!frame || !frame->GetMenuBar())
             throw std::runtime_error("KiCad Blocks requires an editor menu bar");
 
+        worker_timer.SetOwner(frame.get(), wxID_ANY);
+        frame->Bind(wxEVT_TIMER, &Editor::poll_worker_results, this, worker_timer.GetId());
+
         auto owned = std::make_unique<wxMenu>();
         for (const auto& [action, label, tip] : commands) {
             auto* item = owned->Append(wxID_ANY, wxString::FromUTF8(label), wxString::FromUTF8(tip));
@@ -621,6 +692,9 @@ class Editor final
      */
     void close()
     {
+        stop_worker_results();
+        if (frame)
+            frame->Unbind(wxEVT_TIMER, &Editor::poll_worker_results, this, worker_timer.GetId());
         clear_selection_properties(host, editor_frame);
         browser.reset();
         if (browser_panel_handle) {
@@ -692,6 +766,38 @@ class Editor final
         refresh_selection_properties(host, editor_frame);
     }
 
+    /**
+     * @brief Watch a packaged worker and deliver its bounded JSON result on the GUI thread.
+     *
+     * @details The worker writes a unique file in the user's temporary directory.
+     * wxTimer checks the process without blocking the editor event loop. Only the
+     * request identifier and copied JSON bytes cross back to the Python callback.
+     */
+    void watch_worker(long pid, const std::string& output_path, const std::string& request_id)
+    {
+        if (!frame || pid <= 0 || pid > std::numeric_limits<int>::max() || request_id.size() != 32 ||
+            !std::all_of(request_id.begin(), request_id.end(), [](unsigned char ch) {
+                return std::isxdigit(ch) != 0;
+            }))
+            throw std::runtime_error("Invalid Blocks worker identity");
+
+        const auto path = std::filesystem::u8path(output_path);
+        std::error_code error;
+        const auto absolute = std::filesystem::absolute(path, error).lexically_normal();
+        const auto temporary = std::filesystem::temp_directory_path(error).lexically_normal();
+        if (error || !absolute.is_absolute() || absolute.parent_path() != temporary ||
+            absolute.filename().string().rfind("kicad-blocks-instance-config-", 0) != 0 ||
+            absolute.extension() != ".json")
+            throw std::runtime_error("Blocks worker result path is outside the expected temporary location");
+
+        stop_worker_results();
+        worker_jobs.push_back({pid, absolute, request_id});
+        if (!worker_timer.IsRunning() && !worker_timer.Start(100)) {
+            stop_worker_results();
+            throw std::runtime_error("Cannot start the Blocks worker result watcher");
+        }
+    }
+
     /** @brief Replace visible rows with the Python service's filtered result snapshot. */
     void results(const Strings& labels, int index)
     {
@@ -728,6 +834,7 @@ void kua_bind_plugin(py::module_& module)
         .def(py::init<const py::function&, const std::vector<Command>&>())
         .def("show_browser", &Editor::show_browser)
         .def("selection", &Editor::selection)
+        .def("watch_worker", &Editor::watch_worker)
         .def("results", &Editor::results)
         .def("details", &Editor::details)
         .def("error", &Editor::error)
