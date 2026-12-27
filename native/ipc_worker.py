@@ -86,7 +86,7 @@ def _properties_request(directory, path, sheet_path, selected):
                 raise ValueError("Select exactly one block instance.")
             result = instance.execute(client, schematic, items[0], request)
     except instance.StaleInstanceError as exc:
-        result = {"stale": True, "message": str(exc)}
+        result = {"stale": True, "message": str(exc), "reason": exc.reason}
         if exc.snapshot is not None:
             result["snapshot"] = exc.snapshot
     except plugin.InstanceSaveError as exc:
