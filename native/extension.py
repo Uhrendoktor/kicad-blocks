@@ -822,7 +822,13 @@ def _manage_library_create():
     try:
         add_library_root(target)
     except Exception:
+        # The repository helper may have created its .gitignore before the
+        # settings write failed. This folder did not exist before this action,
+        # so remove only that generated file and then remove the empty folder.
         try:
+            ignore_file = target / ".gitignore"
+            if ignore_file.is_file():
+                ignore_file.unlink()
             target.rmdir()
         except OSError:
             pass
