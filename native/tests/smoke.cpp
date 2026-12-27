@@ -7,6 +7,7 @@
 #include <wx/panel.h>
 #include <wx/srchctrl.h>
 #include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <map>
 #include <string>
@@ -32,6 +33,7 @@ wxFrame* frame;
 wxAuiManager* dock_manager;
 wxPanel* browser_panel;
 bool properties_category{};
+bool properties_configuration_category{};
 std::map<std::string, std::string> properties_values;
 std::map<std::string, bool> properties_read_only;
 
@@ -194,18 +196,30 @@ uint64_t properties_grid_for(uint64_t panel_handle)
 
 int32_t properties_append_category(uint64_t grid, const char* label, const char* name)
 {
-    if (grid != kPropertiesGridHandle || !label || !name || properties_category ||
-        std::string(name) != "kicad_blocks_selection")
+    if (grid != kPropertiesGridHandle || !label || !name)
         return -1;
-    properties_category = true;
-    return 1;
+    const std::string category(name);
+    if (category == "kicad_blocks_selection" && !properties_category) {
+        properties_category = true;
+        return 1;
+    }
+    if (category == "kicad_blocks_configuration" && !properties_configuration_category) {
+        properties_configuration_category = true;
+        return 1;
+    }
+    return -1;
 }
 
 int32_t properties_append_string(uint64_t grid, const char* category, const char* label, const char* name,
                                  const char* value)
 {
-    if (grid != kPropertiesGridHandle || !properties_category || !category || !label || !name || !value ||
-        std::string(category) != "kicad_blocks_selection")
+    if (grid != kPropertiesGridHandle || !category || !label || !name || !value)
+        return -1;
+    const std::string parent(category);
+    const bool valid_parent =
+        (parent == "kicad_blocks_selection" && properties_category) ||
+        (parent == "kicad_blocks_configuration" && properties_configuration_category);
+    if (!valid_parent)
         return -1;
     return properties_values.emplace(name, value).second ? 1 : -1;
 }
@@ -227,6 +241,8 @@ int32_t properties_get_index(uint64_t grid, const char* name)
         return -1;
     if (properties_category && std::string(name) == "kicad_blocks_selection")
         return 0;
+    if (properties_configuration_category && std::string(name) == "kicad_blocks_configuration")
+        return 100;
     int32_t index = 1;
     for (const auto& [key, _value] : properties_values) {
         if (key == name)
@@ -248,18 +264,40 @@ int32_t properties_delete(uint64_t grid, const char* name)
 {
     if (grid != kPropertiesGridHandle || !name)
         return -1;
-    if (std::string(name) == "kicad_blocks_selection") {
+    const std::string property(name);
+    if (property == "kicad_blocks_selection") {
         if (!properties_category)
             return 0;
         properties_category = false;
-        properties_values.clear();
-        properties_read_only.clear();
+        for (auto it = properties_values.begin(); it != properties_values.end();) {
+            if (it->first.rfind("kicad_blocks_selection_", 0) == 0 ||
+                it->first.rfind("kicad_blocks_field_", 0) == 0) {
+                properties_read_only.erase(it->first);
+                it = properties_values.erase(it);
+            } else {
+                ++it;
+            }
+        }
         return 1;
     }
-    const auto found = properties_values.find(name);
+    if (property == "kicad_blocks_configuration") {
+        if (!properties_configuration_category)
+            return 0;
+        properties_configuration_category = false;
+        for (auto it = properties_values.begin(); it != properties_values.end();) {
+            if (it->first.rfind("kicad_blocks_cfg_", 0) == 0) {
+                properties_read_only.erase(it->first);
+                it = properties_values.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        return 1;
+    }
+    const auto found = properties_values.find(property);
     if (found == properties_values.end())
         return 0;
-    properties_read_only.erase(name);
+    properties_read_only.erase(property);
     properties_values.erase(found);
     return 1;
 }
@@ -419,6 +457,30 @@ void probe(const char* path)
           "Native Properties did not copy the selected symbol description");
     check(selection_callback != nullptr, "KUA did not subscribe to native selection changes");
 
+    // The configuration snapshot must arrive asynchronously on the editor
+    // event loop. The test worker writes a bounded result file; native code
+    // polls its PID and routes the copied payload back to this interpreter.
+    const auto configuration_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!properties_configuration_category &&
+           std::chrono::steady_clock::now() < configuration_deadline) {
+        wxYield();
+        wxMilliSleep(10);
+    }
+    check(properties_configuration_category, "Native Properties did not receive the worker configuration snapshot");
+    std::size_t configuration_row_count = 0;
+    bool saw_variant = false;
+    bool saw_parameter = false;
+    for (const auto& [name, value] : properties_values) {
+        if (name.rfind("kicad_blocks_cfg_", 0) == 0) {
+            ++configuration_row_count;
+            saw_variant = saw_variant || value == "variant-default";
+            saw_parameter = saw_parameter || value == "250 kHz";
+            check(properties_read_only[name], "Instance configuration field was not read-only");
+        }
+    }
+    check(configuration_row_count == 2 && saw_variant && saw_parameter,
+          "Native Properties did not receive the two copied Blocks custom fields");
+
     // A mixed document/sheet selection must update every row in place without
     // appending duplicate category or property entries.
     selected_items = {
@@ -443,6 +505,10 @@ void probe(const char* path)
               properties_values["kicad_blocks_field_datasheet"] == "Multiple selection" &&
               properties_values["kicad_blocks_field_description"] == "Multiple selection",
           "Native Properties did not summarize built-in fields for a multi-selection");
+    check(!properties_configuration_category &&
+              std::none_of(properties_values.begin(), properties_values.end(),
+                           [](const auto& row) { return row.first.rfind("kicad_blocks_cfg_", 0) == 0; }),
+          "Multi-selection did not clear the single-instance configuration category");
     check(properties_values.size() == 10 && properties_read_only.size() == 10,
           "Refreshing a multi-selection appended duplicate PropertyGrid rows");
 
@@ -462,6 +528,8 @@ void probe(const char* path)
               properties_values["kicad_blocks_field_datasheet"] == "None" &&
               properties_values["kicad_blocks_field_description"] == "None",
           "Native Properties did not clear the empty-selection field summary");
+    check(!properties_configuration_category,
+          "Empty selection retained a stale Blocks instance configuration category");
     check(properties_values.size() == 10 && properties_read_only.size() == 10,
           "Refreshing an empty selection changed the PropertyGrid row count");
 
@@ -476,6 +544,9 @@ void probe(const char* path)
               properties_values["kicad_blocks_field_value"] == "Unavailable" &&
               properties_values["kicad_blocks_field_footprint"] == "Unavailable",
           "Native Properties did not fail closed for an unavailable root-sheet field snapshot");
+    check(properties_configuration_category &&
+              properties_values["kicad_blocks_cfg_status"].find("root-sheet") != std::string::npos,
+          "Root-sheet selection did not explain why custom configuration was unavailable");
     check(properties_values.size() == 10 && properties_read_only.size() == 10,
           "Repeated selection refresh appended duplicate PropertyGrid rows");
     auto* menu = bar->GetMenu(0);
@@ -542,7 +613,8 @@ void probe(const char* path)
     plugin.editor(plugin.instance, nullptr);
     wxYield();
     check(selection_callback == nullptr, "Selection observer survived editor reset");
-    check(properties_values.empty() && properties_read_only.empty() && !properties_category,
+    check(properties_values.empty() && properties_read_only.empty() && !properties_category &&
+              !properties_configuration_category,
           "KiCad Blocks Properties rows survived editor reset");
     check(bar->GetMenuCount() == 0, "Menu survived reset");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane remained attached after editor reset");
@@ -552,7 +624,9 @@ void probe(const char* path)
     plugin.editor(plugin.instance, &context);
     wxYield();
     check(selection_callback != nullptr, "Selection observer was not restored after editor reset");
-    check(properties_values.size() == 10 && properties_read_only.size() == 10 && properties_category,
+    check(properties_values.size() == 10 && properties_read_only.size() == 10 && properties_category &&
+              properties_configuration_category &&
+              properties_values["kicad_blocks_cfg_status"].find("root-sheet") != std::string::npos,
           "KiCad Blocks Properties rows were not recreated after editor reset");
     check(bar->GetMenuCount() == 1, "Menu was not recreated after editor reset");
     auto* recreated_menu = bar->GetMenu(0);
@@ -570,7 +644,8 @@ void probe(const char* path)
     plugin.shutdown(plugin.instance);
     wxYield();
     check(selection_callback == nullptr, "Selection observer survived extension shutdown");
-    check(properties_values.empty() && properties_read_only.empty() && !properties_category,
+    check(properties_values.empty() && properties_read_only.empty() && !properties_category &&
+              !properties_configuration_category,
           "KiCad Blocks Properties rows survived extension shutdown");
     check(bar->GetMenuCount() == 0, "Menu survived shutdown");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane survived extension shutdown");
