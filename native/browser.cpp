@@ -833,6 +833,20 @@ class Editor final : public wxEvtHandler
         return directory.ShowModal() == wxID_OK ? directory.GetPath().ToStdString(wxConvUTF8) : "";
     }
 
+    /** @brief Display copied worker choices in an editor-owned native dialog. */
+    int choose(const std::string& title, const std::string& prompt, const Strings& choices)
+    {
+        if (!frame || choices.empty())
+            return -1;
+        wxArrayString labels;
+        for (const auto& choice : choices)
+            labels.Add(wxString::FromUTF8(choice));
+        wxSingleChoiceDialog dialog(frame.get(), wxString::FromUTF8(prompt),
+                                    wxString::FromUTF8(title), labels);
+        dialog.SetSelection(0);
+        return dialog.ShowModal() == wxID_OK ? dialog.GetSelection() : -1;
+    }
+
     /** @brief Show one native error message owned by the active editor frame. */
     void error(const std::string& text)
     {
@@ -865,6 +879,7 @@ void kua_bind_plugin(py::module_& module)
         .def("libraries", &Editor::libraries)
         .def("confirm", &Editor::confirm)
         .def("output", &Editor::output)
+        .def("choose", &Editor::choose)
         .def("selection", &Editor::selection)
         .def("results", &Editor::results)
         .def("details", &Editor::details)
