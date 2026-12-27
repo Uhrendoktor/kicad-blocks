@@ -14,12 +14,12 @@ The manager shows exactly one **Default** row for the active default schematic, 
 
 To add a named implementation, choose **Add variant** in the Implementations dialog. Give it a unique variant value and select an existing schematic, create a blank schematic, or copy another library implementation. The accepted operation is saved immediately and the new row appears at once. There is no separate save step. A failed write is shown in the manager and Close retries it; the window stays open until the change is stored.
 
-## Edit the facade pin layout
+## Edit facade pin geometry
 
 1. Open **Browse and Place Functional Blocks** and select the block.
-2. Choose **Edit facade**.
-3. Select a pin and adjust its X/Y position, angle, or length.
-4. Choose **Apply pin geometry**. The project catalog is written and reloaded immediately; there is no separate save step.
+2. Choose **Edit facade pin geometry**.
+3. Select a pin and enter its X/Y position, angle, and length in the native editor.
+4. The project catalog is written atomically and KiCad's project library reload is queued. There is no separate save step.
 
 Pin names, numbers, and electrical types are intentionally read-only in this editor because the implementation's root hierarchical labels are the interface source of truth. Publish the block to copy the changed facade geometry into the shared library revision. Publish uses three-way conflict detection and reports any already-placed instances that need an explicit interface migration.
 
