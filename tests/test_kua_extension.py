@@ -375,3 +375,53 @@ def test_kua_production_worker_path_has_no_tk_or_legacy_dispatch():
     assert "import tkinter" not in pcb_source
     assert "from tkinter" not in pcb_source
     assert '"manage-block"' not in extension_source
+
+
+
+def test_native_implementation_manager_adds_variant_with_native_dialogs(monkeypatch, tmp_path):
+    root = tmp_path / "Power stages"
+    block = create_block(root, "Buck", parse_pins("VIN:input, VOUT:output"))
+    source = tmp_path / "alternate.kicad_sch"
+    source.write_text("(kicad_sch)", encoding="utf-8")
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [root])
+
+    editor = SimpleNamespace(kind=lambda: "pcb", selection=list)
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    ui.choose.side_effect = [0, -1]
+    ui.prompt.return_value = (True, "boost")
+    ui.file_dialog.return_value = str(source)
+
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+    browser["_select"](block)
+    command, _menu = native.Editor.call_args.args
+    command("manage-implementations")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert manifest["variants"] == [{
+        "value": "boost",
+        "file": "implementation_boost.kicad_sch",
+    }]
+    assert (block.path / "implementation_boost.kicad_sch").read_text(
+        encoding="utf-8"
+    ) == "(kicad_sch)"
+    ui.prompt.assert_called_once_with(
+        "Add implementation",
+        "Enter a unique implementation selector value:",
+        "",
+    )
+    ui.file_dialog.assert_called_once_with(
+        "Choose implementation schematic",
+        "KiCad schematics (*.kicad_sch)|*.kicad_sch",
+        "",
+    )
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
