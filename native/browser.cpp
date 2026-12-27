@@ -97,7 +97,7 @@ struct Browser final
     wxWeakRef<wxPanel> panel;
     wxWeakRef<wxSearchCtrl> search;
     wxWeakRef<wxListBox> records;
-    wxWeakRef<wxTextCtrl> summary;
+    wxWeakRef<wxStaticText> summary;
     wxWeakRef<wxStaticText> result_count;
     wxWeakRef<wxChoice> variants;
     wxWeakRef<wxChoice> layouts;
@@ -172,13 +172,16 @@ struct Browser final
         heading(overview_heading, "Overview", "kicad.blocks.section.overview");
         body->Add(overview_heading, 0, wxEXPAND, 0);
 
-        summary = new wxTextCtrl(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                                 wxTE_MULTILINE | wxTE_READONLY | wxBORDER_NONE);
+        summary = new wxStaticText(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE);
         summary->SetName("kicad.blocks.overview");
-        summary->SetMargins(0, 0);
-        summary->SetBackgroundColour(parent->GetBackgroundColour());
         summary->SetMinSize(parent->FromDIP(wxSize(120, 76)));
         body->Add(summary.get(), 1, wxEXPAND | wxLEFT | wxRIGHT, inset);
+        const wxWeakRef<wxStaticText> overview = summary;
+        parent->Bind(wxEVT_SIZE, [overview, parent, inset](wxSizeEvent& event) {
+            if (auto* control = overview.get())
+                control->Wrap(std::max(80, parent->GetClientSize().GetWidth() - 2 * inset));
+            event.Skip();
+        });
 
         heading(body, "Implementation", "kicad.blocks.section.implementation");
         auto* implementation_row = new wxBoxSizer(wxHORIZONTAL);
@@ -268,8 +271,9 @@ struct Browser final
     void details(const std::string& text, const Strings& implementations, const Strings& boards)
     {
         if (auto* control = summary.get()) {
-            control->ChangeValue(wxString::FromUTF8(text));
-            control->SetInsertionPoint(0);
+            control->SetLabel(wxString::FromUTF8(text));
+            if (auto* owner = control->GetParent())
+                control->Wrap(std::max(80, owner->GetClientSize().GetWidth() - 2 * owner->FromDIP(12)));
         }
         if (auto* control = variants.get())
             fill(*control, implementations);
