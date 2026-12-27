@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <wx/srchctrl.h>
 #include <wx/stattext.h>
+#include <wx/scrolwin.h>
 #include <algorithm>
 #include <iostream>
 #include <string>
@@ -286,13 +287,17 @@ void probe(const char* path)
         wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.section.pcb-layout", panel), wxStaticText);
     auto* overview =
         wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.overview", panel), wxStaticText);
+    auto* overview_scroll =
+        wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.overview-scroll", panel), wxScrolledWindow);
     check(blocks_heading && blocks_heading->GetLabel() == "Blocks" &&
               result_count && result_count->GetLabel() == "2 blocks" &&
               overview_heading && implementation_heading && layout_heading,
           "Browser did not render its labelled sections and live result count");
-    check(overview && overview->GetLabel().find("Current KiCad selection") != wxString::npos &&
+    check(overview && overview_scroll &&
+              overview->GetLabel().find("Current KiCad selection") != wxString::npos &&
+              (overview_scroll->GetWindowStyleFlag() & wxVSCROLL) != 0 &&
               panel->GetSize().GetWidth() >= 360,
-          "Borderless browser overview or minimum layout sizing regressed");
+          "Scrollable borderless overview or minimum layout sizing regressed");
     search->SetValue("signal");
     wxYield();
     check(records->GetCount() == 1 && records->GetString(0).StartsWith("Signal Driver"), "Search failed");
