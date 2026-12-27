@@ -229,6 +229,164 @@ def _save_implementation_variants(record, variants, default_variant):
     return _refresh_selected_record(path)
 
 
+def _profile_details(record, existing=None):
+    """Collect one profile using editor-owned native prompts and choices."""
+
+    existing = dict(existing or {})
+    manifest = record.manifest
+    accepted, name = _ui.prompt(
+        "Configuration profile",
+        "Enter the profile name:",
+        str(existing.get("name") or "New profile"),
+    )
+    if not accepted:
+        return None
+    accepted, description = _ui.prompt(
+        "Profile description",
+        "Enter a short description (optional):",
+        str(existing.get("description") or ""),
+    )
+    if not accepted:
+        return None
+
+    variant = None
+    variants = [str(item["value"]) for item in manifest.get("variants", [])]
+    if variants:
+        current_variant = str(existing.get("variant") or "")
+        ordered_variants = (
+            ([current_variant] if current_variant in variants else [])
+            + [value for value in variants if value != current_variant]
+        )
+        index = _ui.choose(
+            "Profile implementation",
+            "Choose the implementation variant for this profile:",
+            ordered_variants,
+        )
+        if not 0 <= index < len(ordered_variants):
+            return None
+        variant = ordered_variants[index]
+
+    parameters = list(manifest.get("parameters") or [])
+    parameter_values = {}
+    if parameters:
+        current = existing.get("parameters") or {}
+        initial = ", ".join(
+            f"{item['name']}={current[item['name']]}"
+            for item in parameters
+            if item["name"] in current
+        )
+        accepted, parameter_text = _ui.prompt(
+            "Profile parameter overrides",
+            "Enter optional typed overrides as NAME=VALUE, separated by commas. "
+            "Omitted parameters inherit their block defaults.",
+            initial,
+        )
+        if not accepted:
+            return None
+        parameter_values = plugin._parse_profile_parameter_overrides(
+            parameter_text, parameters
+        )
+
+    layouts = [
+        dict(item)
+        for item in plugin._layout_choices(record)
+    ]
+    layout_id = None
+    if layouts:
+        current_layout = str(existing.get("layout") or "").casefold()
+        layouts.sort(
+            key=lambda item: (
+                str(item.get("id") or "").casefold() != current_layout,
+                str(item.get("name") or item.get("id") or "").casefold(),
+            )
+        )
+        labels = [
+            f"{item.get('name') or item.get('id')}  [{item.get('id')}]"
+            for item in layouts
+        ]
+        index = _ui.choose(
+            "Profile PCB layout",
+            "Choose the PCB layout associated with this profile:",
+            labels,
+        )
+        if not 0 <= index < len(layouts):
+            return None
+        layout_id = str(layouts[index].get("id") or "").casefold()
+
+    return {
+        "id": str(existing.get("id") or ""),
+        "name": str(name).strip(),
+        "description": str(description).strip(),
+        "variant": variant,
+        "parameters": parameter_values,
+        "layout": layout_id,
+    }
+
+
+def _manage_profiles():
+    """Add, edit and remove typed configuration profiles for the selected block."""
+
+    global _selected
+
+    if _selected is None:
+        raise ValueError("Choose a block in the native library browser first.")
+    record = _selected
+
+    while True:
+        profiles = [dict(item) for item in record.manifest.get("profiles", [])]
+        choices = ["Add profile", *[
+            str(item.get("name") or item.get("id") or "Unnamed profile")
+            for item in profiles
+        ], "Close"]
+        selected = _ui.choose(
+            f"Profiles — {record.name}",
+            "Add a profile or choose one to edit or remove:",
+            choices,
+        )
+        if selected < 0 or selected == len(choices) - 1:
+            return
+
+        if selected == 0:
+            profile = _profile_details(record)
+            if profile is None:
+                continue
+            profiles.append(profile)
+        else:
+            profile_index = selected - 1
+            if not 0 <= profile_index < len(profiles):
+                continue
+            profile = profiles[profile_index]
+            action = _ui.choose(
+                f"Profile — {profile.get('name') or profile.get('id')}",
+                "Choose an action:",
+                ["Edit profile", "Remove profile", "Back"],
+            )
+            if action < 0 or action == 2:
+                continue
+            if action == 0:
+                edited = _profile_details(record, profile)
+                if edited is None:
+                    continue
+                profiles[profile_index] = edited
+            elif action == 1:
+                if not _ui.confirm(
+                    f"Remove profile {profile.get('name') or profile.get('id')}? "
+                    "Existing placed instances keep their current field values, "
+                    "but this profile will no longer be available for new configurations."
+                ):
+                    continue
+                profiles.pop(profile_index)
+
+        record = plugin._save_block_profiles(
+            record,
+            profiles,
+            expected_revision=record.manifest["revision"],
+            expected_block_id=record.manifest["block_id"],
+        )
+        _selected = record
+        _refresh_details()
+
+
 def _layout_manager_state(record):
     """Build the same many-to-many availability map used by the legacy manager."""
 
@@ -746,6 +904,8 @@ def on_command(action, value=""):
             _inspector.command(action, value)
         elif action == "manage-implementations":
             _manage_implementations()
+        elif action == "manage-profiles":
+            _manage_profiles()
         elif action == "manage-layouts":
             _open_layout_manager()
         elif action == "manage-layout-add":
