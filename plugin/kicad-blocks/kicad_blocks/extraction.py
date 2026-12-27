@@ -49,12 +49,13 @@ _SELECTION_LABEL_TYPES = {"label", "global_label", "hierarchical_label"}
 
 
 def _parse_selection(selection_fragment: str) -> list:
-    """Parse KiCad's serialized selection and discard non-item library metadata.
+    """Parse KiCad selection text and discard its optional symbol-library sidecar.
 
-    KiCad may include a top-level ``lib_symbols`` block in the clipboard-format
-    payload. It is not a selectable item; the extractor uses the active source
-    schematic's own embedded definitions when writing the standalone result.
-    All other unknown top-level forms remain visible to strict item validation.
+    When a selection contains symbols, Eeschema may include a top-level
+    ``lib_symbols`` table in the serialized fragment. That table is transport
+    metadata rather than a selected canvas item. The source schematic remains
+    the authority for embedded definitions, which are copied into the extracted
+    document after the selected symbol identifiers are validated.
     """
     fragment = str(selection_fragment or "").strip()
     if not fragment:
@@ -67,16 +68,11 @@ def _parse_selection(selection_fragment: str) -> list:
         raise ValueError(f"KiCad returned an invalid selected-item fragment: {exc}") from exc
     if _head(wrapper) != "selection":
         raise ValueError("KiCad returned an unexpected selected-item format.")
-
-    # KiCad's serialized clipboard fragment may include the active sheet's
-    # embedded library definitions alongside selected model items. They are
-    # document metadata, not selectable schematic objects; the extractor
-    # resolves definitions from the saved source sheet instead.
     return [node for node in wrapper[1:] if _head(node) != "lib_symbols"]
 
 
 def selection_node_types(selection_fragment: str) -> tuple[str, ...]:
-    """Return selectable KiCad item types, excluding embedded library metadata."""
+    """Return the top-level KiCad item types in a serialized editor selection."""
     return tuple(_head(node) for node in _parse_selection(selection_fragment))
 
 

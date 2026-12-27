@@ -31,6 +31,8 @@ Each accepted Add, Remove, Assign, or Set default operation is persisted immedia
 
 The browser's **Open PCB layout** action opens a stored board for inspection. **Manage PCB layouts** changes the library's stored files and implementation links. These are separate operations.
 
+Before starting the native move tool, KiCad Blocks resolves every item UUID recorded for the imported group against the active board. A missing or duplicate match stops the operation before movement begins; the action does not move only the subset it could resolve.
+
 ## Apply a layout to a project
 
 Before applying a layout, enable the IPC API in PCB Editor and confirm that the destination board contains every layer used by the stored layout.

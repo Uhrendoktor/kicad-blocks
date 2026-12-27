@@ -23,13 +23,23 @@ _KICAD_PIN_TYPES = {
 
 @dataclass(frozen=True, slots=True)
 class BlockPin:
-    """One external electrical pin on a block facade."""
+    """One external electrical pin on a block facade.
+
+    The name is the stable interface label; electrical_type is one of
+    PIN_TYPES. number is the KiCad symbol pin number. When it is empty,
+    as_manifest uses the caller-supplied positional fallback.
+    """
 
     name: str
     electrical_type: str = "passive"
     number: str = ""
 
     def as_manifest(self, index: int) -> dict[str, str]:
+        """Return manifest fields, filling an empty pin number from index.
+
+        The caller owns the numbering convention and normally supplies a
+        one-based position from the facade's pin order.
+        """
         return {
             "name": self.name,
             "number": self.number or str(index),
@@ -348,6 +358,7 @@ def substitute_parameter_templates(
             in_string = True
 
     def escape(match: re.Match) -> str:
+        """Escape a validated parameter for a quoted S-expression field."""
         value = values[match.group(1)]
         return value.replace("\\", "\\\\").replace('"', '\\"')
 
@@ -648,6 +659,7 @@ def render_implementation_schematic(
 
 
 def sha256_file(path) -> str:
+    """Return a file's SHA-256 digest, streaming raw bytes in one-MiB chunks."""
     digest = hashlib.sha256()
     with open(path, "rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
@@ -656,5 +668,6 @@ def sha256_file(path) -> str:
 
 
 def revision_for_hashes(hashes: dict[str, str]) -> str:
+    """Return a stable digest independent of mapping insertion order."""
     payload = json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(payload).hexdigest()

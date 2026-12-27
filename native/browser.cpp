@@ -474,7 +474,7 @@ class Editor final
             return;
         for (const auto& [key, item] : items) {
             if (key == "create-block")
-                // A selected component can define a block when the designer also selects its named interface labels.
+                // Component selections can become blocks when their named labels are included.
                 item->Enable(count == 0 || sheet || symbols > 0);
             else if (key == "apply-multiple-pcb-layouts")
                 item->Enable(count >= 2 && symbols == count);

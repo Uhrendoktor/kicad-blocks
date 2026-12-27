@@ -86,11 +86,19 @@ class BlockOccurrence:
 
 @dataclass(frozen=True, slots=True)
 class BlockRecord:
+    """One validated block asset and its parsed manifest snapshot.
+
+    The path identifies the .kicad_block directory. The manifest contains the
+    normalized metadata loaded from that directory; refresh it through
+    read_manifest after an operation changes the on-disk manifest.
+    """
+
     path: Path
     manifest: dict
 
     @property
     def name(self) -> str:
+        """Return the manifest's human-readable block name."""
         return str(self.manifest["name"])
 
     @property
@@ -104,10 +112,18 @@ class BlockRecord:
 
     @property
     def implementation(self) -> Path:
+        """Return the file selected by the manifest's default implementation."""
         return self.path / resolve_variant_implementation(self.manifest, "")
 
 
 def atomic_write(path: Path, content: str) -> None:
+    """Replace a UTF-8 text file through a flushed sibling temporary file.
+
+    Parent directories are created as needed. The temporary file is flushed
+    and fsynced before os.replace installs it, so readers do not observe a
+    partially written destination. A failed write removes the temporary file
+    and re-raises the original exception.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
@@ -580,6 +596,12 @@ def ensure_stable_block_identity(block: BlockRecord) -> BlockRecord:
 
 
 def read_manifest(block_path: Path) -> dict:
+    """Read and validate a block manifest, applying current schema defaults.
+
+    The returned mapping is normalized for parameters, variants, layouts and
+    profiles. Missing required keys, malformed JSON and invalid field shapes
+    raise rather than producing a partially usable block record.
+    """
     manifest_path = block_path / MANIFEST_NAME
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -770,6 +792,12 @@ def _record(path: Path) -> BlockRecord:
 
 
 def list_blocks(root: Path) -> list[BlockRecord]:
+    """List valid library blocks in stable case-insensitive name order.
+
+    Project-local copies are excluded. Missing library roots return an empty
+    list, and entries with unreadable or invalid manifests are skipped so one
+    damaged asset does not prevent the rest of the library from loading.
+    """
     root = Path(root).expanduser().resolve()
     if not root.exists():
         return []
@@ -785,6 +813,11 @@ def list_blocks(root: Path) -> list[BlockRecord]:
 
 
 def find_block_by_id(root: Path, block_id: str) -> BlockRecord:
+    """Find a registered library block by its immutable manifest ID.
+
+    Project-local copies are not searched. Raises FileNotFoundError when no
+    valid library record has the requested block_id.
+    """
     for record in list_blocks(root):
         if record.manifest["block_id"] == block_id:
             return record
@@ -1277,6 +1310,11 @@ def local_copy_for_instance(project_dir: Path, instance_id: str) -> BlockRecord 
 
 
 def unlink_instance_local_copy(project_dir: Path, instance_id: str) -> None:
+    """Remove one schematic-instance-to-local-copy mapping.
+
+    This operation is idempotent and only edits the project's instance-link
+    sidecar; it does not delete the project-local block asset itself.
+    """
     path = _instance_links_path(project_dir)
     if not path.is_file():
         return
