@@ -620,7 +620,9 @@ def _parse_netclass_bus_group(pattern: str) -> list[str] | None:
 
     def append_token() -> None:
         if token:
-            members.append("".join(token).replace(" ", r"\ "))
+            member = "".join(token).replace(" ", r"\ ")
+            # Mirror EscapeString(..., CTX_NETNAME) before recursive parsing.
+            members.append(member.replace("/", "{slash}").replace("\n", "").replace("\r", ""))
             token.clear()
 
     while index < len(pattern):

@@ -344,6 +344,12 @@ class PCBNetRewriteTests(unittest.TestCase):
             ["DATA BUS0", "DATA BUS1"],
         )
 
+    def test_bus_group_escapes_kicad_netname_path_separator(self):
+        self.assertEqual(
+            _expand_netclass_bus_pattern("BUS{NET/A,NET/B}"),
+            ["NET{slash}A", "NET{slash}B"],
+        )
+
     def test_bus_vector_preserves_kicad_formatting(self):
         self.assertEqual(
             _expand_netclass_bus_pattern("D_{[1..2]}"),
