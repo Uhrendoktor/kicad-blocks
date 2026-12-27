@@ -3441,6 +3441,70 @@ def _save_block_variants(
         (block_path / filename).unlink(missing_ok=True)
 
 
+def _save_block_parameters(
+    record,
+    parameters: list[dict],
+    *,
+    expected_revision: str | None = None,
+    expected_block_id: str | None = None,
+):
+    """Validate and atomically save typed parameter declarations.
+
+    Existing profiles are normalized against the proposed schema before the
+    write. Removing or changing a parameter therefore cannot leave a profile
+    with an unknown key or an invalid typed override.
+    """
+    from .model import normalize_parameters, normalize_profiles
+    from .repository import (
+        MANIFEST_NAME,
+        _record,
+        atomic_write,
+        read_manifest,
+        refresh_library_block,
+    )
+
+    block_path = Path(record.path).resolve()
+    manifest = read_manifest(block_path)
+
+    def verify_expected_identity(current):
+        if expected_block_id is not None and current.get("block_id") != expected_block_id:
+            raise RuntimeError(
+                "The managed block identity changed. Close and reopen the Parameters manager."
+            )
+        if expected_revision is not None and current.get("revision") != expected_revision:
+            raise RuntimeError(
+                "The block changed while the Parameters manager was open. "
+                "Close and reopen it before making more changes."
+            )
+
+    verify_expected_identity(manifest)
+    normalized = normalize_parameters(parameters)
+    profiles = normalize_profiles(
+        manifest.get("profiles", []),
+        normalized,
+        manifest.get("variants", []),
+        manifest.get("layouts", []),
+        default_layout=manifest.get("default_layout"),
+    )
+    verify_expected_identity(read_manifest(block_path))
+    manifest["parameters"] = normalized
+    manifest["profiles"] = profiles
+    atomic_write(
+        block_path / MANIFEST_NAME,
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+    )
+    updated = _record(block_path)
+    result = refresh_library_block(updated)
+    if not result.get("changed"):
+        manifest = read_manifest(block_path)
+        manifest["version"] = int(manifest.get("version", 1)) + 1
+        atomic_write(
+            block_path / MANIFEST_NAME,
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+        )
+    return _record(block_path)
+
+
 def _save_block_profiles(
     record,
     profiles: list[dict],
