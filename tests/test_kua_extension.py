@@ -1009,7 +1009,7 @@ def test_native_profiles_manager_is_available_for_parameter_only_block(monkeypat
         (True, "Default gain for quiet operation"),
         (True, "GAIN=0.5"),
     ]
-    ui.choose.side_effect = [0, 1]  # Add profile, then close.
+    ui.choose.side_effect = [0, 2]  # Add profile, then close.
 
     command("manage-profiles")
 
