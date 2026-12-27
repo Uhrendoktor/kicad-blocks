@@ -49,7 +49,7 @@
               "assertion": "asserted"
             },
             {
-              "label": "Edit facade symbol",
+              "label": "Edit facade pin geometry",
               "action_id": "edit-facade",
               "contract_id": "task-hub.action.edit-facade",
               "assertion": "asserted"
