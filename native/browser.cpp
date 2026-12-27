@@ -62,6 +62,8 @@ namespace
 using Strings = std::vector<std::string>;
 using Command = std::tuple<std::string, std::string, std::string>;
 using LayoutRow = std::tuple<std::string, std::string, std::string, bool>;
+using LibraryRow = std::tuple<std::string, std::string, std::string, std::string, bool, bool>;
+using LibraryRows = std::vector<LibraryRow>;
 using Send = std::function<void(const std::string&, const std::string&)>;
 
 } // namespace
@@ -490,6 +492,291 @@ struct LayoutManagerDialog final
             control->Destroy();
         }
     }
+
+};
+
+/**
+ * @brief Quote one UTF-8 path as a JSON string for a two-path Python command.
+ *
+ * @details Paths stay as copied values across the native/Python boundary. JSON
+ * escaping avoids delimiter assumptions for valid filesystem names.
+ */
+std::string json_quoted(const std::string& value)
+{
+    static constexpr char hex[] = "0123456789abcdef";
+    std::string result{"\""};
+    for (const unsigned char character : value) {
+        switch (character) {
+        case '"': result += "\\\""; break;
+        case '\\': result += "\\\\"; break;
+        case '\b': result += "\\b"; break;
+        case '\f': result += "\\f"; break;
+        case '\n': result += "\\n"; break;
+        case '\r': result += "\\r"; break;
+        case '\t': result += "\\t"; break;
+        default:
+            if (character < 0x20) {
+                result += "\\u00";
+                result += hex[(character >> 4) & 0x0f];
+                result += hex[character & 0x0f];
+            } else {
+                result += static_cast<char>(character);
+            }
+            break;
+        }
+    }
+    result += '"';
+    return result;
+}
+
+/** @brief Modeless native manager for registered functional-block library roots. */
+struct LibraryManagerDialog final
+{
+    wxWeakRef<wxDialog> dialog;
+    wxWeakRef<wxListCtrl> rows;
+    wxWeakRef<wxStaticText> status;
+    wxWeakRef<wxButton> change;
+    wxWeakRef<wxButton> unregister;
+    wxWeakRef<wxButton> make_default;
+    Send send;
+
+    explicit LibraryManagerDialog(wxWindow* parent, const Send& callback) : send(callback)
+    {
+        const auto gap = parent->FromDIP(8);
+        auto* window = new wxDialog(parent, wxID_ANY, "Manage Libraries",
+                                    wxDefaultPosition, wxDefaultSize,
+                                    wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+        dialog = window;
+        window->SetName("kicad.blocks.library-manager");
+        window->SetMinSize(parent->FromDIP(wxSize(760, 360)));
+
+        auto* body = new wxBoxSizer(wxVERTICAL);
+        auto* heading = new wxStaticText(
+            window, wxID_ANY,
+            "Registered block libraries. Unregistering never deletes files."
+        );
+        body->Add(heading, 0, wxEXPAND | wxALL, gap);
+
+        rows = new wxListCtrl(window, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                              wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES | wxLC_VRULES);
+        rows->SetName("kicad.blocks.library-manager.rows");
+        rows->InsertColumn(0, "Library", wxLIST_FORMAT_LEFT, window->FromDIP(170));
+        rows->InsertColumn(1, "Blocks", wxLIST_FORMAT_RIGHT, window->FromDIP(75));
+        rows->InsertColumn(2, "Use", wxLIST_FORMAT_LEFT, window->FromDIP(150));
+        rows->InsertColumn(3, "Registered folder", wxLIST_FORMAT_LEFT, window->FromDIP(420));
+        body->Add(rows.get(), 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+
+        auto make_button = [&](wxSizer* target, const char* label, const char* name, auto click) {
+            auto* control = new wxButton(window, wxID_ANY, wxString::FromUTF8(label));
+            control->SetName(name);
+            control->Bind(wxEVT_BUTTON, [click](wxCommandEvent&) { click(); });
+            target->Add(control, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
+            return control;
+        };
+
+        auto* create_actions = new wxBoxSizer(wxHORIZONTAL);
+        make_button(create_actions, "Add library…", "kicad.blocks.library-manager.add", [emit = send, window] {
+            wxDirDialog folder(window, "Choose an existing block-library folder", {},
+                               wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+            if (folder.ShowModal() == wxID_OK)
+                emit("manage-library-add", folder.GetPath().ToStdString(wxConvUTF8));
+        });
+        make_button(create_actions, "Create library…", "kicad.blocks.library-manager.create", [emit = send, window] {
+            wxDirDialog parent_folder(window, "Choose where to create the new library", {},
+                                      wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+            if (parent_folder.ShowModal() != wxID_OK)
+                return;
+
+            wxTextEntryDialog name_dialog(window, "Name for the new library folder:",
+                                          "Create block library");
+            if (name_dialog.ShowModal() != wxID_OK)
+                return;
+
+            wxString name = name_dialog.GetValue();
+            name.Trim(true).Trim(false);
+            if (name.empty() || name == "." || name == ".." ||
+                name.Find('/') != wxNOT_FOUND || name.Find('\\') != wxNOT_FOUND) {
+                wxMessageBox("Enter one folder name without a path.", "Create block library",
+                             wxOK | wxICON_ERROR, window);
+                return;
+            }
+
+            wxFileName target(parent_folder.GetPath(), name);
+            emit("manage-library-create", target.GetFullPath().ToStdString(wxConvUTF8));
+        });
+        body->Add(create_actions, 0, wxEXPAND | wxALL, gap);
+
+        auto* selected_actions = new wxBoxSizer(wxHORIZONTAL);
+        const wxWeakRef<wxListCtrl> list_for_change = rows;
+        change = make_button(selected_actions, "Change folder…", "kicad.blocks.library-manager.change",
+                             [emit = send, list_for_change, window] {
+            auto* list = list_for_change.get();
+            if (!list)
+                return;
+            const long index = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+            if (index == wxNOT_FOUND)
+                return;
+
+            const std::string old_path = list->GetItemText(index, 3).ToStdString(wxConvUTF8);
+            wxFileName old_folder(wxString::FromUTF8(old_path));
+            wxDirDialog replacement(window, "Choose the replacement registered folder",
+                                    old_folder.GetPath(), wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+            if (replacement.ShowModal() != wxID_OK)
+                return;
+
+            const std::string new_path = replacement.GetPath().ToStdString(wxConvUTF8);
+            if (new_path != old_path)
+                emit("manage-library-change", "[" + json_quoted(old_path) + "," + json_quoted(new_path) + "]");
+        });
+
+        const wxWeakRef<wxListCtrl> list_for_remove = rows;
+        unregister = make_button(selected_actions, "Unregister", "kicad.blocks.library-manager.unregister",
+                                 [emit = send, list_for_remove, window] {
+            auto* list = list_for_remove.get();
+            if (!list)
+                return;
+            const long index = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+            if (index == wxNOT_FOUND)
+                return;
+            const std::string path = list->GetItemText(index, 3).ToStdString(wxConvUTF8);
+            const wxString prompt = wxString::Format(
+                "Unregister %s? Its files remain on disk, but its blocks will no longer appear in this browser.",
+                wxString::FromUTF8(path)
+            );
+            if (wxMessageBox(prompt, "Unregister library", wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION,
+                             window) == wxYES)
+                emit("manage-library-unregister", path);
+        });
+
+        const wxWeakRef<wxListCtrl> list_for_default = rows;
+        make_default = make_button(selected_actions, "Set default", "kicad.blocks.library-manager.default",
+                                   [emit = send, list_for_default] {
+            auto* list = list_for_default.get();
+            if (!list)
+                return;
+            const long index = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+            if (index != wxNOT_FOUND)
+                emit("manage-library-default", list->GetItemText(index, 3).ToStdString(wxConvUTF8));
+        });
+
+        selected_actions->AddStretchSpacer();
+        const wxWeakRef<wxDialog> dialog_for_close = window;
+        make_button(selected_actions, "Close", "kicad.blocks.library-manager.close",
+                    [emit = send, dialog_for_close] {
+            if (auto* control = dialog_for_close.get())
+                control->Hide();
+            emit("manage-library-close", "");
+        });
+        body->Add(selected_actions, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+        status = new wxStaticText(window, wxID_ANY, "0 registered libraries");
+        status->SetName("kicad.blocks.library-manager.status");
+        body->Add(status.get(), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+        const wxWeakRef<wxListCtrl> list_for_events = rows;
+        auto refresh_action_states = [list_for_events,
+                                      change_control = wxWeakRef<wxButton>(change),
+                                      unregister_control = wxWeakRef<wxButton>(unregister),
+                                      default_control = wxWeakRef<wxButton>(make_default)] {
+            auto* list = list_for_events.get();
+            const long index = list ? list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED) : wxNOT_FOUND;
+            const bool has_selection = list && index != wxNOT_FOUND;
+            const bool locked = has_selection && list->GetItemData(index) != 0;
+            const bool has_other_roots = list && list->GetItemCount() > 1;
+            const bool already_default = has_selection &&
+                list->GetItemText(index, 2).ToStdString(wxConvUTF8) == "Default";
+
+            if (auto* control = change_control.get())
+                control->Enable(has_selection && !locked);
+            if (auto* control = unregister_control.get())
+                control->Enable(has_selection && !locked && has_other_roots);
+            if (auto* control = default_control.get())
+                control->Enable(has_selection && !locked && !already_default &&
+                                list->GetItemText(index, 2).ToStdString(wxConvUTF8) != "Environment override");
+        };
+        rows->Bind(wxEVT_LIST_ITEM_SELECTED, [refresh_action_states](wxListEvent&) {
+            refresh_action_states();
+        });
+        rows->Bind(wxEVT_LIST_ITEM_DESELECTED, [refresh_action_states](wxListEvent&) {
+            refresh_action_states();
+        });
+
+        window->SetSizer(body);
+        window->SetSize(parent->FromDIP(wxSize(960, 470)));
+        window->CentreOnParent();
+        const wxWeakRef<wxDialog> dialog_for_window_close = window;
+        window->Bind(wxEVT_CLOSE_WINDOW, [emit = send, dialog_for_window_close](wxCloseEvent& event) {
+            if (auto* control = dialog_for_window_close.get())
+                control->Hide();
+            emit("manage-library-close", "");
+            event.Veto();
+        });
+    }
+
+    ~LibraryManagerDialog() { destroy(); }
+
+    bool alive() const noexcept { return dialog.get() != nullptr; }
+
+    void update(const LibraryRows& values, const std::string& selected_path = {})
+    {
+        auto* list = rows.get();
+        if (!list)
+            return;
+        list->DeleteAllItems();
+        long selected = wxNOT_FOUND;
+        for (size_t index = 0; index < values.size(); ++index) {
+            const auto& row = values[index];
+            const long item = list->InsertItem(static_cast<long>(index), wxString::FromUTF8(std::get<1>(row)));
+            list->SetItem(item, 1, wxString::FromUTF8(std::get<2>(row)));
+            list->SetItem(item, 2, wxString::FromUTF8(std::get<3>(row)));
+            list->SetItem(item, 3, wxString::FromUTF8(std::get<0>(row)));
+            list->SetItemData(item, std::get<4>(row) ? 1 : 0);
+            if (!selected_path.empty() && std::get<0>(row) == selected_path)
+                selected = item;
+        }
+        if (selected != wxNOT_FOUND)
+            list->SetItemState(selected, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED,
+                               wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
+        if (auto* control = status.get()) {
+            control->SetLabel(wxString::Format("%zu registered libraries", values.size()));
+        }
+
+        const long index = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+        const bool has_selection = index != wxNOT_FOUND;
+        const bool locked = has_selection && list->GetItemData(index) != 0;
+        const bool has_other_roots = list->GetItemCount() > 1;
+        const bool already_default = has_selection &&
+            list->GetItemText(index, 2).ToStdString(wxConvUTF8) == "Default";
+        if (auto* control = change.get())
+            control->Enable(has_selection && !locked);
+        if (auto* control = unregister.get())
+            control->Enable(has_selection && !locked && has_other_roots);
+        if (auto* control = make_default.get())
+            control->Enable(has_selection && !locked && !already_default &&
+                            list->GetItemText(index, 2).ToStdString(wxConvUTF8) != "Environment override");
+    }
+
+    void show()
+    {
+        if (auto* control = dialog.get()) {
+            control->Show();
+            control->Raise();
+        }
+    }
+
+    void hide()
+    {
+        if (auto* control = dialog.get())
+            control->Hide();
+    }
+
+    void destroy()
+    {
+        if (auto* control = dialog.get()) {
+            dialog = nullptr;
+            control->Destroy();
+        }
+    }
 };
 
 /**
@@ -759,6 +1046,7 @@ class Editor final : public wxEvtHandler
     wxWeakRef<wxMenu> menu;
     std::unique_ptr<Browser> browser;
     std::unique_ptr<LayoutManagerDialog> layout_manager;
+    std::unique_ptr<LibraryManagerDialog> library_manager;
 
     /**
      * @brief Create, register and attach the native panel to the current editor's AUI manager.
@@ -893,6 +1181,7 @@ class Editor final : public wxEvtHandler
             if (parent && !parent->IsBeingDeleted())
                 parent->Layout();
         }
+        library_manager.reset();
         layout_manager.reset();
         browser.reset();
         if (browser_panel_handle) {
@@ -1073,33 +1362,29 @@ class Editor final : public wxEvtHandler
             block->set_values(values);
     }
 
-    void libraries(const Strings& paths)
+    /** @brief Show the modeless native manager for all registered library roots. */
+    void show_library_manager(const LibraryRows& values)
     {
-        wxMenu popup;
-        popup.Append(wxID_ADD, "Add library...");
-        popup.Append(wxID_PREFERENCES, "Set default...");
-        popup.Append(wxID_REMOVE, "Remove library...")->Enable(paths.size() > 1);
-        int action = frame->GetPopupMenuSelectionFromUser(popup);
-        if (action == wxID_ADD) {
-            wxDirDialog directory(
-                frame.get(),
-                "Choose an existing folder or create a new block library",
-                {},
-                wxDD_DEFAULT_STYLE | wxDD_NEW_DIR_BUTTON
-            );
-            if (directory.ShowModal() == wxID_OK)
-                send("add-library", directory.GetPath().ToStdString(wxConvUTF8));
-        } else if (action == wxID_PREFERENCES || action == wxID_REMOVE) {
-            bool remove = action == wxID_REMOVE;
-            wxArrayString choices;
-            for (const auto& path : paths)
-                choices.Add(wxString::FromUTF8(path));
-            wxSingleChoiceDialog dialog(frame.get(), remove ? "Unregister this folder without deleting its files"
-                                                          : "Choose the default folder for new blocks",
-                                        remove ? "Remove library" : "Set default library", choices);
-            if (dialog.ShowModal() == wxID_OK)
-                send(remove ? "remove-library" : "default-library", paths.at(dialog.GetSelection()));
-        }
+        if (!frame)
+            throw std::runtime_error("The editor closed");
+        if (!library_manager || !library_manager->alive())
+            library_manager = std::make_unique<LibraryManagerDialog>(frame.get(), send);
+        library_manager->update(values);
+        library_manager->show();
+    }
+
+    /** @brief Replace the library-root table while preserving the selected folder. */
+    void library_manager_rows(const LibraryRows& values, const std::string& selected_path)
+    {
+        if (library_manager)
+            library_manager->update(values, selected_path);
+    }
+
+    /** @brief Hide the native library-root manager without unregistering anything. */
+    void close_library_manager()
+    {
+        if (library_manager)
+            library_manager->hide();
     }
 
     bool confirm(const std::string& prompt)
@@ -1207,7 +1492,9 @@ void kua_bind_plugin(py::module_& module)
         .def("state", &Editor::state)
         .def("values", &Editor::values)
         .def("set_values", &Editor::set_values)
-        .def("libraries", &Editor::libraries)
+        .def("show_library_manager", &Editor::show_library_manager)
+        .def("library_manager_rows", &Editor::library_manager_rows)
+        .def("close_library_manager", &Editor::close_library_manager)
         .def("confirm", &Editor::confirm)
         .def("output", &Editor::output)
         .def("prompt", &Editor::prompt)
