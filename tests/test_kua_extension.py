@@ -92,3 +92,84 @@ def test_assets_cannot_escape_the_library_block(tmp_path):
     outside.touch()
     with pytest.raises(ValueError, match="outside"):
         worker._asset(block, "../other.kicad_pcb", ".kicad_pcb")
+
+
+def test_instance_configuration_snapshot_only_returns_declared_fields(monkeypatch, tmp_path):
+    instance = SimpleNamespace(
+        id=SimpleNamespace(value="selected-instance"),
+        user_fields=[
+            SimpleNamespace(name=plugin.VARIANT_FIELD_NAME, text=SimpleNamespace(value="variant-low")),
+            SimpleNamespace(name=plugin.PROFILE_FIELD_NAME, text=SimpleNamespace(value="profile-quiet")),
+            SimpleNamespace(
+                name=plugin.parameter_field_name("frequency"),
+                text=SimpleNamespace(value="250 kHz"),
+            ),
+            SimpleNamespace(name="UNRELATED_SECRET", text=SimpleNamespace(value="must-not-leak")),
+        ],
+    )
+    block = SimpleNamespace(
+        name="Buck Converter",
+        manifest={
+            "block_id": "block-123",
+            "revision": "revision-456",
+            "variants": [{"value": "low"}],
+            "profiles": [{"id": "quiet"}],
+            "parameters": [{"name": "frequency", "label": "Switching frequency"}],
+        },
+    )
+    monkeypatch.setattr(plugin, "_selected_symbol", lambda _schematic: instance)
+    monkeypatch.setattr(plugin, "_block_record_for_instance", lambda *_args: block)
+    monkeypatch.setattr(plugin, "_layout_choices", lambda _block: [])
+
+    snapshot = plugin._instance_configuration_snapshot(
+        object(), tmp_path, [], "SELECTED-INSTANCE"
+    )
+
+    assert snapshot["item_uuid"] == "selected-instance"
+    assert snapshot["block_id"] == "block-123"
+    assert snapshot["revision"] == "revision-456"
+    assert snapshot["block_name"] == "Buck Converter"
+    assert snapshot["fields"] == [
+        {
+            "field_name": plugin.VARIANT_FIELD_NAME,
+            "label": "Implementation variant",
+            "value": "variant-low",
+        },
+        {
+            "field_name": plugin.PROFILE_FIELD_NAME,
+            "label": "Configuration profile",
+            "value": "profile-quiet",
+        },
+        {
+            "field_name": plugin.parameter_field_name("frequency"),
+            "label": "Parameter · Switching frequency",
+            "value": "250 kHz",
+        },
+    ]
+
+
+def test_instance_configuration_worker_result_is_bounded_and_request_scoped(monkeypatch, tmp_path):
+    import json
+
+    request_id = "0123456789abcdef0123456789abcdef"
+    monkeypatch.setattr(worker.tempfile, "gettempdir", lambda: str(tmp_path))
+    result_path = tmp_path / f"kicad-blocks-instance-config-{request_id}.json"
+
+    target = worker._configuration_result_path(request_id, str(result_path))
+    worker._write_configuration_result(target, {"request_id": request_id, "ok": True, "fields": []})
+
+    assert json.loads(result_path.read_text(encoding="utf-8")) == {
+        "request_id": request_id,
+        "ok": True,
+        "fields": [],
+    }
+    assert not result_path.with_name(result_path.name + ".tmp").exists()
+
+    with pytest.raises(ValueError, match="request identifier"):
+        worker._configuration_result_path("../outside", str(tmp_path / "outside.json"))
+    with pytest.raises(ValueError, match="temporary location"):
+        worker._configuration_result_path(
+            request_id, str(tmp_path.parent / f"kicad-blocks-instance-config-{request_id}.json")
+        )
+    with pytest.raises(ValueError, match="64 KiB"):
+        worker._write_configuration_result(target, {"payload": "x" * (64 * 1024)})
