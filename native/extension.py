@@ -230,7 +230,7 @@ def _save_implementation_variants(record, variants, default_variant):
 
 
 def _layout_manager_state(record):
-    """Build the existing layout/implementation mapping used by the legacy manager."""
+    """Build the same many-to-many availability map used by the legacy manager."""
 
     from kicad_blocks.model import slugify
 
@@ -250,60 +250,25 @@ def _layout_manager_state(record):
         for item in record.manifest.get("variants", [])
         if layouts
     }
-    implementation_names = {
-        "default": "Default",
-        **{
-            str(item["value"]).casefold(): str(item["value"])
-            for item in record.manifest.get("variants", [])
-        },
-    }
-
     layout_implementations = {}
     for item in layouts:
-        layout_id = item["id"]
-        links = []
-        for raw_link in item.get("implementations") or []:
-            canonical = implementation_names.get(str(raw_link).strip().casefold())
-            if canonical and canonical.casefold() not in {
-                value.casefold() for value in links
-            }:
-                links.append(canonical)
+        links = [str(value).strip() for value in (item.get("implementations") or []) if str(value).strip()]
+        if not links and item["id"] == default_layout_id:
+            links = ["Default"]
         if not links:
             links = [
-                value for value, linked in variant_layouts.items()
-                if linked == layout_id
-            ]
-        layout_implementations[layout_id] = links
-
-    # A variant has one authoritative layout_id, and Default has one
-    # authoritative default_layout. Remove stale duplicate row labels while
-    # keeping the two manifest representations in sync.
-    for implementation, linked_id in variant_layouts.items():
-        for layout_id, links in layout_implementations.items():
-            if layout_id == linked_id:
-                if implementation.casefold() not in {
-                    value.casefold() for value in links
-                }:
-                    links.append(implementation)
-            else:
-                links[:] = [
-                    value for value in links
-                    if value.casefold() != implementation.casefold()
-                ]
-
-    for layout_id, links in layout_implementations.items():
-        if layout_id == default_layout_id:
-            if "default" not in {value.casefold() for value in links}:
-                links.append("Default")
-        else:
-            links[:] = [
-                value for value in links if value.casefold() != "default"
+                str(value)
+                for value, linked in variant_layouts.items()
+                if linked == item["id"]
             ]
         if not links:
-            # The domain manifest requires every stored layout to be available
-            # to at least one implementation.
-            links.append("Default")
-            default_layout_id = layout_id
+            links = ["Default"]
+        for value, linked in variant_layouts.items():
+            if linked == item["id"] and value.casefold() not in {
+                link.casefold() for link in links
+            }:
+                links.append(value)
+        layout_implementations[item["id"]] = list(dict.fromkeys(links))
 
     implementation_values = ["Default", *[
         str(item["value"]) for item in record.manifest.get("variants", [])
@@ -315,18 +280,6 @@ def _layout_manager_state(record):
         layout_implementations,
         implementation_values,
     )
-
-
-def _move_layout_assignment(layout_implementations, implementation, target_id):
-    """Move one implementation's row association to exactly one PCB layout."""
-
-    key = str(implementation).strip().casefold()
-    for layout_id, links in layout_implementations.items():
-        if layout_id != target_id:
-            links[:] = [value for value in links if value.casefold() != key]
-    links = layout_implementations.setdefault(target_id, [])
-    if key not in {value.casefold() for value in links}:
-        links.append("Default" if key == "default" else str(implementation))
 
 
 def _layout_manager_record():
@@ -504,20 +457,17 @@ def _manage_layout_add():
             "implementations": [linked_implementation],
         }
         layouts.append(item)
-        layout_implementations[layout_id] = []
-        _move_layout_assignment(
-            layout_implementations, linked_implementation, layout_id
-        )
+        layout_implementations[layout_id] = [linked_implementation]
         if linked_implementation == "Default":
             default_id = layout_id
         else:
             variant_layouts[linked_implementation] = layout_id
         if not default_id:
-            # The first stored board is also the default for the base
-            # implementation, even when it was added for a named variant.
+            # The domain transaction promotes the first stored board to the
+            # default. Keep its explicit Default availability label in sync.
             default_id = layout_id
-        if default_id == layout_id:
-            _move_layout_assignment(layout_implementations, "Default", layout_id)
+            if "Default" not in layout_implementations[layout_id]:
+                layout_implementations[layout_id].append("Default")
 
         updated = _save_layout_manager_state(
             record, layouts, default_id, variant_layouts,
@@ -604,7 +554,9 @@ def _manage_layout_default(value):
     if not 0 <= index < len(layouts):
         raise ValueError("Select a current PCB layout before setting the default.")
     item = layouts[index]
-    _move_layout_assignment(layout_implementations, "Default", item["id"])
+    links = layout_implementations.setdefault(item["id"], [])
+    if "Default" not in {link.casefold() for link in links}:
+        links.append("Default")
     _save_layout_manager_state(
         record, layouts, item["id"], variant_layouts,
         layout_implementations, item["id"],
@@ -624,7 +576,9 @@ def _manage_layout_assign(value):
     if implementation not in implementations:
         raise ValueError("Choose a current implementation in the PCB layout manager.")
     item = layouts[index]
-    _move_layout_assignment(layout_implementations, implementation, item["id"])
+    links = layout_implementations.setdefault(item["id"], [])
+    if implementation.casefold() not in {link.casefold() for link in links}:
+        links.append(implementation)
     if implementation == "Default":
         default_id = item["id"]
     else:
