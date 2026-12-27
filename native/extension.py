@@ -399,18 +399,30 @@ def _handle_worker_result(raw_payload):
     try:
         rows = _worker_result_rows(payload)
         warning = payload.get("warning")
+        saved = payload.get("saved", True)
+        if not isinstance(saved, bool):
+            raise ValueError("The configuration worker returned an invalid save status.")
         if warning is not None:
             if not isinstance(warning, str):
                 raise ValueError("The worker returned a non-text configuration refresh warning.")
             warning = warning.strip()[:2048]
             if warning:
+                status_label = "Saved; refresh warning" if saved else "Applied; save not confirmed"
                 rows.append((
                     "kicad_blocks_cfg_status",
-                    "Saved; refresh warning",
+                    status_label,
                     warning,
                     True,
                 ))
                 _properties_last_rows = list(rows)
+        elif not saved:
+            rows.append((
+                "kicad_blocks_cfg_status",
+                "Applied; save not confirmed",
+                "The edit is active in KiCad but disk persistence could not be confirmed. Save the schematic in KiCad.",
+                True,
+            ))
+            _properties_last_rows = list(rows)
         _properties_context = {
             "document_path": expected["document_path"],
             "document_uuid": expected["document_uuid"],

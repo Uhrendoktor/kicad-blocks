@@ -560,6 +560,7 @@ def test_configuration_worker_reports_committed_write_when_readback_fails(monkey
 
     payload = json.loads(result_path.read_text(encoding="utf-8"))
     assert payload["ok"] is True
+    assert payload["saved"] is True
     assert payload["block_id"] == "block-123"
     assert payload["revision"] == "revision-456"
     assert payload["fields"] == [
@@ -567,6 +568,72 @@ def test_configuration_worker_reports_committed_write_when_readback_fails(monkey
         {"field_name": plugin.PROFILE_FIELD_NAME, "label": "Profile", "value": ""},
     ]
     assert "Configuration saved" in payload["warning"]
+    write.assert_called_once_with(schematic, instance, updates)
+
+
+def test_configuration_worker_reports_live_write_when_save_fails(monkeypatch, tmp_path):
+    import json
+    from contextlib import contextmanager
+
+    request_id = "1234567890abcdef1234567890abcdef"
+    monkeypatch.setattr(worker.tempfile, "gettempdir", lambda: str(tmp_path))
+    result_path = tmp_path / f"kicad-blocks-instance-config-{request_id}.json"
+    filename = tmp_path / "project.kicad_sch"
+    filename.touch()
+    instance = SimpleNamespace(id=SimpleNamespace(value="selected-instance"))
+    block = SimpleNamespace(
+        name="Buck",
+        manifest={"block_id": "block-123", "revision": "revision-456"},
+    )
+    schematic = object()
+
+    @contextmanager
+    def scoped_client(_filename, _sheet_path, _selection):
+        yield object(), schematic
+
+    monkeypatch.setattr(worker, "_scoped_client", scoped_client)
+    monkeypatch.setattr(plugin, "project_directory", lambda _schematic: tmp_path)
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [tmp_path])
+    monkeypatch.setattr(plugin, "_selected_symbol", lambda _schematic: instance)
+    monkeypatch.setattr(plugin, "_block_record_for_instance", lambda *_args: block)
+    updates = {
+        plugin.VARIANT_FIELD_NAME: "high",
+        plugin.PROFILE_FIELD_NAME: "",
+    }
+    monkeypatch.setattr(plugin, "_configuration_updates_for_field", lambda *_args: updates)
+    before = {
+        "item_uuid": "selected-instance",
+        "block_id": "block-123",
+        "revision": "revision-456",
+        "block_name": "Buck",
+        "fields": [
+            {"field_name": plugin.VARIANT_FIELD_NAME, "label": "Variant", "value": "low"},
+            {"field_name": plugin.PROFILE_FIELD_NAME, "label": "Profile", "value": "standard"},
+        ],
+    }
+    after = {
+        **before,
+        "fields": [
+            {"field_name": plugin.VARIANT_FIELD_NAME, "label": "Variant", "value": "high"},
+            {"field_name": plugin.PROFILE_FIELD_NAME, "label": "Profile", "value": ""},
+        ],
+    }
+    snapshots = iter((before, after))
+    monkeypatch.setattr(plugin, "_instance_configuration_snapshot", lambda *_args: next(snapshots))
+    write = Mock(side_effect=plugin._InstanceConfigurationSaveError("disk is read-only"))
+    monkeypatch.setattr(plugin, "_write_instance_configuration", write)
+
+    worker._write_instance_configuration_request(
+        filename, "/root/child", ["selected-instance"], request_id, str(result_path),
+        "block-123", "revision-456", plugin.VARIANT_FIELD_NAME, "high",
+    )
+
+    payload = json.loads(result_path.read_text(encoding="utf-8"))
+    assert payload["ok"] is True
+    assert payload["saved"] is False
+    assert payload["fields"] == after["fields"]
+    assert "active in KiCad" in payload["warning"]
+    assert "Save the schematic in KiCad" in payload["warning"]
     write.assert_called_once_with(schematic, instance, updates)
 
 
@@ -628,6 +695,57 @@ def test_accepted_write_survives_selection_change_and_discards_stale_result(monk
     ui.cancel_workers.assert_called_once()
     # The stale result must not restore rows belonging to the previous selection.
     assert ui.configuration_fields.call_args_list[-1].args == ([],)
+
+
+def test_property_grid_reports_applied_but_unconfirmed_save(monkeypatch):
+    import json
+
+    item = SimpleNamespace(item_class="SCH_SYMBOL", uuid="selected-instance")
+    editor = Mock()
+    editor.selection.return_value = [item]
+    editor.path.return_value = "/tmp/project.kicad_sch"
+    editor.document_uuid.return_value = "document-uuid"
+    editor.sheet_path.return_value = "/root/child"
+    monkeypatch.setitem(
+        sys.modules,
+        "kua",
+        SimpleNamespace(current_editor=editor, EditorKind=SimpleNamespace(schematic="sch", pcb="pcb")),
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    ui = Mock()
+    browser["_ui"] = ui
+    expected = {
+        "kind": "write",
+        "request_id": "0123456789abcdef0123456789abcdef",
+        "document_path": "/tmp/project.kicad_sch",
+        "document_uuid": "document-uuid",
+        "sheet_path": "/root/child",
+        "item_uuid": "selected-instance",
+        "block_id": "block-123",
+        "revision": "revision-456",
+    }
+    browser["_properties_request"] = expected.copy()
+    browser["_configuration_write_pending"] = True
+
+    payload = {
+        "request_id": expected["request_id"],
+        "ok": True,
+        "saved": False,
+        "document_path": expected["document_path"],
+        "sheet_path": expected["sheet_path"],
+        "item_uuid": expected["item_uuid"],
+        "block_name": "Buck",
+        "block_id": expected["block_id"],
+        "revision": expected["revision"],
+        "fields": [],
+        "warning": "The edit is active in KiCad. Save the schematic in KiCad.",
+    }
+    browser["_handle_worker_result"](json.dumps(payload))
+
+    rows = ui.configuration_fields.call_args.args[0]
+    status = next(row for row in rows if row[0] == "kicad_blocks_cfg_status")
+    assert status[1] == "Applied; save not confirmed"
+    assert "Save the schematic in KiCad" in status[2]
 
 
 def test_plugin_startup_removes_only_stale_configuration_result_files(monkeypatch, tmp_path):
@@ -715,6 +833,40 @@ def test_instance_configuration_writer_uses_one_commit_and_restores_on_failure(m
     failed_schematic.drop_commit.assert_called_once_with(failed_commit)
     failed_schematic.push_commit.assert_not_called()
     failed_schematic.save.assert_not_called()
+
+
+def test_instance_configuration_writer_keeps_live_edit_when_save_fails(monkeypatch):
+    fields = {
+        plugin.VARIANT_FIELD_NAME: SimpleNamespace(text=SimpleNamespace(value="low")),
+        plugin.parameter_field_name("frequency"): SimpleNamespace(text=SimpleNamespace(value="100")),
+    }
+    instance = SimpleNamespace(reference="U1", user_fields=[
+        SimpleNamespace(name=name, text=field.text) for name, field in fields.items()
+    ])
+    commit = object()
+    schematic = SimpleNamespace(
+        begin_commit=Mock(return_value=commit),
+        push_commit=Mock(),
+        save=Mock(side_effect=OSError("disk is read-only")),
+        drop_commit=Mock(),
+    )
+    monkeypatch.setattr(plugin, "_update_schematic_item_checked", Mock())
+
+    with pytest.raises(plugin._InstanceConfigurationSaveError, match="could not confirm"):
+        plugin._write_instance_configuration(
+            schematic,
+            instance,
+            {
+                plugin.VARIANT_FIELD_NAME: "high",
+                plugin.parameter_field_name("frequency"): "250",
+            },
+        )
+
+    assert [field.text.value for field in instance.user_fields] == ["high", "250"]
+    schematic.begin_commit.assert_called_once_with()
+    schematic.push_commit.assert_called_once_with(commit, "Configure KiCad block instance")
+    schematic.save.assert_called_once_with()
+    schematic.drop_commit.assert_not_called()
 
 
 def test_instance_configuration_writer_rejects_missing_fields_before_commit():

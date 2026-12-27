@@ -203,6 +203,7 @@ def _write_instance_configuration_request(
     updates: dict[str, str] = {}
     block_name = ""
     write_committed = False
+    save_error = None
     try:
         if len(selected) != 1:
             raise ValueError("Select exactly one block instance to edit its configuration.")
@@ -224,23 +225,43 @@ def _write_instance_configuration_request(
             updates = plugin._configuration_updates_for_field(
                 schematic, instance, block, field_name, proposed_value
             )
-            plugin._write_instance_configuration(schematic, instance, updates)
-            # Once the transaction helper returns, KiCad has accepted and saved
-            # the one undoable edit. A later snapshot/IPC-close error must not
-            # turn that committed write into a failed result.
-            write_committed = True
+            try:
+                plugin._write_instance_configuration(schematic, instance, updates)
+            except plugin._InstanceConfigurationSaveError as error:
+                # push_commit() succeeded; only persistence to disk is uncertain.
+                write_committed = True
+                save_error = error
+            else:
+                write_committed = True
+
+            warnings = []
+            if save_error is None:
+                saved = True
+            else:
+                saved = False
+                warnings.append(
+                    "The configuration is active in KiCad and remains undoable, but its "
+                    "save to disk could not be confirmed. Save the schematic in KiCad. "
+                    f"{str(save_error)[:1800]}"
+                )
             try:
                 snapshot = plugin._instance_configuration_snapshot(
                     schematic, project_dir, library_roots, selected[0]
                 )
-            except Exception as refresh_error:  # noqa: BLE001 - preserve a committed edit on read-back failure.
+            except Exception as refresh_error:  # noqa: BLE001 - preserve an applied edit on read-back failure.
                 snapshot = _configuration_snapshot_with_updates(snapshot, updates)
-                payload["warning"] = (
-                    "Configuration saved, but the updated Properties values could not be read back: "
+                warnings.append(
+                    "The updated Properties values could not be read back: "
                     f"{str(refresh_error)[:1800]}"
                 )
         payload.update(snapshot)
         payload["ok"] = True
+        payload["saved"] = saved
+        snapshot_warning = payload.get("warning")
+        if isinstance(snapshot_warning, str) and snapshot_warning:
+            warnings.insert(0, snapshot_warning[:1800])
+        if warnings:
+            payload["warning"] = " ".join(warnings)[:4096]
     except Exception as error:  # noqa: BLE001 - distinguish transaction failure from post-commit worker failure.
         if write_committed:
             snapshot = _configuration_snapshot_with_updates(snapshot, updates)
@@ -250,10 +271,22 @@ def _write_instance_configuration_request(
             snapshot.setdefault("revision", expected_revision)
             payload.update(snapshot)
             payload["ok"] = True
-            payload["warning"] = (
-                "Configuration saved, but the worker could not complete its refreshed read-back: "
+            payload["saved"] = save_error is None
+            warning_parts = []
+            snapshot_warning = payload.get("warning")
+            if isinstance(snapshot_warning, str) and snapshot_warning:
+                warning_parts.append(snapshot_warning[:1800])
+            if save_error is not None:
+                warning_parts.append(
+                    "The configuration is active in KiCad and remains undoable, but its "
+                    "save to disk could not be confirmed. Save the schematic in KiCad. "
+                    f"{str(save_error)[:1800]}"
+                )
+            warning_parts.append(
+                "The worker could not complete its refreshed read-back: "
                 f"{str(error)[:1800]}"
             )
+            payload["warning"] = " ".join(warning_parts)[:4096]
         else:
             payload["error"] = str(error)[:4096]
             if snapshot is not None:

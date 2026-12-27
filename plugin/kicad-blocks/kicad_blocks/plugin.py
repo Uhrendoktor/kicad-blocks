@@ -797,6 +797,10 @@ def _update_schematic_item_checked(schematic, instance) -> None:
         raise RuntimeError(message)
 
 
+class _InstanceConfigurationSaveError(RuntimeError):
+    """The edit is live in KiCad, but disk persistence could not be confirmed."""
+
+
 def _write_instance_configuration(schematic, instance, values: dict[str, str]) -> None:
     """Write validated facade fields through KiCad IPC as one undoable edit."""
     fields = {
@@ -821,7 +825,6 @@ def _write_instance_configuration(schematic, instance, values: dict[str, str]) -
             fields[name].text.value = str(value)
         _update_schematic_item_checked(schematic, instance)
         schematic.push_commit(commit, "Configure KiCad block instance")
-        schematic.save()
     except Exception:
         with contextlib.suppress(Exception):
             schematic.drop_commit(commit)
@@ -829,6 +832,18 @@ def _write_instance_configuration(schematic, instance, values: dict[str, str]) -
             with contextlib.suppress(Exception):
                 fields[name].text.value = value
         raise
+
+    # push_commit() has already made the single undoable edit visible in KiCad.
+    # A later save error must not try to drop that closed transaction or claim
+    # that the live item was rolled back.
+    try:
+        schematic.save()
+    except Exception as error:
+        raise _InstanceConfigurationSaveError(
+            "KiCad applied the configuration as one undoable edit, but could not "
+            "confirm that the schematic was saved to disk. Save the schematic in "
+            f"KiCad. {error}"
+        ) from error
 
 
 def _show_selected_block_configuration(
