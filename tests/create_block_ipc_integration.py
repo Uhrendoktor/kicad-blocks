@@ -626,8 +626,17 @@ def main() -> None:
                     "Registering the Blocks catalog removed the pre-existing Device test library."
                 )
 
-            if not all(path.read_bytes() == original for path, original in original_files.items()):
-                raise AssertionError("Create Block modified one or more original project sheet files.")
+            changed_originals = [
+                f"{path.relative_to(project_dir)} "
+                f"(before={len(original)} bytes, after={path.stat().st_size if path.is_file() else 'missing'})"
+                for path, original in original_files.items()
+                if not path.is_file() or path.read_bytes() != original
+            ]
+            if changed_originals:
+                raise AssertionError(
+                    "Create Block modified original project/source files: "
+                    + "; ".join(changed_originals)
+                )
 
             _assert_cli_exports(cli, selected_record, parent_path, root)
             _assert_cli_exports(cli, active_record, parent_path, root)
