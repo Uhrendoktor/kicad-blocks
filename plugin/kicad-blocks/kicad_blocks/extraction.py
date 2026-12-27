@@ -98,10 +98,10 @@ def write_selection_schematic(
             "items in one selection. Select the sheet by itself, or select circuit items."
         )
 
-    unsupported = sorted({
-        _head(node) for node in selected_nodes
-        if _head(node) not in _SELECTION_ITEM_TYPES
-    })
+    unsupported = sorted(
+        {str(_head(node) or "<unknown>") for node in selected_nodes
+         if _head(node) not in _SELECTION_ITEM_TYPES}
+    )
     if unsupported:
         raise ValueError(
             "The selection contains unsupported schematic item type(s): "
