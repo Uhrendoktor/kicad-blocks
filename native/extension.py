@@ -250,7 +250,8 @@ def _worker_result_rows(payload):
 
 def _handle_worker_result(raw_payload):
     """Apply a worker result only while its original editor/document/sheet/item remains active."""
-    global _properties_request
+    global _properties_request, _properties_context, _properties_schema
+    global _properties_last_rows, _configuration_write_pending
     try:
         payload = json.loads(raw_payload)
     except (TypeError, ValueError):
@@ -263,39 +264,161 @@ def _handle_worker_result(raw_payload):
 
     editor = kua.current_editor
     current_items = editor.selection()
-    if (
-        str(editor.path() or "") != expected["document_path"]
-        or str(editor.document_uuid() or "") != expected["document_uuid"]
-        or str(editor.sheet_path() or "") != expected["sheet_path"]
-        or len(current_items) != 1
-        or current_items[0].item_class != "SCH_SYMBOL"
-        or str(current_items[0].uuid).casefold() != expected["item_uuid"]
-    ):
+    current_identity = (
+        str(editor.path() or "") == expected["document_path"]
+        and str(editor.document_uuid() or "") == expected["document_uuid"]
+        and str(editor.sheet_path() or "") == expected["sheet_path"]
+        and len(current_items) == 1
+        and current_items[0].item_class == "SCH_SYMBOL"
+        and str(current_items[0].uuid).casefold() == expected["item_uuid"]
+    )
+    if not current_identity:
+        kind = expected.get("kind")
         _properties_request = None
+        if kind == "write":
+            _configuration_write_pending = False
+            _properties_context = None
+            _properties_schema = {}
+            _properties_last_rows = []
+            on_selection_changed()
         return
 
     _properties_request = None
-    if (
-        payload.get("document_path") != expected["document_path"]
-        or payload.get("sheet_path") != expected["sheet_path"]
-        or str(payload.get("item_uuid", "")).casefold() != expected["item_uuid"]
-    ):
+    payload_identity = (
+        payload.get("document_path") == expected["document_path"]
+        and payload.get("sheet_path") == expected["sheet_path"]
+        and str(payload.get("item_uuid", "")).casefold() == expected["item_uuid"]
+    )
+    if not payload_identity:
+        _configuration_write_pending = False
+        _properties_context = None
+        _properties_schema = {}
         _ui.configuration_fields([
-            ("kicad_blocks_cfg_status", "Configuration", "The worker result did not match the active selection.", True)
+            ("kicad_blocks_cfg_status", "Configuration",
+             "The worker result did not match the active selection.", True)
         ])
         return
+
+    kind = expected.get("kind", "read")
+    if kind == "write":
+        if (
+            payload.get("block_id") != expected.get("block_id")
+            or payload.get("revision") != expected.get("revision")
+        ):
+            payload["ok"] = False
+            payload["error"] = "The worker result referred to a different block library revision."
+        _configuration_write_pending = False
 
     if payload.get("ok") is not True:
         error = str(payload.get("error") or "Could not read the selected block configuration.")[:2048]
-        _ui.configuration_fields([("kicad_blocks_cfg_status", "Configuration", error, True)])
+        if kind == "write":
+            try:
+                rows = _worker_result_rows(payload) if isinstance(payload.get("fields"), list) else list(_properties_last_rows)
+            except Exception:
+                rows = list(_properties_last_rows)
+            rows.append(("kicad_blocks_cfg_status", "Save failed", error, True))
+            _properties_last_rows = list(rows)
+            _ui.configuration_fields(rows)
+            _properties_context = expected.copy()
+        else:
+            _properties_context = None
+            _properties_schema = {}
+            _properties_last_rows = [
+                ("kicad_blocks_cfg_status", "Configuration", error, True)
+            ]
+            _ui.configuration_fields(_properties_last_rows)
         return
 
     try:
-        _ui.configuration_fields(_worker_result_rows(payload))
+        rows = _worker_result_rows(payload)
+        _properties_context = {
+            "document_path": expected["document_path"],
+            "document_uuid": expected["document_uuid"],
+            "sheet_path": expected["sheet_path"],
+            "item_uuid": expected["item_uuid"],
+            "block_id": str(payload.get("block_id") or ""),
+            "revision": str(payload.get("revision") or ""),
+        }
+        _ui.configuration_fields(rows)
     except Exception as error:  # noqa: BLE001 - contain untrusted worker data at the UI boundary.
-        _ui.configuration_fields([
+        _properties_schema = {}
+        _properties_context = None
+        _properties_last_rows = [
             ("kicad_blocks_cfg_status", "Configuration", str(error)[:2048], True)
-        ])
+        ]
+        _ui.configuration_fields(_properties_last_rows)
+
+
+def _start_instance_configuration_write(property_name, proposed_value):
+    """Dispatch an accepted field edit to the independent undoable IPC worker."""
+    global _properties_request, _configuration_write_pending
+    if _properties_context is None or _configuration_write_pending:
+        raise RuntimeError("Another instance configuration update is already pending.")
+    if not _validate_property_change(property_name, proposed_value):
+        raise ValueError("The proposed value is not valid for this block configuration field.")
+
+    schema = _properties_schema[property_name]
+    context = _properties_context.copy()
+    field_name = schema["field_name"]
+    request_id = uuid.uuid4().hex
+    output_path = Path(tempfile.gettempdir()) / f"kicad-blocks-instance-config-{request_id}.json"
+    args = [
+        "write-instance-configuration",
+        context["document_path"],
+        context["sheet_path"],
+        context["item_uuid"],
+        request_id,
+        str(output_path),
+        context["block_id"],
+        context["revision"],
+        field_name,
+        proposed_value,
+    ]
+    _properties_request = {
+        **context,
+        "kind": "write",
+        "request_id": request_id,
+    }
+    _configuration_write_pending = True
+    interpreter = os.environ.get("KICAD_BLOCKS_PYTHON")
+    try:
+        if interpreter:
+            pid = _native.launch_worker(args, python=interpreter)
+        else:
+            pid = _native.launch_worker(args)
+        _ui.watch_worker(pid, str(output_path), request_id, False)
+    except Exception:
+        _properties_request = None
+        _configuration_write_pending = False
+        rows = list(_properties_last_rows)
+        rows.append((
+            "kicad_blocks_cfg_status",
+            "Save failed",
+            "Could not start the configuration worker.",
+            True,
+        ))
+        _properties_last_rows = rows
+        _ui.configuration_fields(rows)
+        raise
+
+
+def _handle_property_changed(event_value):
+    """Route one native PropertyGrid edit into the validated IPC worker."""
+    if not isinstance(event_value, str) or "\t" not in event_value:
+        return
+    property_name, proposed_value = event_value.split("\t", 1)
+    if not _validate_property_change(property_name, proposed_value):
+        _ui.configuration_fields(list(_properties_last_rows))
+        return
+    try:
+        _start_instance_configuration_write(property_name, proposed_value)
+    except Exception as error:  # noqa: BLE001 - restore the previous snapshot and report the failure.
+        rows = list(_properties_last_rows)
+        rows.append(("kicad_blocks_cfg_status", "Save failed", str(error)[:2048], True))
+        _properties_last_rows = rows
+        _ui.configuration_fields(rows)
+
+
 
 
 def on_selection_changed():
