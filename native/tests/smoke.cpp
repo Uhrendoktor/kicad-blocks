@@ -6,6 +6,8 @@
 #include <wx/aui/aui.h>
 #include <wx/panel.h>
 #include <wx/srchctrl.h>
+#include <wx/timer.h>
+#include <wx/uiaction.h>
 #include <algorithm>
 #include <cstdint>
 #include <iostream>
@@ -41,6 +43,28 @@ void check(bool ok, const char* message)
         std::exit(1);
     }
 }
+
+class PopupDismissTimer final : public wxTimer
+{
+  public:
+    bool start() { return StartOnce(150); }
+    bool fired() const { return m_fired; }
+    void stop() { Stop(); }
+
+    void Notify() override
+    {
+        ++m_attempts;
+        if (m_simulator.Char(WXK_ESCAPE))
+            m_fired = true;
+        if (m_attempts < 8)
+            StartOnce(100);
+    }
+
+  private:
+    wxUIActionSimulator m_simulator;
+    int m_attempts{};
+    bool m_fired{};
+};
 
 std::uint64_t subscribe_canvas_input(std::uint64_t editor_frame, KUA_UiCanvasInputCallback callback, void* user_data)
 {
@@ -226,6 +250,25 @@ void probe(const char* path)
     unhandled_event.event_kind = KUA_UI_CANVAS_RIGHT_DOWN;
     check(canvas_input_callback(kEditorHandle, &unhandled_event, canvas_input_user_data) == 0,
           "Blocks consumed a canvas event that should pass through");
+
+    // Exercise the real wxPopupMenu nested event loop through the KUA callback,
+    // embedded Python hook and pybind11 Editor binding. Escape dismisses the
+    // popup without dispatching a document-changing command.
+    const wxPoint popup_screen_position = frame->ClientToScreen(wxPoint(160, 120));
+    KUA_UiCanvasInputEvent popup_event{};
+    popup_event.event_kind = KUA_UI_CANVAS_RIGHT_UP;
+    popup_event.screen_x = popup_screen_position.x;
+    popup_event.screen_y = popup_screen_position.y;
+    popup_event.canvas_x = 160;
+    popup_event.canvas_y = 120;
+    PopupDismissTimer popup_dismissal;
+    check(popup_dismissal.start(), "Could not schedule native popup dismissal");
+    const std::int32_t popup_consumed =
+        canvas_input_callback(kEditorHandle, &popup_event, canvas_input_user_data);
+    popup_dismissal.stop();
+    check(popup_consumed == 1, "Blocks did not consume the schematic right-click after opening its popup");
+    check(popup_dismissal.fired(), "The native Blocks wxPopupMenu was not opened and dismissed");
+
     check(bar->GetMenuCount() == 1, "Missing menu");
     auto* menu = bar->GetMenu(0);
     int id = menu->FindItem("Browse and place blocks");
