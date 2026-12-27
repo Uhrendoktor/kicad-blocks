@@ -561,17 +561,136 @@ def test_native_pcb_layout_manager_assigns_defaults_and_removes_safely(monkeypat
     manifest = read_manifest(block.path)
     assert manifest["variants"][0]["layout_id"] == "base"
     assert "boost" in manifest["layouts"][0]["implementations"]
+    assert "boost" not in manifest["layouts"][1]["implementations"]
 
     # Make the second board default, then remove it; the remaining board becomes
     # the default and retains the implementation link.
     command("manage-layout-default", "1")
-    assert read_manifest(block.path)["default_layout"] == "boost"
+    manifest = read_manifest(block.path)
+    assert manifest["default_layout"] == "boost"
+    assert "Default" not in manifest["layouts"][0]["implementations"]
+    assert "Default" in manifest["layouts"][1]["implementations"]
     command("manage-layout-remove", "1")
     manifest = read_manifest(block.path)
     assert manifest["default_layout"] == "base"
     assert [item["id"] for item in manifest["layouts"]] == ["base"]
     assert manifest["variants"][0]["layout_id"] == "base"
+    assert set(manifest["layouts"][0]["implementations"]) == {"Default", "boost"}
     assert not (block.path / "layout_boost.kicad_pcb").exists()
     assert ui.confirm.called
     ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+
+def test_native_pcb_layout_manager_first_variant_layout_is_also_default(monkeypatch, tmp_path):
+    root = tmp_path / "Power stages"
+    variant_source = tmp_path / "boost.kicad_sch"
+    variant_source.write_text("(kicad_sch)", encoding="utf-8")
+    block = create_block(
+        root,
+        "Buck",
+        parse_pins("VIN:input, VOUT:output"),
+        variant_files=[{"value": "boost", "path": variant_source}],
+    )
+    project = tmp_path / "project.kicad_sch"
+    project.touch()
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [root])
+    original_blank_board = plugin._new_blank_pcb_source
+    temporary_sources = []
+
+    def make_blank_board():
+        result = original_blank_board()
+        temporary_sources.append(result)
+        return result
+
+    monkeypatch.setattr(plugin, "_new_blank_pcb_source", make_blank_board)
+    editor = SimpleNamespace(
+        kind=lambda: "pcb",
+        selection=list,
+        path=lambda: str(project),
+        sheet_path=lambda: "",
+    )
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    ui.prompt.return_value = (True, "Boost")
+    ui.choose.side_effect = [0, 1]  # Blank board, then the named variant.
+
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+    browser["_select"](block)
+    command, _menu = native.Editor.call_args.args
+    command("manage-layouts")
+    command("manage-layout-add")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert manifest["default_layout"] == "boost"
+    assert manifest["variants"][0]["layout_id"] == "boost"
+    assert set(manifest["layouts"][0]["implementations"]) == {"Default", "boost"}
+    assert len(temporary_sources) == 1
+    assert not temporary_sources[0].exists()
+    assert (block.path / "layout_boost.kicad_pcb").is_file()
+    native.launch_worker.assert_called_once()
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+def test_native_pcb_layout_manager_rejects_external_revision_during_add(monkeypatch, tmp_path):
+    root = tmp_path / "Power stages"
+    block = create_block(root, "Buck", parse_pins("VIN:input, VOUT:output"))
+    external_variant = tmp_path / "external.kicad_sch"
+    external_variant.write_text("(kicad_sch)", encoding="utf-8")
+    board = tmp_path / "Controller.kicad_pcb"
+    board.write_text("(kicad_pcb)", encoding="utf-8")
+    project = tmp_path / "project.kicad_sch"
+    project.touch()
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [root])
+    editor = SimpleNamespace(
+        kind=lambda: "pcb",
+        selection=list,
+        path=lambda: str(project),
+        sheet_path=lambda: "",
+    )
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+
+    def change_block_while_prompt_is_open(_title, _message, _initial):
+        plugin._save_block_variants(
+            block,
+            [{"value": "external", "source": str(external_variant)}],
+            default_variant=None,
+        )
+        return True, "Controller"
+
+    ui.prompt.side_effect = change_block_while_prompt_is_open
+    ui.choose.side_effect = [1, 0]  # Existing board, then Default.
+    ui.file_dialog.return_value = str(board)
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+    browser["_select"](block)
+    command, _menu = native.Editor.call_args.args
+    command("manage-layouts")
+    command("manage-layout-add")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert manifest["layouts"] == []
+    assert [item["value"] for item in manifest["variants"]] == ["external"]
+    assert (block.path / "implementation_external.kicad_sch").is_file()
+    assert not (block.path / "layout_controller.kicad_pcb").exists()
+    ui.error.assert_called_once()
+    assert "block changed while" in ui.error.call_args.args[0].casefold()
     browser["on_editor_reset"]()
