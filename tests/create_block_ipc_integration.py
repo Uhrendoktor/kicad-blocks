@@ -543,7 +543,8 @@ def main() -> None:
             ].read_bytes()
 
             open_sheet.clear_selection()
-            component_selection = list(open_sheet.add_to_selection([component]))
+            open_sheet.add_to_selection([component])
+            component_selection = list(open_sheet.get_selection())
             if len(component_selection) != 1:
                 raise AssertionError("KiCad did not preserve the component-only selection.")
             component_fragment = open_sheet.get_selection_as_string()
@@ -553,9 +554,8 @@ def main() -> None:
                 )
 
             open_sheet.clear_selection()
-            circuit_selection = list(
-                open_sheet.add_to_selection([component, selected_label])
-            )
+            open_sheet.add_to_selection([component, selected_label])
+            circuit_selection = list(open_sheet.get_selection())
             if len(circuit_selection) != 2:
                 raise AssertionError(
                     "KiCad IPC did not preserve the component and label as a two-item selection; "
