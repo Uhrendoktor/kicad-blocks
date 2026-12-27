@@ -5,6 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from .instance import read_symbol
 from .model import LAYOUT_FIELD_NAME as LAYOUT
 from .model import PROFILE_FIELD_NAME as PROFILE
 from .model import VARIANT_FIELD_NAME as VARIANT
@@ -92,9 +93,9 @@ class Inspector:
         self.current = key
         self.model = None
         self.ui.visible(False, False)
-        if key and self.ui.attach():
-            # Avoid a process for each item crossed during rapid selection.
-            self.ui.schedule(1 if focus else 160)
+        if key:
+            # Coalesce rapid selection changes before looking up the source on disk.
+            self.ui.schedule(1 if focus else 100)
         elif focus:
             self.ui.error("Select a single block in a saved schematic with Properties available.")
 
@@ -129,9 +130,8 @@ class Inspector:
     def _start(self, action, **data):
         if self.pending or not self.current:
             return
-        if self.model:
-            self.ui.state("Working…", False, True)
-            data["identity"] = self.model["identity"]
+        self.ui.state("Working…", False, True)
+        data["identity"] = self.model["identity"]
         directory = tempfile.TemporaryDirectory(prefix="kicad-blocks-")
         try:
             request = Path(directory.name) / "request.json"
@@ -141,18 +141,25 @@ class Inspector:
             directory.cleanup()
             self.ui.state("Worker could not start.", self.current in self.drafts, False)
             raise
-        self.pending = directory, self.current, action, time.monotonic()
+        self.pending = directory, self.current, time.monotonic()
         self.ui.schedule(80)
 
-    def tick(self, active):
-        """Read only complete worker replies. Never wait for KiCad on its GUI thread."""
+    def tick(self, editor):
+        """Read a copied symbol on the GUI thread or collect a completed operation."""
+        items = editor.selection()
+        active = target(editor, items)
         if active != self.current:
             self.select(active)
         if not self.pending:
-            if self.current and not self.model:
-                self._start("read")
+            if active and not self.model:
+                model = read_symbol(editor.symbol(items[0]), items[0].uuid)
+                if model and self.ui.attach():
+                    self._render(model)
+                elif self.focus:
+                    self.focus = False
+                    self.ui.error("Open Properties and select a registered block.")
             return
-        directory, key, action, started = self.pending
+        directory, key, started = self.pending
         path = Path(directory.name) / "reply.json"
         if not path.exists() and time.monotonic() - started < 90:
             self.ui.schedule(100)
@@ -175,11 +182,9 @@ class Inspector:
         if "error" in result:
             if self.model:
                 self.ui.state(result["error"], key in self.drafts, False)
-            elif self.focus:
-                self.ui.error(result["error"])
-                self.focus = False
-        elif "model" in result:
-            self._render(result["model"])
+            else:
+                self.message = result["error"]
+                self.ui.schedule(1)
         elif result.get("reload"):
             self.message = result["message"]
             self.select(key)
@@ -190,10 +195,6 @@ class Inspector:
                       + "\n".join(result["pins"]))
             if self.ui.confirm(prompt) and self.current == key:
                 self._start("update", review=result["review"])
-        elif action == "read":
-            if self.focus:
-                self.ui.error("The selected symbol is not a registered block.")
-            self.focus = False
         elif self.model:
             self.ui.state(result.get("message", ""), False, False)
         elif key:

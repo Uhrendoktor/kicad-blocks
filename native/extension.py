@@ -202,12 +202,12 @@ def on_command(action, value=""):
     if _ui is None:
         return
     try:
-        if action in ("tick", "configure-instance"):
+        if action == "tick":
+            _inspector.tick(kua.current_editor)
+        elif action == "configure-instance":
             editor = kua.current_editor
             key = properties.target(editor, editor.selection())
-            if action == "tick":
-                _inspector.tick(key)
-            elif _inspector.model and key == _inspector.current:
+            if _inspector.model and key == _inspector.current:
                 _ui.visible(True, True)
             else:
                 _inspector.select(key, focus=True)

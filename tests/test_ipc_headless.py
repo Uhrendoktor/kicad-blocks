@@ -181,7 +181,9 @@ def main() -> None:
             # library identity must remain stable.
             original_configured_id = str(instance.id)
             os.environ["KICAD_BLOCKS_LIBRARY"] = str(library_root)
-            model = properties.execute(kicad, schematic, instance, {"action": "read"})["model"]
+            model = properties.snapshot(
+                block, instance.reference, ((f.name, f.text.value) for f in instance.user_fields)
+            )
             request = {
                 "action": "apply", "identity": model["identity"],
                 "values": model["values"] | {

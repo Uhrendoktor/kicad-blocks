@@ -539,7 +539,11 @@ def _list_library_records(library_paths=None) -> list:
 
 
 def _library_record_for_instance(library_root: Path | list[Path], instance):
-    library_nickname, symbol_name = _symbol_identifier(instance)
+    return library_record_for_symbol(library_root, *_symbol_identifier(instance))
+
+
+def library_record_for_symbol(library_root, library_nickname: str, symbol_name: str):
+    """Match the exact library ID from either KUA or the live IPC client."""
     matches = [
         record
         for record in _list_library_records(library_root)

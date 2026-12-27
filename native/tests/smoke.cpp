@@ -8,6 +8,7 @@
 #include <wx/propgrid/propgrid.h>
 #include <wx/notebook.h>
 #include <chrono>
+#include <cstdlib>
 #include <wx/srchctrl.h>
 #include <algorithm>
 #include <iostream>
@@ -184,6 +185,19 @@ void probe(const char* path)
         document("project", doc, nd);
         document("/root", sheet, ns);
         return 1;
+    };
+    editor.ui_schematic_read_symbol = [](uint64_t, const char*, const char*, const char* uuid,
+                                        KUA_SchematicSymbolVisitor visit, void* context) -> int32_t {
+        if (std::string(uuid) != "x1")
+            return 0;
+        const bool applied = wxFileExists(wxGetHomeDir() + "/applied");
+        const KUA_SymbolFieldView fields[] = {{"KB_PARAM_OUTPUT_VOLTAGE", applied ? "1.8" : "3.3"},
+                                              {"KB_PARAM_ENABLE", "true"},
+                                              {"KB_PROFILE", applied ? "" : "standard"},
+                                              {"KB_LAYOUT", "compact"}};
+        const KUA_SchematicSymbolView symbol{"/tmp/Power stage.kicad_sch", "KBlocks",
+                                             std::getenv("BLOCKS_SYMBOL"), "X1", fields, 4};
+        return visit(&symbol, context);
     };
     editor.ui_selection_observe = [](uint64_t, KUA_UiSelectionEventCallback cb, void* data) {
         selection_callback = cb;

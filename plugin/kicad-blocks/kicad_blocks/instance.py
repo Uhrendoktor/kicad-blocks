@@ -1,8 +1,4 @@
-"""One live facade, addressed by the IPC worker after checking the editor selection.
-
-Only ordinary Python values leave this module. The browser's selected record
-is deliberately absent from the interface.
-"""
+"""Build the same instance model from a KUA snapshot and a live write target."""
 
 import hashlib
 from pathlib import Path
@@ -18,12 +14,29 @@ from .model import (
 )
 
 
-def _identity(record, item):
-    """Invalidate drafts on source changes, local relinking or live symbol edits."""
-    return [
-        str(record.path), record.manifest["block_id"], record.manifest["revision"],
-        hashlib.sha256(item.proto.SerializeToString(deterministic=True)).hexdigest(),
-    ]
+def _field_map(pairs):
+    """Refuse ambiguous facade fields rather than silently selecting the last one."""
+    fields = {}
+    for key, value in pairs:
+        if key == "Block ID" or key.startswith("KB_"):
+            if key in fields:
+                raise ValueError(f"Duplicate block field: {key}")
+            fields[key] = value
+    return fields
+
+
+def read_symbol(symbol, uuid):
+    """Resolve a copied KUA symbol without contacting KiCad or opening a dialog."""
+    if symbol is None:
+        return None
+    if symbol.library != plugin.LIBRARY_NICKNAME and not any(k == "Block ID" for k, _ in symbol.fields):
+        return None
+    if not Path(symbol.root_file).is_absolute():
+        raise ValueError("Save the root schematic before inspecting a block.")
+    record = plugin.local_copy_for_instance(Path(symbol.root_file).parent, uuid)
+    if record is None:
+        record = plugin.library_record_for_symbol(plugin.configured_library_roots(), symbol.library, symbol.name)
+    return snapshot(record, symbol.reference, symbol.fields)
 
 
 def _variant(schematic, item):
@@ -33,10 +46,12 @@ def _variant(schematic, item):
     )
 
 
-def snapshot(record, schematic, item):
+def snapshot(record, reference, pairs):
     """Copy the editable fields and choices, keeping invalid selectors repairable."""
     manifest = record.manifest
-    fields = {str(f.name): str(f.text.value) for f in item.user_fields}
+    fields = _field_map(pairs)
+    if fields.get("Block ID") and fields["Block ID"] != manifest.get("source_block_id", manifest["block_id"]):
+        raise ValueError("This facade belongs to a different block. Check the source link.")
     parameters = manifest.get("parameters", [])
     layouts = plugin._layout_choices(record)
     variants = manifest.get("variants", [])
@@ -50,13 +65,15 @@ def snapshot(record, schematic, item):
     warning = ""
     implementation = ""
     try:
-        resolved = _variant(schematic, item)
-        implementation = resolve_variant_implementation(manifest, resolved)
+        raw = fields.get(VARIANT_FIELD_NAME, "").strip()
+        # The worker expands project and sheet variables in the checked occurrence.
+        implementation = (f"{raw} (resolved on use)" if "${" in raw
+                          else resolve_variant_implementation(manifest, raw))
     except ValueError as exc:
         warning = str(exc)
     return {
-        "identity": _identity(record, item),
-        "title": f"{item.reference} · {record.name}",
+        "identity": [str(record.path), manifest["block_id"], manifest["revision"], fields],
+        "title": f"{reference} · {record.name}",
         "local": bool(manifest.get("local_copy")),
         "source": manifest.get("source_path") or str(record.path),
         "version": str(manifest.get("version", "")),
@@ -121,18 +138,11 @@ def execute(client, schematic, item, request):
     action = request["action"]
     roots = plugin.configured_library_roots()
     project = plugin.project_directory(schematic)
-    try:
-        record = plugin._block_record_for_instance(roots, project, item)
-    except FileNotFoundError:
-        if action == "read" and plugin._symbol_identifier(item)[0] != plugin.LIBRARY_NICKNAME:
-            return {}  # An ordinary KiCad symbol needs no additional UI.
-        raise
-    if action == "read":
-        return {"model": snapshot(record, schematic, item)}
-    if request["identity"] != _identity(record, item):
+    record = plugin._block_record_for_instance(roots, project, item)
+    current = snapshot(record, item.reference, ((f.name, f.text.value) for f in item.user_fields))
+    if request["identity"] != current["identity"]:
         raise ValueError("The symbol or source changed. Refresh before continuing.")
     if action == "apply":
-        current = snapshot(record, schematic, item)
         if current["missing"] or current["values"].keys() != request["values"].keys():
             raise ValueError("The facade fields no longer match the source. Refresh and check its version.")
         fields = _validate(record, schematic, item, request["values"])
@@ -141,7 +151,6 @@ def execute(client, schematic, item, request):
             plugin._write_instance_configuration(schematic, item, changed)
         return {"reload": True, "message": "Configuration applied." if changed else "No changes."}
     if action in ("review", "update"):
-        current = snapshot(record, schematic, item)
         if current["missing"]:
             raise ValueError("Missing facade fields: " + ", ".join(current["missing"]))
         _validate(record, schematic, item, current["values"])

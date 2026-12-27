@@ -7,7 +7,6 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 host, module = sys.argv[1:]
 archive = str(Path(module).with_suffix(".python.zip"))
@@ -31,11 +30,7 @@ with tempfile.TemporaryDirectory() as home:
 
     fields = {"KB_PARAM_OUTPUT_VOLTAGE": "3.3", "KB_PARAM_ENABLE": "true",
               "KB_PROFILE": "standard", "KB_LAYOUT": "compact"}
-    item = SimpleNamespace(
-        reference="X1", proto=SimpleNamespace(SerializeToString=lambda **_: b"x1"),
-        user_fields=[SimpleNamespace(name=k, text=SimpleNamespace(value=v)) for k, v in fields.items()],
-    )
-    model = snapshot(buck, SimpleNamespace(get_project=lambda: None), item)
+    model = snapshot(buck, "X1", fields.items())
     (Path(home) / "model.json").write_text(json.dumps(model))
     # Capture the actual argv and inherited appearance without contacting a live editor.
     recorder = Path(home) / "worker probe"
@@ -49,15 +44,11 @@ with tempfile.TemporaryDirectory() as home:
     request = json.loads((directory / 'request.json').read_text())
     path = Path.home() / 'model.json'
     model = json.loads(path.read_text())
-    if request['action'] == 'apply':
-        assert request['identity'] == model['identity']
-        assert request['values'] == model['values'] | {'KB_PARAM_OUTPUT_VOLTAGE': '1.8', 'KB_PROFILE': ''}
-        model['values'] = request['values']
-        path.write_text(json.dumps(model))
-        reply = {'reload': True, 'message': 'Applied'}
-    else:
-        assert request['action'] == 'read'
-        reply = {'model': model}
+    assert request['action'] == 'apply'  # Selection and refresh must use the SDK only.
+    assert request['identity'] == model['identity']
+    assert request['values'] == model['values'] | {'KB_PARAM_OUTPUT_VOLTAGE': '1.8', 'KB_PROFILE': ''}
+    (Path.home() / 'applied').touch()
+    reply = {'reload': True, 'message': 'Applied'}
     temp = directory / 'reply.tmp'
     temp.write_text(json.dumps(reply))
     temp.rename(directory / 'reply.json')
@@ -69,10 +60,9 @@ with tempfile.TemporaryDirectory() as home:
     )
     recorder.chmod(0o700)
     env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, KICAD_BLOCKS_LIBRARY=str(library),
-               KICAD_BLOCKS_PYTHON=str(recorder))
+               BLOCKS_SYMBOL=buck.manifest["symbol_name"], KICAD_BLOCKS_PYTHON=str(recorder))
     subprocess.run([host, module], env=env, check=True)
-    saved = json.loads((Path(home) / "model.json").read_text())
-    assert saved["values"]["KB_PARAM_OUTPUT_VOLTAGE"] == "1.8"
+    assert (Path(home) / "applied").exists()
     result = Path(home) / "result.json"
     deadline = time.monotonic() + 5
     while not result.exists() and time.monotonic() < deadline:
