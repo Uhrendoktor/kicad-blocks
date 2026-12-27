@@ -325,7 +325,7 @@ def _handle_worker_result(raw_payload):
         if kind == "write":
             try:
                 rows = _worker_result_rows(payload) if isinstance(payload.get("fields"), list) else list(_properties_last_rows)
-            except Exception:
+            except (TypeError, ValueError):
                 rows = list(_properties_last_rows)
             rows.append(("kicad_blocks_cfg_status", "Save failed", error, True))
             _properties_last_rows = list(rows)
@@ -413,6 +413,7 @@ def _start_instance_configuration_write(property_name, proposed_value):
 
 def _handle_property_changed(event_value):
     """Route one native PropertyGrid edit into the validated IPC worker."""
+    global _properties_last_rows
     if not isinstance(event_value, str) or "\t" not in event_value:
         return
     property_name, proposed_value = event_value.split("\t", 1)
