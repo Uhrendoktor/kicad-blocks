@@ -666,6 +666,9 @@ def _instance_configuration_snapshot(
             },
         ))
 
+    # A partial facade must never expose an edit that can only commit
+    # half of a profile expansion or fail while clearing the profile marker.
+    configuration_complete = all(field_name in fields for field_name, _label, _schema in requested)
     rows = []
     for field_name, label, schema in requested:
         field = fields.get(field_name)
@@ -676,7 +679,9 @@ def _instance_configuration_snapshot(
             field_text = getattr(field, "text", None)
             raw = getattr(field_text, "value", "")
             value = "" if raw is None else str(raw)
-            editable = schema.get("kind") == "parameter" or bool(schema.get("choices"))
+            editable = configuration_complete and (
+                schema.get("kind") == "parameter" or bool(schema.get("choices"))
+            )
         rows.append({
             "field_name": field_name,
             "label": label,
