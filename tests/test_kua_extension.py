@@ -1147,3 +1147,128 @@ def test_native_profiles_manager_is_available_for_parameter_only_block(monkeypat
     assert manifest["profiles"][0]["parameters"] == {"GAIN": "0.5"}
     ui.error.assert_not_called()
     browser["on_editor_reset"]()
+
+
+def _project_facade_catalog(tmp_path, block):
+    project_dir = tmp_path / "project"
+    project_dir.mkdir(exist_ok=True)
+    project_file = project_dir / "project.kicad_sch"
+    project_file.touch()
+    catalog = project_dir / ".kicad_blocks" / plugin.LIBRARY_CATALOG_NAME
+    catalog.parent.mkdir(parents=True, exist_ok=True)
+    source = block.path / block.manifest["symbol_file"]
+    catalog.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    return project_file, catalog
+
+
+def test_native_facade_geometry_edits_project_catalog_and_queues_reload(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    project_file, catalog = _project_facade_catalog(tmp_path, block)
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    editor = SimpleNamespace(
+        kind=lambda: "sch",
+        selection=list,
+        path=lambda: str(project_file),
+        sheet_path=lambda: "/root",
+    )
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+
+    ui.choose.side_effect = [0, 2]  # First pin, then Close.
+    ui.prompt.return_value = (True, "1.27, 2.54, 90, 2.54")
+
+    commands = native.Editor.call_args.args[1]
+    assert any(item[0] == "edit-facade" for item in commands)
+    command("edit-facade")
+
+    rows, _digest = plugin._facade_pin_geometry_rows(
+        catalog, block.manifest["symbol_name"]
+    )
+    assert (rows[0]["x"], rows[0]["y"], rows[0]["angle"], rows[0]["length"]) == (
+        "1.27", "2.54", "90", "2.54"
+    )
+    native.launch_worker.assert_called_once()
+    worker_args = native.launch_worker.call_args.args[0]
+    assert worker_args[:2] == ["reload-facade-library", str(project_file)]
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+def test_native_facade_geometry_rejects_external_catalog_change(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    project_file, catalog = _project_facade_catalog(tmp_path, block)
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    editor = SimpleNamespace(
+        kind=lambda: "sch",
+        selection=list,
+        path=lambda: str(project_file),
+        sheet_path=lambda: "/root",
+    )
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+
+    def change_catalog_during_prompt(_title, _message, _initial):
+        catalog.write_text(
+            catalog.read_text(encoding="utf-8") + "\n",
+            encoding="utf-8",
+        )
+        return True, "1.27, 2.54, 90, 2.54"
+
+    ui.choose.side_effect = [0]
+    ui.prompt.side_effect = change_catalog_during_prompt
+
+    before_rows, _before_hash = plugin._facade_pin_geometry_rows(
+        catalog, block.manifest["symbol_name"]
+    )
+    command("edit-facade")
+    after_rows, _after_hash = plugin._facade_pin_geometry_rows(
+        catalog, block.manifest["symbol_name"]
+    )
+    assert after_rows == before_rows
+    ui.error.assert_called_once()
+    assert "catalog changed outside" in ui.error.call_args.args[0].casefold()
+    browser["on_editor_reset"]()
+
+
+def test_facade_library_reload_worker_checks_active_schematic_identity(monkeypatch, tmp_path):
+    project_file = tmp_path / "project.kicad_sch"
+    project_file.touch()
+    other_file = tmp_path / "other.kicad_sch"
+    other_file.touch()
+
+    class Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def get_schematic(self):
+            return object()
+
+    class KiCadFactory:
+        def __new__(cls, **_kwargs):
+            return Client()
+
+    monkeypatch.setitem(sys.modules, "kipy", SimpleNamespace(KiCad=KiCadFactory))
+    worker = runpy.run_path(str(ROOT / "native" / "ipc_worker.py"))
+    monkeypatch.setattr(plugin, "_active_sheet_source", lambda *_args: (project_file, None))
+    monkeypatch.setattr(plugin, "project_directory", lambda _schematic: tmp_path)
+    reloads = []
+    monkeypatch.setattr(
+        plugin,
+        "_reload_symbol_library",
+        lambda client, nickname: reloads.append(nickname) or True,
+    )
+
+    worker["run"]("reload-facade-library", str(project_file))
+    assert reloads == [plugin.LIBRARY_NICKNAME]
+
+    reloads.clear()
+    with pytest.raises(RuntimeError, match="active schematic changed"):
+        worker["run"]("reload-facade-library", str(other_file))
+    assert reloads == []
