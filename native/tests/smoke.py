@@ -28,9 +28,29 @@ with tempfile.TemporaryDirectory() as home:
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
         "from pathlib import Path\n"
-        "result = Path.home() / 'result.tmp'\n"
-        "result.write_text(json.dumps([os.environ['KUA_APPEARANCE'], *sys.argv[1:]]))\n"
-        "result.rename(result.with_suffix('.json'))\n"
+        "args = sys.argv[1:]\n"
+        "calls = Path.home() / 'calls.jsonl'\n"
+        "with calls.open('a', encoding='utf-8') as stream:\n"
+        "    stream.write(json.dumps(args) + '\\n')\n"
+        "if len(args) > 2 and args[2] == 'read-instance-configuration':\n"
+        "    payload = {\n"
+        "        'request_id': args[6], 'ok': True, 'document_path': args[3],\n"
+        "        'sheet_path': args[4], 'item_uuid': args[5],\n"
+        "        'block_name': 'Buck Converter', 'block_id': 'test-block-id',\n"
+        "        'revision': 'a' * 64,\n"
+        "        'fields': [\n"
+        "            {'field_name': 'KB_VARIANT', 'label': 'Implementation variant', 'value': 'variant-default'},\n"
+        "            {'field_name': 'KB_PARAM_FREQUENCY', 'label': 'Parameter · Frequency', 'value': '250 kHz'},\n"
+        "        ],\n"
+        "    }\n"
+        "    output = Path(args[7])\n"
+        "    temporary = output.with_name(output.name + '.tmp')\n"
+        "    temporary.write_text(json.dumps(payload), encoding='utf-8')\n"
+        "    temporary.replace(output)\n"
+        "else:\n"
+        "    result = Path.home() / 'result.tmp'\n"
+        "    result.write_text(json.dumps([os.environ['KUA_APPEARANCE'], *args]))\n"
+        "    result.rename(result.with_suffix('.json'))\n"
     )
     recorder.chmod(0o700)
     env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, KICAD_BLOCKS_LIBRARY=str(library),
@@ -47,3 +67,10 @@ with tempfile.TemporaryDirectory() as home:
         "-E", archive, "place", "/tmp/Power stage.kicad_sch", "/root", "root-sheet-symbol", str(buck.path),
         buck.manifest["block_id"], buck.manifest["revision"], "",
     ], args
+    calls = [json.loads(line) for line in (Path(home) / "calls.jsonl").read_text().splitlines()]
+    configuration = next(call for call in calls if call[2] == "read-instance-configuration")
+    assert configuration[:6] == [
+        "-E", archive, "read-instance-configuration", "/tmp/Power stage.kicad_sch",
+        "/root", "root-sheet-symbol",
+    ], configuration
+    assert len(configuration) == 8 and configuration[6] and configuration[7].endswith(".json"), configuration
