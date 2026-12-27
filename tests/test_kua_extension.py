@@ -162,6 +162,15 @@ def test_instance_configuration_snapshot_only_returns_declared_fields(monkeypatc
     }
     assert all("must-not-leak" not in repr(item) for item in snapshot["fields"])
 
+    instance.user_fields = [
+        field for field in instance.user_fields
+        if field.name != plugin.PROFILE_FIELD_NAME
+    ]
+    incomplete = plugin._instance_configuration_snapshot(
+        object(), tmp_path, [], "SELECTED-INSTANCE"
+    )
+    assert all(not field["editable"] for field in incomplete["fields"])
+
 
 def test_configuration_field_edits_expand_profile_and_validate_typed_values(monkeypatch):
     layouts = [
