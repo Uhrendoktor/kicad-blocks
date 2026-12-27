@@ -109,7 +109,7 @@ def run(action, filename, sheet_path="", selection="", *choice):
     """
     path = Path(filename)
     if action == "place-imported-layout":
-        from kicad_blocks.pcb_action import main as place_layout
+        from kicad_blocks.pcb_action import run_native_placement as place_layout
         # The third positional argument is the stable placement ID returned by
         # the previous worker round-trip after the native wx chooser is shown.
         return place_layout(expected_board=path, placement_id=sheet_path or None)
