@@ -35,7 +35,6 @@ from .model import (
     PROFILE_FIELD_NAME,
     VARIANT_FIELD_NAME,
     parameter_field_name,
-    normalize_parameters,
     resolve_parameter_values,
     resolve_profile_configuration,
     resolve_variant_implementation,
@@ -733,13 +732,15 @@ def _configuration_updates_for_field(
             updates[parameter_field_name(parameter_name)] = str(normalized)
     elif field_name == LAYOUT_FIELD_NAME:
         value = value.strip()
-        choices = {
-            str(item.get("id") or item.get("name") or "").casefold()
-            for item in layouts
-        }
-        if not value or value.casefold() not in choices:
+        choices = {}
+        for item in layouts:
+            identifier = str(item.get("id") or item.get("name") or "")
+            if identifier:
+                choices[identifier.casefold()] = identifier
+        selected_layout = choices.get(value.casefold())
+        if not selected_layout:
             raise ValueError("Select one of the declared PCB layout alternatives.")
-        updates = {LAYOUT_FIELD_NAME: value}
+        updates = {LAYOUT_FIELD_NAME: selected_layout}
     elif field_name.startswith(PARAMETER_FIELD_PREFIX):
         parameter_name = field_name[len(PARAMETER_FIELD_PREFIX):]
         definitions = {str(item.get("name", "")): item for item in parameters}

@@ -202,6 +202,8 @@ def _write_instance_configuration_request(
     snapshot = None
     updates: dict[str, str] = {}
     block_name = ""
+    actual_block_id = ""
+    actual_revision = ""
     write_committed = False
     save_error = None
     try:
@@ -213,11 +215,20 @@ def _write_instance_configuration_request(
             instance = plugin._selected_symbol(schematic)
             block = plugin._block_record_for_instance(library_roots, project_dir, instance)
             manifest = block.manifest
-            if (
-                str(manifest.get("block_id") or "") != expected_block_id
-                or str(manifest.get("revision") or "") != expected_revision
-            ):
-                raise RuntimeError("The selected block library revision changed. Refresh Properties before editing.")
+            actual_block_id = str(manifest.get("block_id") or "")
+            actual_revision = str(manifest.get("revision") or "")
+            payload.update({"block_id": actual_block_id, "revision": actual_revision})
+            if actual_block_id != expected_block_id or actual_revision != expected_revision:
+                snapshot = plugin._instance_configuration_snapshot(
+                    schematic, project_dir, library_roots, selected[0]
+                )
+                payload.update(snapshot)
+                # The manifest identity is authoritative for optimistic concurrency.
+                payload["block_id"] = actual_block_id
+                payload["revision"] = actual_revision
+                raise RuntimeError(
+                    "The selected block library revision changed. The configuration was not saved."
+                )
             block_name = str(getattr(block, "name", "") or "")
             snapshot = plugin._instance_configuration_snapshot(
                 schematic, project_dir, library_roots, selected[0]
@@ -291,6 +302,10 @@ def _write_instance_configuration_request(
             payload["error"] = str(error)[:4096]
             if snapshot is not None:
                 payload.update(snapshot)
+            if actual_block_id:
+                # A best-effort snapshot must not overwrite the live manifest version.
+                payload["block_id"] = actual_block_id
+                payload["revision"] = actual_revision
     _write_configuration_result(target, payload)
 
 
