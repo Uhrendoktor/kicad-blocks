@@ -1,5 +1,5 @@
 // Exercise the packaged extension through KUA's production loader. Only the
-// editor frame and one copied schematic-item identity come from this standalone wx app.
+// editor frame and copied schematic selection identities come from this standalone wx app.
 // This host maps KUA's AUI calls to a frame sizer; live KiCad owns the real manager.
 #include "python_bridge.hpp"
 #include <wx/wx.h>
@@ -447,6 +447,7 @@ void probe(const char* path)
     place->GetEventHandler()->ProcessEvent(placeClick);
     plugin.editor(plugin.instance, nullptr);
     wxYield();
+    check(selection_callback == nullptr, "Selection observer survived editor reset");
     check(bar->GetMenuCount() == 0, "Menu survived reset");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane remained attached after editor reset");
     check(wxWindow::FindWindowByName("kicad.blocks.library", frame) == nullptr,
@@ -454,6 +455,7 @@ void probe(const char* path)
 
     plugin.editor(plugin.instance, &context);
     wxYield();
+    check(selection_callback != nullptr, "Selection observer was not restored after editor reset");
     check(bar->GetMenuCount() == 1, "Menu was not recreated after editor reset");
     auto* recreated_menu = bar->GetMenu(0);
     const int recreated_id = recreated_menu->FindItem("Browse and place blocks");
@@ -469,6 +471,7 @@ void probe(const char* path)
 
     plugin.shutdown(plugin.instance);
     wxYield();
+    check(selection_callback == nullptr, "Selection observer survived extension shutdown");
     check(bar->GetMenuCount() == 0, "Menu survived shutdown");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane survived extension shutdown");
 }
