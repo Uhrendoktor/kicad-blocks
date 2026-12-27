@@ -27,6 +27,11 @@ constexpr uint64_t kManagerHandle = 303;
 wxFrame* frame;
 wxAuiManager* dock_manager;
 wxPanel* browser_panel;
+KUA_UiCanvasInputCallback canvas_input_callback{};
+void* canvas_input_user_data{};
+std::uint64_t canvas_subscription_count{};
+std::uint64_t canvas_unsubscription_count{};
+constexpr std::uint64_t kCanvasSubscription = 404;
 
 void check(bool ok, const char* message)
 {
@@ -34,6 +39,26 @@ void check(bool ok, const char* message)
         std::cerr << message << '\n';
         std::exit(1);
     }
+}
+
+std::uint64_t subscribe_canvas_input(std::uint64_t editor_frame, KUA_UiCanvasInputCallback callback, void* user_data)
+{
+    if (editor_frame != kEditorHandle || !callback || !user_data || canvas_input_callback)
+        return 0;
+    canvas_input_callback = callback;
+    canvas_input_user_data = user_data;
+    ++canvas_subscription_count;
+    return kCanvasSubscription;
+}
+
+std::int32_t unsubscribe_canvas_input(std::uint64_t token)
+{
+    if (token != kCanvasSubscription || !canvas_input_callback)
+        return -1;
+    canvas_input_callback = nullptr;
+    canvas_input_user_data = nullptr;
+    ++canvas_unsubscription_count;
+    return 1;
 }
 
 int document(const std::string& value, char* out, uint32_t capacity)
@@ -173,12 +198,16 @@ void probe(const char* path)
     docking.ui_aui_detach_pane = aui_detach_pane;
     docking.ui_aui_pane_show = aui_show_pane;
     docking.ui_aui_update = aui_update;
+    KUA_GraphicsApi graphics{};
+    graphics.ui_canvas_input_subscribe = subscribe_canvas_input;
+    graphics.ui_canvas_input_unsubscribe = unsubscribe_canvas_input;
     KUA_HostApi host{};
     host.abi_version = KUA_EXTENSION_ABI_V1;
     host.core = &core;
     host.windows = &windows;
     host.editor = &editor;
     host.docking = &docking;
+    host.graphics = &graphics;
     host.editor_kind = KUA_EDITOR_SCHEMATIC;
     NativeModule module(path);
     auto getter = reinterpret_cast<KUA_GetExtensionApi>(module.symbol("KUA_GetExtension"));
@@ -190,6 +219,12 @@ void probe(const char* path)
     const KUA_EditorContext context{KUA_EDITOR_SCHEMATIC, kEditorHandle};
     auto* bar = frame->GetMenuBar();
     plugin.editor(plugin.instance, &context);
+    check(canvas_subscription_count == 1 && canvas_input_callback,
+          "Blocks did not subscribe to native canvas input");
+    KUA_UiCanvasInputEvent unhandled_event{};
+    unhandled_event.event_kind = KUA_UI_CANVAS_RIGHT_DOWN;
+    check(canvas_input_callback(kEditorHandle, &unhandled_event, canvas_input_user_data) == 0,
+          "Blocks consumed a canvas event that should pass through");
     check(bar->GetMenuCount() == 1, "Missing menu");
     auto* menu = bar->GetMenu(0);
     int id = menu->FindItem("Browse and place blocks");
@@ -254,6 +289,8 @@ void probe(const char* path)
     place->GetEventHandler()->ProcessEvent(placeClick);
     plugin.editor(plugin.instance, nullptr);
     wxYield();
+    check(canvas_unsubscription_count == 1 && !canvas_input_callback,
+          "Canvas input subscription survived editor reset");
     check(bar->GetMenuCount() == 0, "Menu survived reset");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane remained attached after editor reset");
     check(wxWindow::FindWindowByName("kicad.blocks.library", frame) == nullptr,
@@ -261,6 +298,8 @@ void probe(const char* path)
 
     plugin.editor(plugin.instance, &context);
     wxYield();
+    check(canvas_subscription_count == 2 && canvas_input_callback,
+          "Canvas input subscription was not recreated after editor reset");
     check(bar->GetMenuCount() == 1, "Menu was not recreated after editor reset");
     auto* recreated_menu = bar->GetMenu(0);
     const int recreated_id = recreated_menu->FindItem("Browse and place blocks");
@@ -276,6 +315,8 @@ void probe(const char* path)
 
     plugin.shutdown(plugin.instance);
     wxYield();
+    check(canvas_unsubscription_count == 2 && !canvas_input_callback,
+          "Canvas input subscription survived extension shutdown");
     check(bar->GetMenuCount() == 0, "Menu survived shutdown");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane survived extension shutdown");
 }
