@@ -97,6 +97,7 @@ struct Browser final
     wxWeakRef<wxButton> manage;
     wxWeakRef<wxButton> publish;
     wxWeakRef<wxButton> place;
+    wxWeakRef<wxButton> configure;
 
     explicit Browser(wxPanel* parent, const Send& send) : panel(parent)
     {
@@ -172,6 +173,10 @@ struct Browser final
         publish = button(actions, "Publish", "Publish changes and refresh compatible instances", [send] {
             send("publish", "");
         });
+        configure = button(actions, "Configure instance",
+                           "Edit the selected block's profile, variant, parameters and PCB layout", [send] {
+                               send("configure-instance", "");
+                           });
         actions->AddStretchSpacer();
         place = button(actions, "Place block", "Register the facade and place it in Eeschema", [send] {
             send("place", "");
@@ -239,6 +244,13 @@ struct Browser final
         if (auto* control = publish.get())
             control->Enable(has_implementations);
     }
+
+    /** @brief Enable configuration only for exactly one selected schematic symbol. */
+    void selection(int count, int symbols) const
+    {
+        if (auto* control = configure.get())
+            control->Enable(count == 1 && symbols == 1);
+    }
 };
 
 /**
@@ -300,6 +312,8 @@ class Editor final
     wxWeakRef<wxMenu> menu;
     std::unique_ptr<Browser> browser;
     std::vector<kua::property_grid_event_binding_token> property_grid_bindings;
+    int selection_count{};
+    int selected_symbol_count{};
 
     static constexpr const char* kInstancePropertiesCategory = "KBlocks_Instance_Properties";
 
@@ -529,6 +543,7 @@ class Editor final
 
         try {
             browser = std::make_unique<Browser>(panel, send);
+            browser->selection(selection_count, selected_symbol_count);
             if (docking.update(*manager) != kua::aui_operation_result::applied)
                 throw std::runtime_error("KiCad could not lay out the Blocks browser controls");
         } catch (...) {
@@ -644,6 +659,10 @@ class Editor final
     /** @brief Enable native menu actions based on the copied current selection summary. */
     void selection(int count, int symbols, bool sheet)
     {
+        selection_count = count;
+        selected_symbol_count = symbols;
+        if (browser)
+            browser->selection(count, symbols);
         if (!frame)
             return;
         for (const auto& [key, item] : items) {

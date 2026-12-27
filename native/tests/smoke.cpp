@@ -536,6 +536,22 @@ void probe(const char* path)
     wxYield();
     auto* panel = wxWindow::FindWindowByName("kicad.blocks.library", frame);
     check(panel && panel == browser_panel && panel->IsShown(), "Missing docked browser panel");
+    auto* configure = wxWindow::FindWindowByLabel("Configure instance", panel);
+    check(configure && configure->IsEnabled(),
+          "Configure instance was not enabled for one selected schematic symbol");
+    selected_items = {
+        {"selected-block-symbol", "SCH_SYMBOL", "root-document-uuid", "/root"},
+        {"other-symbol", "SCH_SYMBOL", "root-document-uuid", "/root"},
+    };
+    notify_selection_changed();
+    check(!configure->IsEnabled(),
+          "Configure instance remained enabled for a multi-selection");
+    selected_items = {{"selected-block-symbol", "SCH_SYMBOL", "root-document-uuid", "/root"}};
+    notify_selection_changed();
+    check(configure->IsEnabled(),
+          "Configure instance did not re-enable for one selected schematic symbol");
+    wxCommandEvent configureClick(wxEVT_BUTTON, configure->GetId());
+    configure->GetEventHandler()->ProcessEvent(configureClick);
     const auto& attached = dock_manager->GetPane(panel);
     check(attached.IsOk() && attached.IsDocked() && attached.IsShown() &&
               attached.dock_direction == wxAUI_DOCK_LEFT,
