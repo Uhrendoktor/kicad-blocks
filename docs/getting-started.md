@@ -6,12 +6,12 @@ Choose one integration. Both share the same library format, instance fields and 
 
 | Component | Who starts it | Purpose |
 | --- | --- | --- |
-| [KUA manifest](../native/kua-plugin.toml) and [browser.cpp](../native/browser.cpp) | KUA loads one Blocks shared library into the editor | The library owns the wxWidgets menu and browser and exposes them to Python through pybind11. |
+| [KUA manifest](../native/kua-plugin.toml) and [browser.cpp](../native/browser.cpp) | KUA loads one Blocks shared library into the editor | The library owns the wxWidgets menu and attaches a KUA-tracked browser panel to the editor's existing AUI manager; pybind11 exposes its native controls as a plugin-specific Python type. |
 | [extension.py](../native/extension.py) | KUA imports this single Python entry for the editor | Handles editor events, search, selection and command dispatch. It imports `kua` inside KiCad. |
 | [ipc_worker.py](../native/ipc_worker.py) | KUA starts the packaged worker for one IPC command | Runs in another process so KiCad’s GUI thread can serve IPC. It verifies the target document and uses `kipy`. The build gives it the name `__main__.py` inside the private archive. |
 | [IPC manifest](../plugin/kicad-blocks/plugin.json) | KiCad’s external plugin manager, if you install the IPC integration | Five small action scripts dispatch to the same [Python package](../plugin/kicad-blocks/kicad_blocks/__init__.py). Each toolbar or menu action needs a script because KiCad passes manifest arguments to the interpreter before the script path. |
 
-Launch actions from KiCad. The KUA build bundles the Python code and its locked pure-Python dependencies beside the shared library. There is no separate Python plugin to register. The packaged worker has no access to the editor’s in-process `kua` module.
+Launch actions from KiCad. The browser is a native dockable pane; closing it hides the pane, and **Blocks → Browse and place blocks** shows it again. The KUA build bundles the Python code and its locked pure-Python dependencies beside the shared library. There is no separate Python plugin to register. The packaged worker has no access to the editor’s in-process `kua` module.
 
 ## Check the supported environment
 

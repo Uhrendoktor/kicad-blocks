@@ -2,6 +2,16 @@
 
 KiCad Blocks separates a circuit's reusable implementation from the symbol that appears in a consuming project's schematic. This page explains that boundary and the consequences for variants, local copies, nested dependencies, and PCB layouts.
 
+## Native UI and Python service boundary
+
+The KUA integration keeps editor ownership, application logic, and KiCad IPC in separate layers:
+
+- `native/browser.cpp` creates the **Blocks** menu and a KUA-tracked wxWidgets panel. The panel is attached to the editor's existing `wxAuiManager` as a movable, resizable, dockable pane. Closing the pane hides it; the menu action shows the same pane again. Editor reset detaches the pane before asking KUA to destroy the tracked window.
+- `native/extension.py` runs in the editor-scoped Python subinterpreter. It owns the filtered library-record snapshot and business-layer references, while the native binding owns the actual controls. Only copied strings and stable identifiers cross the C++/Python boundary.
+- `native/ipc_worker.py` runs one command in a separate process. The editor must keep servicing its own IPC server, so the GUI thread must not wait for a request to that server. Before changing the design, the worker rechecks the active document path, hierarchy sheet instance, selected item UUIDs, block ID, and library revision.
+
+The worker is not a general-purpose socket bridge and does not receive native pointers or KUA handles. The Python package remains the authority for block formats, repository operations, validation, variants, publication, and PCB policy. The native layer supplies the editor-owned UI and the narrow host integration required to invoke those operations safely.
+
 ## Facade and implementation
 
 A block has two main parts:

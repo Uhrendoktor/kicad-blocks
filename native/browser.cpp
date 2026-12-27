@@ -33,6 +33,7 @@
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -248,9 +249,14 @@ class Editor final
     kua::editor_frame_handle editor_frame;
     kua::aui_manager_handle browser_manager;
     kua::window_handle browser_panel_handle;
+    wxWeakRef<wxMenu> menu;
     std::unique_ptr<Browser> browser;
 
-    /** @brief Create, register and attach the native panel to the current editor's AUI manager. */
+    /**
+     * @brief Create, register and attach the native panel to the current editor's AUI manager.
+     * @details The panel remains host-tracked while docked or hidden. The editor's existing manager owns only its
+     * docking relationship; KUA's window registry remains responsible for native window lifetime.
+     */
     void create_browser()
     {
         auto* owner = frame.get();
@@ -353,7 +359,7 @@ class Editor final
         }
         if (!frame->GetMenuBar()->Append(owned.get(), "&Blocks"))
             throw std::runtime_error("Cannot attach Blocks menu");
-        (void)owned.release();
+        menu = owned.release();
     }
 
     /** @brief Detach and destroy this editor's native pane, then remove its Blocks menu. */
@@ -381,15 +387,15 @@ class Editor final
         browser_manager = {};
 
         auto* bar = frame ? frame->GetMenuBar() : nullptr;
-        if (bar) {
+        if (bar && menu) {
             for (size_t i = 0; i < bar->GetMenuCount(); ++i) {
-                if (bar->GetMenu(i)->GetMenuItems().size() != 0 &&
-                    bar->GetMenu(i)->GetTitle() == "&Blocks") {
+                if (bar->GetMenu(i) == menu) {
                     delete bar->Remove(i);
                     break;
                 }
             }
         }
+        menu = nullptr;
         items.clear();
         frame = nullptr;
     }
