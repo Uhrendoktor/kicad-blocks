@@ -661,11 +661,7 @@ def _instance_configuration_snapshot(
             f"Parameter · {label}",
             {
                 "kind": "parameter",
-                "parameter": {
-                    "name": parameter_name,
-                    "type": str(parameter.get("type", "string")),
-                    "default": str(parameter.get("default", "")),
-                },
+                "parameter": dict(parameter),
             },
         ))
 
