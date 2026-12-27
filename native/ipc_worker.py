@@ -165,10 +165,15 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
         raise ValueError(f"Unknown catalog action {action!r}")
 
 
-if __name__ == "__main__":
+def main(argv=None):
+    """Run one worker command and report failures without opening a GUI window."""
     try:
-        run(*sys.argv[1:])
-    except Exception as error:  # noqa: BLE001 - catch at the UI boundary.
-        from kicad_blocks.pcb_action import _show_error
-        _show_error(error, title="KiCad Blocks")
-        sys.exit(1)
+        run(*(sys.argv[1:] if argv is None else argv))
+    except Exception as error:  # noqa: BLE001 - keep failures inside the worker boundary.
+        print(f"KiCad Blocks worker failed: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
