@@ -55,8 +55,13 @@ def on_editor_created():
             for label, help_text, action, _ in group
         ]
     )
-    _ui = _native.Editor(on_command, commands)
+    _ui = _native.Editor(on_command, on_property_changing, commands)
     on_selection_changed()
+
+
+def on_property_changing(property_name, proposed_value):
+    """Fail closed until the validated asynchronous write path is enabled."""
+    return False
 
 
 def _start_instance_configuration_read(editor, item):
@@ -68,23 +73,23 @@ def _start_instance_configuration_read(editor, item):
     item_uuid = str(item.uuid)
     if not path or not Path(path).is_absolute():
         _ui.configuration_fields([
-            ("kicad_blocks_cfg_status", "Configuration", "Save the schematic to view instance configuration.")
+            ("kicad_blocks_cfg_status", "Configuration", "Save the schematic to view instance configuration.", True)
         ])
         return
     item_sheet_path = str(getattr(item, "sheet_path", "") or "")
     if not item_sheet_path:
         _ui.configuration_fields([
-            ("kicad_blocks_cfg_status", "Configuration", "The selected item is on the root-sheet instance, whose path is unavailable to the IPC worker.")
+            ("kicad_blocks_cfg_status", "Configuration", "The selected item is on the root-sheet instance, whose path is unavailable to the IPC worker.", True)
         ])
         return
     if not sheet_path or item_sheet_path != sheet_path:
         _ui.configuration_fields([
-            ("kicad_blocks_cfg_status", "Configuration", "The selected item is not on the active sheet instance.")
+            ("kicad_blocks_cfg_status", "Configuration", "The selected item is not on the active sheet instance.", True)
         ])
         return
     if not document_uuid or not item_uuid:
         _ui.configuration_fields([
-            ("kicad_blocks_cfg_status", "Configuration", "The selected symbol identity is unavailable.")
+            ("kicad_blocks_cfg_status", "Configuration", "The selected symbol identity is unavailable.", True)
         ])
         return
 
@@ -142,7 +147,7 @@ def _worker_result_rows(payload):
         if len(field_name) > 96 or not label or len(label) > 256 or len(value.encode("utf-8")) > 8192:
             raise ValueError("The configuration worker returned a field outside the supported bounds.")
         digest = hashlib.sha256(field_name.encode("utf-8")).hexdigest()[:20]
-        rows.append((f"kicad_blocks_cfg_{digest}", label, value))
+        rows.append((f"kicad_blocks_cfg_field_{digest}", label, value, True))
 
     block_name = payload.get("block_name")
     block_id = payload.get("block_id")
@@ -150,13 +155,14 @@ def _worker_result_rows(payload):
     if all(isinstance(item, str) and item for item in (block_name, block_id, revision)):
         if len(block_name.encode("utf-8")) > 8192 or len(block_id) > 256 or len(revision) > 256:
             raise ValueError("The configuration worker returned invalid block identity metadata.")
-        rows.append(("kicad_blocks_cfg_block", "Block", block_name))
-        rows.append(("kicad_blocks_cfg_revision", "Library revision", revision[:12]))
+        rows.append(("kicad_blocks_cfg_block", "Block", block_name, True))
+        rows.append(("kicad_blocks_cfg_revision", "Library revision", revision[:12], True))
     if not rows:
         rows.append((
             "kicad_blocks_cfg_status",
             "Configuration",
             "This block has no declared variant, profile, layout or parameter fields.",
+            True,
         ))
     return rows
 
@@ -194,20 +200,20 @@ def _handle_worker_result(raw_payload):
         or str(payload.get("item_uuid", "")).casefold() != expected["item_uuid"]
     ):
         _ui.configuration_fields([
-            ("kicad_blocks_cfg_status", "Configuration", "The worker result did not match the active selection.")
+            ("kicad_blocks_cfg_status", "Configuration", "The worker result did not match the active selection.", True)
         ])
         return
 
     if payload.get("ok") is not True:
         error = str(payload.get("error") or "Could not read the selected block configuration.")[:2048]
-        _ui.configuration_fields([("kicad_blocks_cfg_status", "Configuration", error)])
+        _ui.configuration_fields([("kicad_blocks_cfg_status", "Configuration", error, True)])
         return
 
     try:
         _ui.configuration_fields(_worker_result_rows(payload))
     except Exception as error:  # noqa: BLE001 - contain untrusted worker data at the UI boundary.
         _ui.configuration_fields([
-            ("kicad_blocks_cfg_status", "Configuration", str(error)[:2048])
+            ("kicad_blocks_cfg_status", "Configuration", str(error)[:2048], True)
         ])
 
 
