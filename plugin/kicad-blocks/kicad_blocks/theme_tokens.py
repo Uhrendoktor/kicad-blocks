@@ -56,27 +56,20 @@ _PALETTES: dict[str, dict[str, str]] = {
     },
 }
 _DARK_VALUES = {"dark", "true", "1", "yes", "on"}
-_LIGHT_VALUES = {"light", "false", "0", "no", "off"}
 
 
 def resolve_theme(theme: str | bool | None = None) -> str:
-    """Resolve an explicit palette or use the stable light fallback.
+    """Use an explicit override, then KUA's native appearance, then light.
 
-    KiCad's active palette is resolved by the plugin through its IPC settings
-    directory before this helper is called. A standalone/test host can choose
-    a palette through KICAD_BLOCKS_THEME; this pure module intentionally does
-    not probe operating-system or desktop-environment APIs.
+    Standalone IPC actions have no in-process host. Avoid reading KiCad
+    settings or guessing control colors from a schematic canvas.
     """
-    requested = (
-        str(theme).strip().casefold()
-        if theme is not None
-        else os.environ.get(THEME_ENVIRONMENT_VARIABLE, "system").strip().casefold()
-    )
-    if requested in _DARK_VALUES:
-        return "dark"
-    if requested in _LIGHT_VALUES:
-        return "light"
-    return "light"
+    if theme is None:
+        theme = os.environ.get(THEME_ENVIRONMENT_VARIABLE, "system")
+    requested = str(theme).strip().casefold()
+    if requested == "system":
+        requested = os.environ.get("KUA_APPEARANCE", "light")
+    return "dark" if requested in _DARK_VALUES else "light"
 
 
 def palette_for_theme(theme: str | bool | None = None) -> dict[str, str]:

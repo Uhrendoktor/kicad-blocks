@@ -1,11 +1,6 @@
-"""Standalone KiCad schematic action: open the selected block implementation."""
+"""KiCad IPC action for open-implementation."""
 
-
-def main():
-    from kicad_blocks.plugin import open_selected_implementation_action
-
-    open_selected_implementation_action()
-
+from kicad_blocks.plugin import run_action
 
 if __name__ == "__main__":
-    main()
+    run_action("open-implementation")

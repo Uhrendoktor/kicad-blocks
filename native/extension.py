@@ -1,5 +1,10 @@
-"""Per-editor KUA entry point. Keep repository objects on the Python side."""
+"""KUA imports this module once per editor. It is the only Python plugin entry.
 
+The native binding owns windows and calls on_command on the editor thread.
+Only copied document and block identities cross into the IPC worker.
+"""
+
+import os
 from pathlib import Path
 
 import kua
@@ -120,4 +125,8 @@ def _dispatch(action, value):
         args.extend([str(_selected.path), _selected.manifest["block_id"],
                      _selected.manifest["revision"], value])
     # Never block the KiCad GUI thread on a request to its own IPC server.
-    _native.launch(str(Path(__file__).parent), args)
+    interpreter = os.environ.get("KICAD_BLOCKS_PYTHON")
+    if interpreter:
+        _native.launch_worker(args, python=interpreter)
+    else:
+        _native.launch_worker(args)

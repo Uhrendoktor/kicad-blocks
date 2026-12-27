@@ -476,10 +476,10 @@ def main() -> None:
                 "Plugin metadata must retain the CPython 3.12 minimum; the requirements select the matching supported ABI wheel."
             )
         expected_schematic_actions = {
-            "open-hub": ("entrypoints/action_hub.py", False),
-            "manage-library": ("entrypoints/browse_blocks.py", True),
-            "create-block": ("entrypoints/create_block.py", True),
-            "open-implementation": ("entrypoints/open_implementation.py", True),
+            "open-hub": ("action_hub.py", False),
+            "manage-library": ("browse_blocks.py", True),
+            "create-block": ("create_block.py", True),
+            "open-implementation": ("open_implementation.py", True),
         }
         expected_action_ids = set(expected_schematic_actions) | {"place-imported-layout"}
         if {item["identifier"] for item in manifest["actions"]} != expected_action_ids:
@@ -517,7 +517,6 @@ def main() -> None:
             raise FileNotFoundError(
                 f"Installed PCB Editor action entrypoint is missing: {pcb_entrypoint}"
             )
-        hub_entrypoint = installed_plugin / expected_schematic_actions["open-hub"][0]
         installed_requirements = (installed_plugin / "requirements.txt").read_text(encoding="utf-8")
         abi = target_interpreter["abi"]
         expected_wheel_url = (
@@ -726,11 +725,11 @@ def main() -> None:
                     flush=True,
                 )
 
-            # Run the installed entrypoint's deterministic GUI smoke mode.
+            # Exercise the installed UI through the managed Python interpreter.
             # It builds the actual Tk widgets and asserts all three groups and
             # all task buttons without depending on X11 window-manager PIDs.
             hub_probe = subprocess.run(
-                [str(env_python), str(hub_entrypoint), "--smoke-test"],
+                [str(env_python), str(ROOT / "tests" / "probe_installed_hub.py"), str(installed_plugin)],
                 env=env,
                 capture_output=True,
                 text=True,

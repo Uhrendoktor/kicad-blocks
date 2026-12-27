@@ -89,111 +89,11 @@ def _load_tkinter() -> None:
     simpledialog = simpledialog_module
 
 
-def _theme_color_is_dark(value: object) -> bool | None:
-    """Classify a KiCad theme RGB color by perceptual luminance."""
-    text = str(value or "").strip()
-    hex_match = re.fullmatch(r"#?([0-9a-fA-F]{6})", text)
-    if hex_match:
-        raw = hex_match.group(1)
-        rgb = [int(raw[index:index + 2], 16) for index in (0, 2, 4)]
-    else:
-        rgb_match = re.fullmatch(r"rgba?\(\s*([^)]+)\s*\)", text, re.IGNORECASE)
-        if not rgb_match:
-            return None
-        try:
-            rgb = [float(part.strip()) for part in rgb_match.group(1).split(",")[:3]]
-        except ValueError:
-            return None
-        if len(rgb) != 3 or any(not math.isfinite(channel) for channel in rgb):
-            return None
-        rgb = [max(0.0, min(255.0, channel)) for channel in rgb]
-
-    linear = []
-    for channel in rgb:
-        normalized = channel / 255.0
-        linear.append(
-            normalized / 12.92
-            if normalized <= 0.04045
-            else ((normalized + 0.055) / 1.055) ** 2.4
-        )
-    luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
-    return luminance < 0.45
-
-
-def _system_prefers_dark_theme(kicad=None) -> bool | None:
-    """Read Eeschema's active KiCad color theme through the IPC-reported settings path.
-
-    KiCad does not expose a dedicated stable theme getter. KiCad 11's get_paths()
-    supplies the running installation's user-settings path; Eeschema stores its
-    selected theme in eeschema.json and custom palettes in colors/<theme>.json.
-    Missing/older IPC support falls back to the native Tk appearance.
-    """
-    override = os.environ.get("KICAD_BLOCKS_THEME", "system").strip().casefold()
-    if override in {"dark", "true", "1", "yes", "on"}:
-        return True
-    if override in {"light", "false", "0", "no", "off"}:
-        return False
-    if kicad is None:
-        return None
-
-    try:
-        from kipy.proto.common.types import PathType
-
-        paths = kicad.get_paths()
-        settings_directory = paths.get(PathType.PATH_USER_SETTINGS)
-        if not settings_directory:
-            return None
-        settings_path = Path(settings_directory)
-        eeschema_settings = json.loads(
-            (settings_path / "eeschema.json").read_text(encoding="utf-8")
-        )
-        theme_name = str(
-            (eeschema_settings.get("appearance") or {}).get("color_theme") or ""
-        ).strip()
-        if not theme_name:
-            return None
-        # KiCad's built-in default schematic canvas is light and has no user
-        # palette file. Custom and installed themes are read from the reported
-        # settings directory, without guessing an OS-specific config location.
-        if theme_name in {"_builtin_default", "_builtin_classic"}:
-            return False
-
-        theme_reference = Path(theme_name).expanduser()
-        if theme_reference.is_absolute():
-            # KiCad may persist a fully qualified path for a theme imported
-            # from outside the normal user colors directory.
-            theme_path = theme_reference
-        else:
-            # A plain theme identifier is resolved only below KiCad's
-            # IPC-reported settings directory. Reject traversal and nested
-            # relative paths instead of probing an unrelated filesystem path.
-            if len(theme_reference.parts) != 1 or theme_reference.name in {"", ".", ".."}:
-                return None
-            filename = (
-                theme_reference.name
-                if theme_reference.suffix.casefold() == ".json"
-                else f"{theme_reference.name}.json"
-            )
-            theme_path = settings_path / "colors" / filename
-        theme = json.loads(theme_path.read_text(encoding="utf-8"))
-        schematic_colors = theme.get("schematic") or {}
-        background = (
-            schematic_colors.get("background")
-            or schematic_colors.get("sheet_background")
-        )
-        return _theme_color_is_dark(background)
-    except (AttributeError, ImportError, KeyError, OSError, TypeError, ValueError):
-        LOG.debug("Could not read the active KiCad color theme; retaining native Tk colors", exc_info=True)
-        return None
-
-
-def _configure_tk_theme(root, kicad=None) -> None:
-    """Apply the shared slate theme while respecting KiCad's active color theme."""
-    dark = _system_prefers_dark_theme(kicad)
+def _configure_tk_theme(root):
+    """Keep Tk optional for the in-process extension and headless workflows."""
     from .theme import apply_tk_theme
 
-    selected = "dark" if dark is True else "light" if dark is False else None
-    return apply_tk_theme(root, selected)
+    return apply_tk_theme(root)
 
 
 def _auto_hide_scrollbar(master, **options):
@@ -2252,7 +2152,7 @@ def _edit_facade_symbol(
 
     _load_tkinter()
     dialog = tk.Toplevel(parent) if parent is not None else tk.Toplevel()
-    _configure_tk_theme(dialog, kicad)
+    _configure_tk_theme(dialog)
     dialog._kicad_ui_screen_id = "facade-editor"
     dialog._kicad_ui_contract_id = "facade-editor.window"
     dialog.title(f"Facade pin layout — {record.name}")
@@ -3253,7 +3153,6 @@ def _save_block_variants(
     record, variants: list[dict], *, default_variant=_KEEP_DEFAULT_VARIANT
 ) -> None:
     """Publish implementation variants and the explicitly selected default."""
-    import json
     import shutil
 
     from .model import slugify
@@ -3433,7 +3332,6 @@ def _save_block_layouts(
     layout_implementations: dict[str, list[str]] | None = None,
 ):
     """Copy PCB assets and atomically save non-empty implementation associations."""
-    import json
     import shutil
 
     from .model import slugify
@@ -6091,12 +5989,6 @@ def _show_library_browser(
     window.bind("<FocusIn>", lambda _event: selection_changed(), add="+")
     search_entry.focus_set()
 
-def run_library_browser() -> None:
-    """Launch the all-libraries functional-block browser."""
-    run_action("manage-library")
-
-
-
 def _field_value(instance, field_name: str) -> str:
     for field in getattr(instance, "user_fields", ()):
         if str(getattr(field, "name", "")) == field_name:
@@ -6190,11 +6082,6 @@ def _open_selected_block_implementation(root, schematic, kicad, project_dir, par
         )
         LOG.info("%s: %s", "Block Implementation", detail)
     return process
-
-
-def open_selected_implementation_action() -> None:
-    """Standalone compatibility entry point for the selected block action."""
-    run_action("open-implementation")
 
 
 def _export_recursive_bom(root: Path | list[Path], parent, schematic=None, project_dir: Path | None = None) -> None:
@@ -6951,7 +6838,7 @@ def _show_action_hub(
     library_paths: list[Path] | None = None,
 ):
     """Show the legacy grouped panel with live selection-aware action states."""
-    _configure_tk_theme(root, kicad)
+    _configure_tk_theme(root)
     root._kicad_ui_screen_id = "task-hub"
     root.title("KiCad Blocks — Legacy Tasks")
 
@@ -7218,7 +7105,6 @@ def run_action(action: str, *, editor_window_id: str | None = None, client=None,
         from kipy import KiCad
 
         kicad = client if client is not None else KiCad()
-        _configure_tk_theme(root, kicad)
         if action == "open-hub":
             schematic = kicad.get_schematic()
             project_dir = project_directory(schematic) if schematic is not None else None
@@ -7330,8 +7216,3 @@ def run_action(action: str, *, editor_window_id: str | None = None, client=None,
     finally:
         with contextlib.suppress(tk.TclError):
             root.destroy()
-
-
-def run() -> None:
-    """Compatibility entry point for older manager installations."""
-    run_action("manage-library")

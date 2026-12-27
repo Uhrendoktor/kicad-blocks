@@ -226,23 +226,6 @@ class Editor
     }
 };
 
-// The GUI thread must be free to serve IPC. Execute the staged zipapp with
-// separate arguments, never a shell or a network listener.
-void launch(const std::string& archive, const Strings& arguments)
-{
-    wxString python;
-    if (!wxGetEnv("KICAD_BLOCKS_PYTHON", &python))
-        python = wxString::FromUTF8(BLOCKS_PYTHON);
-    std::vector<std::wstring> values{python.ToStdWstring(), L"-E", wxString::FromUTF8(archive).ToStdWstring()};
-    for (const auto& value : arguments)
-        values.push_back(wxString::FromUTF8(value).ToStdWstring());
-    std::vector<const wchar_t*> argv;
-    for (const auto& value : values)
-        argv.push_back(value.c_str());
-    argv.push_back(nullptr);
-    if (!wxExecute(argv.data(), wxEXEC_ASYNC))
-        throw std::runtime_error("Cannot start the Blocks IPC interpreter");
-}
 } // namespace
 
 void kua_bind_plugin(py::module_& module)
@@ -255,5 +238,4 @@ void kua_bind_plugin(py::module_& module)
         .def("details", &Editor::details)
         .def("error", &Editor::error)
         .def("close", &Editor::close);
-    module.def("launch", &launch);
 }

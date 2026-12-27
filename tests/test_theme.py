@@ -45,6 +45,14 @@ def test_system_theme_uses_deterministic_light_fallback_without_kicad_settings()
         assert resolve_theme() == "light"
 
 
+def test_kua_provides_appearance_unless_user_overrides_it():
+    with patch.dict(os.environ, {"KUA_APPEARANCE": "dark", THEME_ENVIRONMENT_VARIABLE: "system"}):
+        assert resolve_theme() == "dark"
+        assert resolve_theme("light") == "light"
+        os.environ[THEME_ENVIRONMENT_VARIABLE] = "light"
+        assert resolve_theme() == "light"
+
+
 def test_palette_returns_independent_semantic_color_maps():
     light = palette_for_theme("light")
     dark = palette_for_theme("dark")

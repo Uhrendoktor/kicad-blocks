@@ -167,10 +167,10 @@ class BlockModelTests(unittest.TestCase):
             "place-imported-layout": ["pcb"],
         }
         expected_entrypoints = {
-            "open-hub": "entrypoints/action_hub.py",
-            "manage-library": "entrypoints/browse_blocks.py",
-            "create-block": "entrypoints/create_block.py",
-            "open-implementation": "entrypoints/open_implementation.py",
+            "open-hub": "action_hub.py",
+            "manage-library": "browse_blocks.py",
+            "create-block": "create_block.py",
+            "open-implementation": "open_implementation.py",
             "place-imported-layout": "place_imported_layout.py",
         }
         expected_buttons = {
