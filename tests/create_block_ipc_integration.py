@@ -551,6 +551,7 @@ def main() -> None:
             # The saved test component is the source baseline for the
             # subsequent assertion that block creation never edits the source.
             original_files[parent_path] = parent_path.read_bytes()
+            original_files[project_path] = project_path.read_bytes()
 
             schematic.clear_selection()
             schematic.add_to_selection([component])
