@@ -538,7 +538,7 @@ void probe(const char* path)
         if (name.rfind("kicad_blocks_cfg_", 0) == 0) {
             ++configuration_row_count;
             saw_variant = saw_variant || value == "variant-default";
-            saw_parameter = saw_parameter || value == "250 kHz";
+            saw_parameter = saw_parameter || value == "250";
             saw_block_name = saw_block_name || value == "Buck Converter";
             saw_revision = saw_revision || value == "aaaaaaaaaaaa";
             if (name.rfind("kicad_blocks_cfg_field_", 0) == 0) {
