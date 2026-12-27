@@ -70,7 +70,7 @@ def _select(record):
     manifest = record.manifest
     summary = "\n\n".join(filter(None, (
         record.name, manifest.get("description"), plugin._block_overview_text(record),
-        f"Library · {record.path.parent.name}\nVersion {manifest['version']}  ·  {manifest['revision'][:12]}",
+        f"Version {manifest['version']}  ·  Revision {manifest['revision'][:12]}",
     )))
     default = manifest.get("default_variant")
     variants = [item["value"] for item in manifest.get("variants", []) if item["value"] != default]

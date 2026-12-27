@@ -5,7 +5,7 @@ include(FetchContent)
 # Import the SDK helpers only. FETCHCONTENT_SOURCE_DIR_KUA selects a local checkout.
 FetchContent_Declare(kua
     GIT_REPOSITORY https://github.com/Uhrendoktor/kicad-unstable-api.git
-    GIT_TAG 6b2a31a9f5d061491037ebf2c9ab80d2d4495cb6
+    GIT_TAG ddbd2e06adbc6046c1943b3183e911adc4d99ae5
     SOURCE_SUBDIR cmake)
 FetchContent_MakeAvailable(kua)
 include("${kua_SOURCE_DIR}/cmake/KuaPythonExtensions.cmake")

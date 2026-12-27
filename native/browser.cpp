@@ -82,6 +82,7 @@ struct Browser final : wxDialog
         records = new wxListBox(this, wxID_ANY);
         records->Bind(wxEVT_LISTBOX, [send](wxCommandEvent& e) { send("select", std::to_string(e.GetSelection())); });
         summary = new wxTextCtrl(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
+        summary->SetMargins(gap, gap);
         center->Add(records, 2, wxEXPAND | wxRIGHT, gap);
         center->Add(summary, 3, wxEXPAND);
         body->Add(center, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);

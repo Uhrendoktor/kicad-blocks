@@ -50,15 +50,17 @@ def _property(instance: list, name: str) -> list:
 
 
 class STUSB4500ReferenceTests(unittest.TestCase):
-    def _generate(self, directory: str) -> tuple[str, list, dict[str, list]]:
-        path = generate_reference_schematic(Path(directory) / "reference.kicad_sch")
-        content = path.read_text(encoding="utf-8")
-        tree = parse_sexpr(content)
-        return content, tree, _instance_map(tree)
+    @classmethod
+    def setUpClass(cls) -> None:
+        """All assertions inspect the same read-only, CLI-exportable circuit."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = generate_reference_schematic(Path(directory) / "reference.kicad_sch")
+            cls.content = path.read_text(encoding="utf-8")
+        cls.tree = parse_sexpr(cls.content)
+        cls.instances = _instance_map(cls.tree)
 
     def test_block_has_only_explicit_hierarchical_interfaces_and_no_globals(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-interfaces-") as temporary:
-            content, tree, _ = self._generate(temporary)
+        content, tree = self.content, self.tree
 
         self.assertNotIn("(global_label", content)
         hierarchical = {
@@ -89,8 +91,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertNotIn('(global_label "CC2"', content)
 
     def test_vsys_is_a_separate_system_input_not_ground(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-vsys-") as temporary:
-            content, _, instances = self._generate(temporary)
+        content, instances = self.content, self.instances
 
         self.assertIn('(hierarchical_label "VSYS" (shape input)', content)
         self.assertNotIn('(global_label "VSYS"', content)
@@ -104,8 +105,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertIn("U1", instances)
 
     def test_parent_level_mcu_and_output_connectors_are_not_inside_the_block(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-parent-io-") as temporary:
-            content, _, instances = self._generate(temporary)
+        content, instances = self.content, self.instances
 
         for reference in ("J2", "J10", "R3", "R5", "R6"):
             self.assertNotIn(reference, instances)
@@ -117,8 +117,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertIn('(hierarchical_label "VSNK" (shape output)', content)
 
     def test_left_to_right_functional_modules_are_explicit(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-zones-") as temporary:
-            content, _tree, instances = self._generate(temporary)
+        content, instances = self.content, self.instances
 
         titles = (
             "USB-C PORT / CC PROTECTION",
@@ -147,8 +146,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_address_straps_are_separate_and_reset_stays_with_controller(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-address-") as temporary:
-            content, tree, instances = self._generate(temporary)
+        content, tree, instances = self.content, self.tree, self.instances
 
         for reference in ("R51", "R52", "R53", "R54"):
             self.assertIn(reference, instances)
@@ -175,8 +173,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_back_to_back_pmos_midpoint_is_directly_wired_to_r10(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-pmos-link-") as temporary:
-            content, tree, _instances = self._generate(temporary)
+        content, tree = self.content, self.tree
 
         dsu, pins = _wire_networks(tree)
         t4 = pins[("T4", "3")]["point"]
@@ -188,8 +185,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertNotIn('(label "FET_MID"', content)
 
     def test_power_path_groups_switch_discharge_and_vsnk_protection(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-power-stages-") as temporary:
-            content, tree, instances = self._generate(temporary)
+        content, tree, instances = self.content, self.tree, self.instances
 
         self.assertIn('(text_box "BACK-TO-BACK PMOS SWITCH"', content)
         self.assertIn('(text_box "VSNK BULK PROTECTION"', content)
@@ -229,8 +225,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_vbus_conditioning_groups_are_explained(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-vbus-groups-") as temporary:
-            content, tree, _ = self._generate(temporary)
+        content, tree = self.content, self.tree
 
         text_by_uuid = {
             str(_direct(node, "uuid")[1]): str(node[1])
@@ -245,8 +240,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertIn("VBUS MONITOR / FILTER", content)
 
     def test_resistor_values_are_centered_inside_their_symbol_bodies(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-resistor-fields-") as temporary:
-            _, _, instances = self._generate(temporary)
+        instances = self.instances
 
         resistor_refs = ("R1", "R2", "R4", "R10", "R11", "R13", "R51", "R52", "R53", "R54", "R55")
         for reference in resistor_refs:
@@ -269,8 +263,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_j1_and_u1_fields_are_close_and_inside_their_groups(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-fields-") as temporary:
-            _, _, instances = self._generate(temporary)
+        instances = self.instances
 
         j1 = _direct(instances["J1"], "at")
         for field_name in ("Reference", "Value"):
@@ -295,8 +288,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertLess(abs(float(r55[2]) - float(u1[2])), 15.0)
 
     def test_group_descriptions_and_source_evidence_are_generated(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-group-descriptions-") as temporary:
-            content, tree, instances = self._generate(temporary)
+        content, tree, instances = self.content, self.tree, self.instances
 
         text_by_uuid = {
             str(_direct(node, "uuid")[1]): str(node[1])
@@ -321,8 +313,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertNotIn("DATASHEET-BASED REFERENCE", content)
 
     def test_no_label_glyph_is_replaced_by_a_global_label(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-no-globals-") as temporary:
-            content, _, _ = self._generate(temporary)
+        content = self.content
 
         self.assertEqual(content.count("(global_label"), 0)
         self.assertIn('(hierarchical_label "GND" (shape passive)', content)
@@ -330,8 +321,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_regulator_decouplers_use_direct_wires_not_pin_labels(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-u1-top-labels-") as temporary:
-            content, tree, _ = self._generate(temporary)
+        content, tree = self.content, self.tree
 
         local_labels = {str(node[1]) for node in _all(tree, "label")}
         self.assertNotIn("VREG_1V2", local_labels)
@@ -341,8 +331,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_bulk_protection_frame_is_derived_from_member_components(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-bulk-frame-") as temporary:
-            _content, tree, instances = self._generate(temporary)
+        tree, instances = self.tree, self.instances
 
         zone_uuid = _uid("graphic:rectangle:zone:vbus-bulk")
         zone = next(
@@ -360,8 +349,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_internal_nets_and_hierarchical_vsnk_scope_are_consistent(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-local-nets-") as temporary:
-            content, tree, _ = self._generate(temporary)
+        content, tree = self.content, self.tree
 
         labels = {str(node[1]) for node in _all(tree, "label")}
         hierarchical = {str(node[1]) for node in _all(tree, "hierarchical_label")}
@@ -378,8 +366,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_decoupler_ground_uses_one_physical_hierarchical_port(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-shared-gnd-") as temporary:
-            content, tree, _instances = self._generate(temporary)
+        content, tree = self.content, self.tree
         dsu, pins = _wire_networks(tree)
         c2 = pins[("C2", "2")]["point"]
         c3 = pins[("C3", "2")]["point"]
@@ -395,8 +382,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertNotIn('(label "GND"', content)
 
     def test_controller_bypass_caps_are_repositioned_for_short_c1_route(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-bypass-layout-") as temporary:
-            _content, tree, instances = self._generate(temporary)
+        tree, instances = self.tree, self.instances
         u1_x = float(_direct(instances["U1"], "at")[1])
         self.assertAlmostEqual(float(_direct(instances["C1"], "at")[1]), u1_x + 5.08, places=3)
         self.assertAlmostEqual(float(_direct(instances["C2"], "at")[1]), u1_x + 15.24, places=3)
@@ -408,15 +394,13 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertEqual(dsu.find(c1), dsu.find(u1))
 
     def test_back_to_back_fets_are_condensed(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-compact-fets-") as temporary:
-            _content, _tree, instances = self._generate(temporary)
+        instances = self.instances
         t4_x = float(_direct(instances["T4"], "at")[1])
         t1_x = float(_direct(instances["T1"], "at")[1])
         self.assertAlmostEqual(t1_x - t4_x, 25.40, places=3)
 
     def test_vbus_filtered_nodes_use_local_labels_without_crossing_d4(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-vbus-filter-") as temporary:
-            content, tree, instances = self._generate(temporary)
+        content, tree, instances = self.content, self.tree, self.instances
 
         filtered_labels = [
             node for node in _all(tree, "label")
@@ -444,8 +428,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_esd_array_ground_faces_down_and_cc_labels_remain_visible(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-esd-labels-") as temporary:
-            content, tree, instances = self._generate(temporary)
+        content, tree, instances = self.content, self.tree, self.instances
 
         self.assertEqual(float(_direct(instances["D1"], "at")[3]), 270.0)
         self.assertEqual(float(_direct(instances["C1"], "at")[3]), 180.0)
@@ -457,8 +440,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_cc2_route_uses_only_valid_orthogonal_segments(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-cc-routing-") as temporary:
-            _content, tree, _ = self._generate(temporary)
+        tree = self.tree
 
         for wire in _all(tree, "wire"):
             coordinates = [
@@ -473,8 +455,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
             )
 
     def test_kicad_text_justification_uses_only_supported_directions(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-justify-") as temporary:
-            content, tree, _ = self._generate(temporary)
+        content, tree = self.content, self.tree
 
         self.assertNotIn("(justify center", content)
         for node in _all(tree, "justify"):
@@ -486,8 +467,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
                 )
 
     def test_all_generated_wires_are_two_point_orthogonal_segments(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-wires-") as temporary:
-            _content, tree, _ = self._generate(temporary)
+        tree = self.tree
 
         wires = _all(tree, "wire")
         self.assertTrue(wires)
@@ -507,8 +487,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_decouplers_are_directly_wired_to_u1_supply_pins(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-decouplers-") as temporary:
-            _content, tree, _instances = self._generate(temporary)
+        tree = self.tree
 
         labels = {str(node[1]) for node in _all(tree, "label")}
         self.assertNotIn("VREG_1V2", labels)
@@ -516,8 +495,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertEqual(check_schematic_style(tree), [])
 
     def test_every_local_label_name_is_reused(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-label-reuse-") as temporary:
-            _content, tree, _instances = self._generate(temporary)
+        tree = self.tree
 
         uses: dict[str, int] = {}
         for label in _all(tree, "label"):
@@ -530,8 +508,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         )
 
     def test_native_title_block_and_functional_groups_are_used(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-header-") as temporary:
-            content, tree, _instances = self._generate(temporary)
+        content, tree = self.content, self.tree
 
         title_block = _direct(tree, "title_block")
         self.assertIsNotNone(title_block)
@@ -552,8 +529,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_component_origins_are_derived_from_group_constraints(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-group-layout-") as temporary:
-            _content, _tree, instances = self._generate(temporary)
+        instances = self.instances
 
         for group in SCHEMATIC_GROUPS:
             layout = group["layout"]
@@ -593,8 +569,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertEqual(delta("C10", "D11"), (0.0, 25.40))
 
     def test_functional_frames_are_derived_and_packed_with_constant_spacing(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-frame-overlap-") as temporary:
-            _content, tree, _instances = self._generate(temporary)
+        tree = self.tree
 
         frames = {}
         for group in SCHEMATIC_GROUPS:
@@ -627,8 +602,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_d50_t1_t4_fields_stay_close_to_visible_symbol_bodies(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-field-clearance-") as temporary:
-            _content, _tree, instances = self._generate(temporary)
+        instances = self.instances
 
         d50 = _direct(instances["D50"], "at")
         for field_name, dx, dy in (("Reference", 0.0, -3.81), ("Value", 0.0, 5.08)):
@@ -654,8 +628,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
                 )
 
     def test_c1_ground_port_is_routed_sideways_clear_of_supply_wire(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-c1-gnd-clearance-") as temporary:
-            _content, tree, instances = self._generate(temporary)
+        tree, instances = self.tree, self.instances
 
         origin = _direct(instances["C1"], "at")
         label = next(
@@ -672,8 +645,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertEqual(check_schematic_style(tree), [])
 
     def test_r51_r52_use_populated_values_with_dnp_flags(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-dnp-") as temporary:
-            _, _, instances = self._generate(temporary)
+        instances = self.instances
 
         for reference in ("R51", "R52"):
             instance = instances[reference]
@@ -687,8 +659,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         self.assertTrue(all(rule["name"] and rule["description"] for rule in STYLE_RULES.values()))
 
     def test_label_glyph_wire_overlap_is_a_dedicated_error(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-label-overlap-") as temporary:
-            _content, tree, _instances = self._generate(temporary)
+        tree = self.tree.copy()
 
         label = next(
             node for node in _all(tree, "label")
@@ -712,8 +683,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
         )
 
     def test_native_text_boxes_have_uniform_padding_and_style_audit_passes(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-style-audit-") as temporary:
-            _content, tree, _ = self._generate(temporary)
+        tree = self.tree
 
         self.assertEqual(_all(tree, "text"), [])
         self.assertGreater(len(_all(tree, "text_box")), 0)
@@ -724,8 +694,7 @@ class STUSB4500ReferenceTests(unittest.TestCase):
 
 
     def test_r55_ground_label_stub_remains_local_and_does_not_cross_cc2(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="stusb4500-u1-gnd-cc2-") as temporary:
-            _content, tree, instances = self._generate(temporary)
+        tree, instances = self.tree, self.instances
         u1 = _direct(instances["U1"], "at")
         r55 = _direct(instances["R55"], "at")
         self.assertAlmostEqual(float(r55[1]), float(u1[1]) - 22.86, places=3)

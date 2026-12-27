@@ -42,6 +42,16 @@ class DocumentationValidationTests(unittest.TestCase):
         self.assertTrue(any("missing heading anchor #missing-section" in item for item in errors))
         self.assertTrue(any("local target does not exist: missing.md" in item for item in errors))
 
+    def test_checks_reference_links_tables_and_duplicate_heading_anchors(self):
+        errors = self._validate(
+            "# `First` step\n# First step\n\n"
+            "| Page | Code |\n| --- | --- |\n"
+            "| [jump](#first-step-1) | `[example](absent.md)` |\n"
+            "| [read][guide] | reference |\n\n[guide]: missing_(topic).md\n"
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("missing_(topic).md", errors[0])
+
     def test_requires_alt_text_for_markdown_and_html_images(self):
         errors = self._validate(
             "![ ](diagram.png)\n"

@@ -135,7 +135,7 @@ jobs:
           python3 -m venv "${RUNNER_TEMP}/kicad-blocks-venv"
           PY="${RUNNER_TEMP}/kicad-blocks-venv/bin/python"
           "$PY" -m pip install --upgrade pip
-          "$PY" -m pip install pytest ruff resvg_py pillow platformdirs 'lark>=1.3,<2' xa11y==0.16.0
+          "$PY" -m pip install -r docs/requirements.txt pytest ruff resvg_py pillow platformdirs 'lark>=1.3,<2' xa11y==0.16.0
           "$PY" --version
           "$PY" -m pip --version
 
@@ -220,7 +220,7 @@ jobs:
 
       - name: Validate documentation links and images
         shell: bash
-        run: python3 scripts/validate_docs.py
+        run: "${RUNNER_TEMP}/kicad-blocks-venv/bin/python scripts/validate_docs.py"
 
       - name: Verify generated UI screen inventory
         shell: bash

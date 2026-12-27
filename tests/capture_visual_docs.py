@@ -834,6 +834,9 @@ def main() -> int:
 
     import tempfile
 
+    # Xvfb starts with its pointer centered over the forms. Keep hover help
+    # out of the documentation captures without changing production controls.
+    subprocess.run([find_executable("xdotool"), "mousemove", "0", "0"], check=True)
     with tempfile.TemporaryDirectory(prefix="kicad-blocks-visual-docs-") as temporary:
         library = Path(temporary) / "library"
         sensor = create_block(

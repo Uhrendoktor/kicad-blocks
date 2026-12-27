@@ -15,7 +15,7 @@ from kicad_blocks.model import parse_pins
 from kicad_blocks.repository import create_block
 
 with tempfile.TemporaryDirectory() as home:
-    library = Path(home) / "Library"
+    library = Path(home) / "Power stages"
     buck = create_block(
         library, "Buck Converter", parse_pins("VIN:input, GND:passive, VOUT:output"),
         description="Step down a 12 V supply to a regulated 3.3 V rail.",

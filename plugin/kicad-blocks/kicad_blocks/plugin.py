@@ -736,6 +736,7 @@ def _show_selected_block_configuration(
             section,
             textvariable=profile_var,
             values=list(profile_labels),
+            width=min(44, max(map(len, profile_labels))),
             state="readonly",
         )
         profile_combo._kicad_ui_contract_id = "instance-configuration.profile"
@@ -6860,7 +6861,7 @@ def _show_action_hub(
     ).pack(anchor="w", pady=(0, 2))
     ttk.Label(
         outer,
-        text="Legacy compatibility panel · use the Functional Block Library for create, place, and publish.",
+        text="Choose a task for the active sheet or selected block.",
         style="Muted.TLabel",
         wraplength=680,
     ).pack(anchor="w", pady=(0, 7))
