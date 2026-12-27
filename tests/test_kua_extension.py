@@ -195,7 +195,7 @@ def test_open_implementation_uses_the_checked_occurrence_without_tk(monkeypatch,
 
 
 def test_native_worker_delivers_choices_without_worker_ui(monkeypatch, tmp_path):
-    editor = SimpleNamespace(kind=lambda: "pcb", selection=lambda: [])
+    editor = SimpleNamespace(kind=lambda: "pcb", selection=list)
     kinds = SimpleNamespace(schematic="sch", pcb="pcb")
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
