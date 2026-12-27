@@ -262,8 +262,19 @@ void probe(const char* path)
 
     plugin.editor(plugin.instance, &context);
     wxYield();
-    check(bar->GetMenuCount() == 1 && dock_manager->GetAllPanes().GetCount() == 1,
-          "Browser pane could not be recreated after editor reset");
+    check(bar->GetMenuCount() == 1, "Menu was not recreated after editor reset");
+    auto* recreated_menu = bar->GetMenu(0);
+    const int recreated_id = recreated_menu->FindItem("Browse and place blocks");
+    check(recreated_id != wxNOT_FOUND, "Recreated menu is missing the browser action");
+    wxCommandEvent recreate_click(wxEVT_MENU, recreated_id);
+    recreated_menu->GetEventHandler()->ProcessEvent(recreate_click);
+    wxYield();
+    auto* recreated_panel = wxWindow::FindWindowByName("kicad.blocks.library", frame);
+    check(recreated_panel && recreated_panel == browser_panel && recreated_panel->IsShown(),
+          "Recreated menu did not lazily create and show a new browser pane");
+    check(dock_manager->GetAllPanes().GetCount() == 1,
+          "Recreated browser did not create exactly one AUI pane");
+
     plugin.shutdown(plugin.instance);
     wxYield();
     check(bar->GetMenuCount() == 0, "Menu survived shutdown");
