@@ -164,13 +164,14 @@ struct Browser final : wxDialog
 };
 
 /**
- * @brief Per-editor owner of the Blocks menu and its modeless browser.
+ * @brief Per-editor coordinator for the Blocks menu and modeless browser.
  *
- * The frame, browser and menu are observed through wxWeakRef so editor/frame
- * teardown does not leave dereferenceable stale wxWidgets pointers. The menu
- * is attached to KiCad's existing menu bar; close() removes and destroys it
- * only when that frame and attachment are still live. The wxWidgets thread
- * owns every method on this facade.
+ * KiCad's menu bar owns the attached wxMenu, and the editor frame owns the
+ * parented Browser dialog. This coordinator tracks them through wxWeakRef so
+ * editor/frame teardown does not leave dereferenceable stale wxWidgets
+ * pointers. close() destroys the browser and detaches/destroys the menu only
+ * while the corresponding frame and attachment are still live. The
+ * wxWidgets thread owns every method on this facade.
  */
 class Editor
 {
@@ -189,8 +190,10 @@ class Editor
      * @param commands Stable action keys with their user-visible labels and
      * help strings.
      *
-     * The current editor frame is borrowed from KUA. This object owns the
-     * Blocks menu only while it is attached to that frame's menu bar.
+     * The current editor frame is borrowed from KUA. Its menu bar takes
+     * ownership of the Blocks menu after Append succeeds; the frame also
+     * owns the parented modeless browser. This object coordinates those
+     * native lifetimes without owning the wxWidgets objects itself.
      */
     Editor(const py::function& callback, const std::vector<Command>& commands) : send(native_editor::callback(callback))
     {
