@@ -80,6 +80,7 @@ def test_execute_returns_authoritative_snapshot_when_library_revision_changes(mo
     with pytest.raises(instance_service.StaleInstanceError, match="Library changed") as caught:
         instance_service.execute(None, object(), SimpleNamespace(reference="U1", user_fields=[]), request)
 
+    assert caught.value.reason == "Library changed"
     assert caught.value.snapshot is live
 
 
@@ -95,6 +96,7 @@ def test_execute_fails_closed_when_live_library_cannot_be_resolved(monkeypatch, 
     with pytest.raises(instance_service.StaleInstanceError, match="Library changed or unavailable") as caught:
         instance_service.execute(None, object(), SimpleNamespace(reference="U1", user_fields=[]), request)
 
+    assert caught.value.reason == "Library changed or unavailable"
     assert caught.value.snapshot is None
 
 
@@ -114,13 +116,22 @@ def test_ipc_worker_serializes_live_stale_snapshot(monkeypatch, tmp_path):
     )
 
     def stale(*_args):
-        raise instance_service.StaleInstanceError("Library changed", snapshot=live)
+        raise instance_service.StaleInstanceError(
+            "The symbol or source changed. Refresh before continuing.",
+            snapshot=live,
+            reason="Library changed",
+        )
 
     monkeypatch.setattr(instance_service, "execute", stale)
     ipc_worker._properties_request(directory, Path("/project.kicad_sch"), "/root", "symbol-uuid")
 
     result = json.loads((directory / "reply.json").read_text(encoding="utf-8"))
-    assert result == {"stale": True, "message": "Library changed", "snapshot": live}
+    assert result == {
+        "stale": True,
+        "message": "The symbol or source changed. Refresh before continuing.",
+        "reason": "Library changed",
+        "snapshot": live,
+    }
 
 
 def test_inspector_replaces_stale_draft_with_current_schema(monkeypatch, tmp_path):
@@ -135,7 +146,12 @@ def test_inspector_replaces_stale_draft_with_current_schema(monkeypatch, tmp_pat
 
     directory = tempfile.TemporaryDirectory(dir=tmp_path)
     Path(directory.name, "reply.json").write_text(
-        json.dumps({"stale": True, "message": "Library changed", "snapshot": live}),
+        json.dumps({
+            "stale": True,
+            "message": "The symbol or source changed. Refresh before continuing.",
+            "reason": "Library changed",
+            "snapshot": live,
+        }),
         encoding="utf-8",
     )
     inspector.pending = (directory, key, time.monotonic())
@@ -162,7 +178,11 @@ def test_inspector_clears_old_schema_when_library_is_unavailable(tmp_path):
 
     directory = tempfile.TemporaryDirectory(dir=tmp_path)
     Path(directory.name, "reply.json").write_text(
-        json.dumps({"stale": True, "message": "Library changed or unavailable"}),
+        json.dumps({
+            "stale": True,
+            "message": "The symbol or source changed. Refresh before continuing.",
+            "reason": "Library changed or unavailable",
+        }),
         encoding="utf-8",
     )
     inspector.pending = (directory, key, time.monotonic())
