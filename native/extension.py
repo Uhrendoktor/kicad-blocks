@@ -332,7 +332,7 @@ def _launch(args):
 def _poll_workers():
     """Deliver completed worker results through native KUA-owned UI surfaces."""
 
-    global _workers, _selected
+    global _selected
     pending = []
     queued_launches = []
     for directory, result_file, started, args in _workers:
@@ -399,7 +399,7 @@ def _poll_workers():
         finally:
             directory.cleanup()
 
-    _workers = pending
+    _workers[:] = pending
     for arguments in queued_launches:
         _launch(arguments)
     if (pending or queued_launches) and _ui is not None:
