@@ -613,3 +613,89 @@ def test_plugin_startup_removes_only_stale_configuration_result_files(monkeypatc
     assert not stale.exists()
     assert fresh.exists()
     assert unrelated.exists()
+
+
+def test_instance_configuration_writer_uses_one_commit_and_restores_on_failure(monkeypatch):
+    fields = {
+        plugin.VARIANT_FIELD_NAME: SimpleNamespace(text=SimpleNamespace(value="low")),
+        plugin.parameter_field_name("frequency"): SimpleNamespace(text=SimpleNamespace(value="100")),
+    }
+    instance = SimpleNamespace(reference="U1", user_fields=[
+        SimpleNamespace(name=name, text=field.text) for name, field in fields.items()
+    ])
+    commit = object()
+    schematic = SimpleNamespace(
+        begin_commit=Mock(return_value=commit),
+        push_commit=Mock(),
+        save=Mock(),
+        drop_commit=Mock(),
+    )
+    update = Mock()
+    monkeypatch.setattr(plugin, "_update_schematic_item_checked", update)
+
+    updates = {
+        plugin.VARIANT_FIELD_NAME: "high",
+        plugin.parameter_field_name("frequency"): "250",
+    }
+    plugin._write_instance_configuration(schematic, instance, updates)
+
+    assert [field.text.value for field in instance.user_fields] == ["high", "250"]
+    schematic.begin_commit.assert_called_once_with()
+    update.assert_called_once_with(schematic, instance)
+    schematic.push_commit.assert_called_once_with(commit, "Configure KiCad block instance")
+    schematic.save.assert_called_once_with()
+    schematic.drop_commit.assert_not_called()
+
+    failed_fields = {
+        plugin.VARIANT_FIELD_NAME: SimpleNamespace(text=SimpleNamespace(value="high")),
+        plugin.parameter_field_name("frequency"): SimpleNamespace(text=SimpleNamespace(value="250")),
+    }
+    failed_instance = SimpleNamespace(reference="U1", user_fields=[
+        SimpleNamespace(name=name, text=field.text) for name, field in failed_fields.items()
+    ])
+    failed_commit = object()
+    failed_schematic = SimpleNamespace(
+        begin_commit=Mock(return_value=failed_commit),
+        push_commit=Mock(),
+        save=Mock(),
+        drop_commit=Mock(),
+    )
+    monkeypatch.setattr(
+        plugin,
+        "_update_schematic_item_checked",
+        Mock(side_effect=RuntimeError("KiCad rejected the item update")),
+    )
+
+    with pytest.raises(RuntimeError, match="rejected the item update"):
+        plugin._write_instance_configuration(failed_schematic, failed_instance, updates)
+
+    assert [field.text.value for field in failed_instance.user_fields] == ["high", "250"]
+    failed_schematic.begin_commit.assert_called_once_with()
+    failed_schematic.drop_commit.assert_called_once_with(failed_commit)
+    failed_schematic.push_commit.assert_not_called()
+    failed_schematic.save.assert_not_called()
+
+
+def test_instance_configuration_writer_rejects_missing_fields_before_commit():
+    instance = SimpleNamespace(
+        reference="U1",
+        user_fields=[
+            SimpleNamespace(
+                name=plugin.VARIANT_FIELD_NAME,
+                text=SimpleNamespace(value="low"),
+            )
+        ],
+    )
+    schematic = SimpleNamespace(begin_commit=Mock())
+
+    with pytest.raises(RuntimeError, match="missing configuration field"):
+        plugin._write_instance_configuration(
+            schematic,
+            instance,
+            {
+                plugin.VARIANT_FIELD_NAME: "high",
+                plugin.parameter_field_name("frequency"): "250",
+            },
+        )
+
+    schematic.begin_commit.assert_not_called()
