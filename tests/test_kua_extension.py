@@ -806,12 +806,11 @@ def test_native_profiles_manager_rejects_external_revision_during_edit(monkeypat
     browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
 
     def update_block_during_prompt(_title, _message, _initial):
-        layouts = [dict(item) for item in plugin._layout_choices(block)]
-        plugin._save_block_layouts(
-            block,
-            layouts,
-            default_layout_id="base",
-        )
+        external_source = tmp_path / "external.kicad_sch"
+        external_source.write_text("(kicad_sch)", encoding="utf-8")
+        variants = [dict(item) for item in block.manifest.get("variants", [])]
+        variants.append({"value": "External", "source": str(external_source)})
+        plugin._save_block_variants(block, variants, default_variant=None)
         return True, "Stale profile"
 
     remaining_prompts = iter([
@@ -836,6 +835,7 @@ def test_native_profiles_manager_rejects_external_revision_during_edit(monkeypat
 
     manifest = read_manifest(block.path)
     assert manifest["profiles"] == []
+    assert [item["value"] for item in manifest["variants"]] == ["Fast", "External"]
     ui.error.assert_called_once()
     assert "block changed while" in ui.error.call_args.args[0].casefold()
     browser["on_editor_reset"]()
