@@ -567,7 +567,7 @@ def test_configuration_worker_reports_committed_write_when_readback_fails(monkey
         {"field_name": plugin.VARIANT_FIELD_NAME, "label": "Variant", "value": "high"},
         {"field_name": plugin.PROFILE_FIELD_NAME, "label": "Profile", "value": ""},
     ]
-    assert "Configuration saved" in payload["warning"]
+    assert "updated Properties values could not be read back" in payload["warning"]
     write.assert_called_once_with(schematic, instance, updates)
 
 
