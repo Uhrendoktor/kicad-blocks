@@ -1,5 +1,5 @@
 // Exercise the packaged extension through KUA's production loader. Only the
-// editor frame and the empty selection come from this standalone wx app.
+// editor frame and copied schematic selection identities come from this standalone wx app.
 // This host maps KUA's AUI calls to a frame sizer; live KiCad owns the real manager.
 #include "python_bridge.hpp"
 #include <wx/wx.h>
@@ -7,8 +7,11 @@
 #include <wx/panel.h>
 #include <wx/srchctrl.h>
 #include <algorithm>
+#include <cstdlib>
 #include <iostream>
+#include <map>
 #include <string>
+#include <vector>
 
 class TestApp : public wxApp
 {
@@ -23,10 +26,45 @@ namespace
 constexpr uint64_t kEditorHandle = 101;
 constexpr uint64_t kPanelHandle = 202;
 constexpr uint64_t kManagerHandle = 303;
+constexpr uint64_t kPropertiesPanelHandle = 404;
+constexpr uint64_t kPropertiesGridHandle = 505;
 
 wxFrame* frame;
 wxAuiManager* dock_manager;
 wxPanel* browser_panel;
+bool properties_category{};
+std::string properties_category_name;
+std::string properties_category_label;
+std::map<std::string, std::string> symbol_properties;
+std::map<std::string, std::string> properties_labels;
+std::map<std::string, std::string> properties_values;
+std::map<std::string, bool> properties_read_only;
+
+struct PropertyGridSubscription
+{
+    std::uint64_t token{};
+    std::uint32_t event_kind{};
+    KUA_UiPropertyGridEventCallback callback{};
+    void* user_data{};
+};
+
+std::vector<PropertyGridSubscription> property_grid_subscriptions;
+std::uint64_t next_property_grid_token = 700;
+
+struct SelectionRecord
+{
+    std::string uuid;
+    std::string item_class;
+    std::string document_uuid;
+    std::string sheet_path;
+};
+
+std::vector<SelectionRecord> selected_items{
+    {"selected-block-symbol", "SCH_SYMBOL", "root-document-uuid", "/root"},
+};
+KUA_UiSelectionEventCallback selection_callback{};
+void* selection_user_data{};
+constexpr uint64_t kSelectionObserverToken = 606;
 
 void check(bool ok, const char* message)
 {
@@ -73,6 +111,226 @@ int32_t destroy_window(uint64_t token)
     panel->Destroy();
     return 1;
 }
+
+int32_t selection_identity(uint64_t editor_handle, uint32_t index, char* item_uuid,
+                           uint32_t item_uuid_capacity, char* item_class, uint32_t item_class_capacity,
+                           char* document_uuid, uint32_t document_uuid_capacity, char* sheet_path,
+                           uint32_t sheet_path_capacity)
+{
+    if (editor_handle != kEditorHandle || index >= selected_items.size())
+        return -1;
+    const auto& item = selected_items[index];
+    document(item.uuid, item_uuid, item_uuid_capacity);
+    document(item.item_class, item_class, item_class_capacity);
+    document(item.document_uuid, document_uuid, document_uuid_capacity);
+    document(item.sheet_path, sheet_path, sheet_path_capacity);
+    return 1;
+}
+
+uint64_t observe_selection(uint64_t editor_handle, KUA_UiSelectionEventCallback callback, void* user_data)
+{
+    if (editor_handle != kEditorHandle || !callback || selection_callback)
+        return 0;
+    selection_callback = callback;
+    selection_user_data = user_data;
+    return kSelectionObserverToken;
+}
+
+int32_t unobserve_selection(uint64_t token)
+{
+    if (token != kSelectionObserverToken || !selection_callback)
+        return -1;
+    selection_callback = nullptr;
+    selection_user_data = nullptr;
+    return 1;
+}
+
+void notify_selection_changed()
+{
+    if (selection_callback) {
+        selection_callback(kEditorHandle, KUA_UI_SELECTION_CHANGED, static_cast<int32_t>(selected_items.size()),
+                           selection_user_data);
+    }
+}
+
+int32_t builtin_field_value(uint64_t editor_handle, const char* document_uuid, const char* sheet_path,
+                            const char* item_uuid, uint32_t field_kind, int32_t* field_found, char* buffer,
+                            uint32_t capacity)
+{
+    if (editor_handle != kEditorHandle || !document_uuid || !sheet_path || !item_uuid || !field_found ||
+        std::string(document_uuid) != "root-document-uuid" || std::string(sheet_path).empty())
+        return -1;
+    const auto item = std::find_if(selected_items.begin(), selected_items.end(),
+                                   [&](const SelectionRecord& current) { return current.uuid == item_uuid; });
+    if (item == selected_items.end() || item->item_class != "SCH_SYMBOL") {
+        *field_found = 0;
+        return 0;
+    }
+
+    std::string value;
+    switch (field_kind) {
+    case KUA_UI_DOCUMENT_FIELD_REFERENCE:
+        value = "U1";
+        break;
+    case KUA_UI_DOCUMENT_FIELD_VALUE:
+        value = "Microcontroller";
+        break;
+    case KUA_UI_DOCUMENT_FIELD_FOOTPRINT:
+        value = "Package_SO:SOIC-8";
+        break;
+    case KUA_UI_DOCUMENT_FIELD_DATASHEET:
+        value = "https://example.test/datasheet.pdf";
+        break;
+    case KUA_UI_DOCUMENT_FIELD_DESCRIPTION:
+        value = "Functional block controller";
+        break;
+    default:
+        return -1;
+    }
+
+    *field_found = 1;
+    if (buffer) {
+        if (capacity == 0)
+            return -1;
+        document(value, buffer, capacity);
+    }
+    return static_cast<int32_t>(value.size());
+}
+
+
+uint64_t properties_panel_for(uint64_t editor_handle)
+{
+    return editor_handle == kEditorHandle ? kPropertiesPanelHandle : 0;
+}
+
+uint64_t properties_grid_for(uint64_t panel_handle)
+{
+    return panel_handle == kPropertiesPanelHandle ? kPropertiesGridHandle : 0;
+}
+
+int32_t properties_append_category(uint64_t grid, const char* label, const char* name)
+{
+    if (grid != kPropertiesGridHandle || !label || !name || properties_category ||
+        std::string(name) != "KBlocks_Instance_Properties")
+        return -1;
+    properties_category = true;
+    properties_category_name = name;
+    properties_category_label = label;
+    return 1;
+}
+
+int32_t properties_append_string(uint64_t grid, const char* category, const char* label, const char* name,
+                                 const char* value)
+{
+    if (grid != kPropertiesGridHandle || !properties_category || !category || !label || !name || !value ||
+        std::string(category) != "KBlocks_Instance_Properties")
+        return -1;
+    if (!properties_values.emplace(name, value).second)
+        return -1;
+    properties_labels[name] = label;
+    return 1;
+}
+
+int32_t properties_set_string(uint64_t grid, const char* name, const char* value)
+{
+    if (grid != kPropertiesGridHandle || !name || !value)
+        return -1;
+    const auto found = properties_values.find(name);
+    if (found == properties_values.end())
+        return -1;
+    found->second = value;
+    return 1;
+}
+
+int32_t properties_get_index(uint64_t grid, const char* name)
+{
+    if (grid != kPropertiesGridHandle || !name)
+        return -1;
+    if (properties_category && std::string(name) == properties_category_name)
+        return 0;
+    int32_t index = 1;
+    for (const auto& [key, _value] : symbol_properties) {
+        if (key == name)
+            return index;
+        ++index;
+    }
+    for (const auto& [key, _value] : properties_values) {
+        if (key == name)
+            return index;
+        ++index;
+    }
+    return -1;
+}
+
+int32_t properties_get_string(uint64_t grid, const char* name, char* buffer, uint32_t capacity)
+{
+    if (grid != kPropertiesGridHandle || !name || !buffer || capacity == 0)
+        return -1;
+    const auto found = symbol_properties.find(name);
+    if (found == symbol_properties.end())
+        return -1;
+    document(found->second, buffer, capacity);
+    return 1;
+}
+
+int32_t properties_set_read_only(uint64_t grid, const char* name, int32_t read_only)
+{
+    if (grid != kPropertiesGridHandle || !name || properties_values.find(name) == properties_values.end())
+        return -1;
+    properties_read_only[name] = read_only != 0;
+    return 1;
+}
+
+std::uint64_t properties_bind_event(std::uint64_t grid, std::uint32_t event_kind,
+                                          KUA_UiPropertyGridEventCallback callback, void* user_data)
+{
+    if (grid != kPropertiesGridHandle || !callback)
+        return 0;
+    const auto token = ++next_property_grid_token;
+    property_grid_subscriptions.push_back({token, event_kind, callback, user_data});
+    return token;
+}
+
+int32_t properties_unbind_event(std::uint64_t token)
+{
+    const auto found = std::find_if(property_grid_subscriptions.begin(), property_grid_subscriptions.end(),
+                                    [&](const PropertyGridSubscription& entry) { return entry.token == token; });
+    if (found == property_grid_subscriptions.end())
+        return -1;
+    property_grid_subscriptions.erase(found);
+    return 1;
+}
+
+void notify_property_grid_event(std::uint32_t event_kind, const std::string& property_name)
+{
+    const auto subscriptions = property_grid_subscriptions;
+    for (const auto& entry : subscriptions) {
+        if (entry.event_kind == event_kind && entry.callback)
+            entry.callback(kPropertiesGridHandle, event_kind, property_name.c_str(), entry.user_data);
+    }
+}
+
+int32_t properties_delete(uint64_t grid, const char* name)
+{
+    if (grid != kPropertiesGridHandle || !name)
+        return -1;
+    if (properties_category && std::string(name) == properties_category_name) {
+        properties_category = false;
+        properties_category_name.clear();
+        properties_category_label.clear();
+        properties_values.clear();
+        properties_labels.clear();
+        properties_read_only.clear();
+        return 1;
+    }
+    const auto found = properties_values.find(name);
+    if (found == properties_values.end())
+        return 0;
+    properties_read_only.erase(name);
+    properties_values.erase(found);
+    return 1;
+}
+
 
 uint64_t aui_manager_for(uint64_t window)
 {
@@ -148,6 +406,15 @@ int32_t aui_update(uint64_t manager_handle)
 void probe(const char* path)
 {
     using namespace kua::proxy_internal;
+    const char* block_id = std::getenv("KICAD_BLOCKS_TEST_BLOCK_ID");
+    check(block_id && *block_id, "Missing test block identity");
+    symbol_properties = {
+        {"Block ID", block_id},
+        {"Value", "Buck Converter"},
+        {"Reference", "U1"},
+        {"KB_PARAM_OUTPUT_VOLTAGE", "3.3"},
+    };
+
     KUA_CoreApi core{};
     core.log = [](int level, const char* text) { check(level < 3, text); };
     KUA_WindowsApi windows{};
@@ -164,21 +431,36 @@ void probe(const char* path)
     editor.ui_schematic_get_current_sheet_path = [](uint64_t, char* out, uint32_t n) {
         return document("/root", out, n);
     };
-    editor.ui_selection_get_count = [](uint64_t) { return 0; };
-    editor.ui_selection_observe = [](uint64_t, KUA_UiSelectionEventCallback, void*) { return uint64_t{1}; };
-    editor.ui_selection_unobserve = [](uint64_t) { return 1; };
+    editor.ui_selection_get_count = [](uint64_t) { return static_cast<int32_t>(selected_items.size()); };
+    editor.ui_selection_get_item_identity = selection_identity;
+    editor.ui_selection_observe = observe_selection;
+    editor.ui_selection_unobserve = unobserve_selection;
+    editor.ui_document_get_builtin_field_value = builtin_field_value;
     KUA_DockingApi docking{};
     docking.ui_aui_get_manager = aui_manager_for;
     docking.ui_aui_add_pane = aui_add_pane;
     docking.ui_aui_detach_pane = aui_detach_pane;
     docking.ui_aui_pane_show = aui_show_pane;
     docking.ui_aui_update = aui_update;
+    KUA_PropertiesApi properties{};
+    properties.ui_properties_get_panel = properties_panel_for;
+    properties.ui_properties_get_grid = properties_grid_for;
+    properties.ui_property_grid_append_category = properties_append_category;
+    properties.ui_property_grid_append_string_in_category = properties_append_string;
+    properties.ui_property_grid_set_string = properties_set_string;
+    properties.ui_property_grid_get_property_index = properties_get_index;
+    properties.ui_property_grid_set_read_only = properties_set_read_only;
+    properties.ui_property_grid_get_string = properties_get_string;
+    properties.ui_property_grid_delete = properties_delete;
+    properties.ui_property_grid_bind_event = properties_bind_event;
+    properties.ui_property_grid_unbind_event = properties_unbind_event;
     KUA_HostApi host{};
     host.abi_version = KUA_EXTENSION_ABI_V1;
     host.core = &core;
     host.windows = &windows;
     host.editor = &editor;
     host.docking = &docking;
+    host.properties = &properties;
     host.editor_kind = KUA_EDITOR_SCHEMATIC;
     NativeModule module(path);
     auto getter = reinterpret_cast<KUA_GetExtensionApi>(module.symbol("KUA_GetExtension"));
@@ -191,6 +473,61 @@ void probe(const char* path)
     auto* bar = frame->GetMenuBar();
     plugin.editor(plugin.instance, &context);
     check(bar->GetMenuCount() == 1, "Missing menu");
+    notify_selection_changed();
+    check(selection_callback != nullptr, "KUA did not subscribe to native selection changes");
+    check(properties_category && properties_category_name == "KBlocks_Instance_Properties",
+          "Selected block Properties category was not created");
+    check(properties_category_label == "KiCad Blocks — Buck Converter",
+          "Selected block Properties category label was not copied");
+    check(properties_values.size() == 3 && properties_read_only.size() == 3,
+          "Expected three read-only selected-instance property rows");
+    check(properties_labels["KBlocks_Instance_Field_0"] == "Reference" &&
+              properties_values["KBlocks_Instance_Field_0"] == "U1",
+          "Native Properties did not copy the selected symbol reference");
+    check(properties_labels["KBlocks_Instance_Field_1"] == "Block ID" &&
+              properties_values["KBlocks_Instance_Field_1"] == block_id,
+          "Native Properties did not copy the selected block identity");
+    check(properties_labels["KBlocks_Instance_Field_2"] == "OUTPUT_VOLTAGE (number)" &&
+              properties_values["KBlocks_Instance_Field_2"] == "3.3",
+          "Native Properties did not copy the selected typed parameter");
+    check(property_grid_subscriptions.size() == 2,
+          "Blocks did not subscribe to PropertyGrid value and page changes");
+
+    // Ordinary KiCad field edits trigger a deferred refresh of the copied
+    // KBlocks summary; the observer must not retain the Editor object.
+    symbol_properties["KB_PARAM_OUTPUT_VOLTAGE"] = "4.2";
+    notify_property_grid_event(KUA_UI_PROPERTY_GRID_CHANGED, "KB_PARAM_OUTPUT_VOLTAGE");
+    wxYield();
+    check(properties_values["KBlocks_Instance_Field_2"] == "4.2",
+          "Native Properties summary did not refresh after a typed parameter edit");
+
+    check(std::all_of(properties_read_only.begin(), properties_read_only.end(),
+                      [](const auto& entry) { return entry.second; }),
+          "One or more selected-instance Properties rows were editable");
+
+    // A multi-selection must remove the single-instance category rather than
+    // show stale data belonging to only the first selected symbol.
+    selected_items = {
+        {"selected-block-symbol", "SCH_SYMBOL", "root-document-uuid", "/root"},
+        {"other-symbol", "SCH_SYMBOL", "root-document-uuid", "/root"},
+    };
+    notify_selection_changed();
+    check(!properties_category && properties_values.empty() && properties_read_only.empty(),
+          "Multi-selection retained stale single-instance Properties");
+
+    // Empty selection must also remove the extension-owned category.
+    selected_items.clear();
+    notify_selection_changed();
+    check(!properties_category && properties_values.empty() && properties_read_only.empty(),
+          "Empty selection retained stale single-instance Properties");
+
+    // Returning to one supported facade recreates the category without a
+    // duplicate or stale row set.
+    selected_items = {{"selected-block-symbol", "SCH_SYMBOL", "root-document-uuid", "/root"}};
+    notify_selection_changed();
+    check(properties_category && properties_values.size() == 3 && properties_read_only.size() == 3,
+          "Single-symbol selection did not restore the Properties category");
+
     auto* menu = bar->GetMenu(0);
     int id = menu->FindItem("Browse and place blocks");
     check(id != wxNOT_FOUND, "Missing browser action");
@@ -254,6 +591,10 @@ void probe(const char* path)
     place->GetEventHandler()->ProcessEvent(placeClick);
     plugin.editor(plugin.instance, nullptr);
     wxYield();
+    check(selection_callback == nullptr, "Selection observer survived editor reset");
+    check(property_grid_subscriptions.empty(), "PropertyGrid observer survived editor reset");
+    check(!properties_category && properties_values.empty() && properties_read_only.empty(),
+          "KBlocks Properties category survived editor reset");
     check(bar->GetMenuCount() == 0, "Menu survived reset");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane remained attached after editor reset");
     check(wxWindow::FindWindowByName("kicad.blocks.library", frame) == nullptr,
@@ -261,6 +602,12 @@ void probe(const char* path)
 
     plugin.editor(plugin.instance, &context);
     wxYield();
+    check(selection_callback != nullptr, "Selection observer was not restored after editor reset");
+    check(property_grid_subscriptions.size() == 2,
+          "PropertyGrid observer was not restored after editor reset");
+    notify_selection_changed();
+    check(properties_category && properties_values.size() == 3 && properties_read_only.size() == 3,
+          "KBlocks instance Properties category was not recreated after editor reset");
     check(bar->GetMenuCount() == 1, "Menu was not recreated after editor reset");
     auto* recreated_menu = bar->GetMenu(0);
     const int recreated_id = recreated_menu->FindItem("Browse and place blocks");
@@ -276,6 +623,10 @@ void probe(const char* path)
 
     plugin.shutdown(plugin.instance);
     wxYield();
+    check(selection_callback == nullptr, "Selection observer survived extension shutdown");
+    check(property_grid_subscriptions.empty(), "PropertyGrid observer survived extension shutdown");
+    check(!properties_category && properties_values.empty() && properties_read_only.empty(),
+          "KBlocks Properties category survived extension shutdown");
     check(bar->GetMenuCount() == 0, "Menu survived shutdown");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane survived extension shutdown");
 }
