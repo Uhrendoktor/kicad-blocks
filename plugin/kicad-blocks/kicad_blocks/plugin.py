@@ -594,10 +594,10 @@ def _parameter_values_for_instance(instance, block) -> dict[str, str]:
 def _instance_configuration_snapshot(
     schematic, project_dir: Path, library_roots: list[Path], expected_item_uuid: str
 ) -> dict:
-    """Copy the selected Blocks facade's declared custom-field values.
+    """Copy declared Blocks custom fields and bounded manifest schema metadata.
 
     This function runs only in the separate KiCad IPC worker. It returns plain
-    strings and stable library identity; no kipy model objects escape the
+    strings and ordinary schema values; no kipy model objects escape the
     worker process. Field names are taken from the Blocks manifest/schema,
     rather than trusting arbitrary user fields on the placed symbol.
     """
@@ -613,31 +613,80 @@ def _instance_configuration_snapshot(
         for field in getattr(instance, "user_fields", ())
     }
 
-    requested: list[tuple[str, str]] = []
-    if manifest.get("variants"):
-        requested.append((VARIANT_FIELD_NAME, "Implementation variant"))
-    if manifest.get("profiles"):
-        requested.append((PROFILE_FIELD_NAME, "Configuration profile"))
-    if _layout_choices(block):
-        requested.append((LAYOUT_FIELD_NAME, "PCB layout"))
-    for parameter in manifest.get("parameters", []):
+    requested: list[tuple[str, str, dict]] = []
+    variants = manifest.get("variants") or []
+    profiles = manifest.get("profiles") or []
+    layouts = _layout_choices(block)
+    parameters = manifest.get("parameters") or []
+
+    if variants:
+        requested.append((
+            VARIANT_FIELD_NAME,
+            "Implementation variant",
+            {
+                "kind": "variant",
+                "choices": [str(item.get("value", "")) for item in variants if item.get("value")],
+            },
+        ))
+    if profiles:
+        requested.append((
+            PROFILE_FIELD_NAME,
+            "Configuration profile",
+            {
+                "kind": "profile",
+                "choices": [str(item.get("id", "")) for item in profiles if item.get("id")],
+            },
+        ))
+    if layouts:
+        layout_choices = [
+            str(item.get("id") or item.get("name") or "")
+            for item in layouts
+        ]
+        requested.append((
+            LAYOUT_FIELD_NAME,
+            "PCB layout",
+            {
+                "kind": "layout",
+                "choices": [choice for choice in layout_choices if choice],
+            },
+        ))
+    for parameter in parameters:
         parameter_name = str(parameter.get("name", "")).strip()
         if not parameter_name:
             continue
         field_name = parameter_field_name(parameter_name)
         label = str(parameter.get("label") or parameter_name)
-        requested.append((field_name, f"Parameter · {label}"))
+        requested.append((
+            field_name,
+            f"Parameter · {label}",
+            {
+                "kind": "parameter",
+                "parameter": {
+                    "name": parameter_name,
+                    "type": str(parameter.get("type", "string")),
+                    "default": str(parameter.get("default", "")),
+                },
+            },
+        ))
 
     rows = []
-    for field_name, label in requested:
+    for field_name, label, schema in requested:
         field = fields.get(field_name)
         if field is None:
             value = "Missing field — reload or replace this facade"
+            editable = False
         else:
             field_text = getattr(field, "text", None)
             raw = getattr(field_text, "value", "")
             value = "" if raw is None else str(raw)
-        rows.append({"field_name": field_name, "label": label, "value": value})
+            editable = schema.get("kind") == "parameter" or bool(schema.get("choices"))
+        rows.append({
+            "field_name": field_name,
+            "label": label,
+            "value": value,
+            "editable": editable,
+            **schema,
+        })
 
     return {
         "item_uuid": actual_uuid,
@@ -646,6 +695,61 @@ def _instance_configuration_snapshot(
         "block_name": str(getattr(block, "name", "") or ""),
         "fields": rows,
     }
+
+
+def _configuration_updates_for_field(
+    schematic, block, field_name: str, proposed_value: str
+) -> dict[str, str]:
+    """Validate one field edit and expand profile/manual semantics into one atomic update.
+
+    All decisions derive from the resolved block manifest. This function is
+    safe to reuse in the isolated IPC worker; no native item references are
+    retained by the editor-side validator.
+    """
+    manifest = block.manifest
+    value = str(proposed_value)
+    parameters = manifest.get("parameters") or []
+    profiles = manifest.get("profiles") or []
+    layouts = _layout_choices(block)
+
+    if field_name == VARIANT_FIELD_NAME:
+        if value:
+            resolve_variant_implementation(manifest, value)
+        updates = {VARIANT_FIELD_NAME: value}
+    elif field_name == PROFILE_FIELD_NAME:
+        if not value:
+            return {PROFILE_FIELD_NAME: ""}
+        resolved = resolve_profile_configuration(manifest, value)
+        updates = {PROFILE_FIELD_NAME: str(resolved["id"])}
+        if manifest.get("variants"):
+            updates[VARIANT_FIELD_NAME] = str(resolved.get("variant") or "")
+        if layouts:
+            updates[LAYOUT_FIELD_NAME] = str(resolved.get("layout") or "")
+        for parameter_name, normalized in resolved["parameters"].items():
+            updates[parameter_field_name(parameter_name)] = str(normalized)
+    elif field_name == LAYOUT_FIELD_NAME:
+        choices = {
+            str(item.get("id") or item.get("name") or "").casefold()
+            for item in layouts
+        }
+        if not value or value.casefold() not in choices:
+            raise ValueError("Select one of the declared PCB layout alternatives.")
+        updates = {LAYOUT_FIELD_NAME: value}
+    elif field_name.startswith(PARAMETER_FIELD_PREFIX):
+        parameter_name = field_name[len(PARAMETER_FIELD_PREFIX):]
+        definitions = {str(item.get("name", "")): item for item in parameters}
+        definition = definitions.get(parameter_name)
+        if definition is None:
+            raise ValueError(f"Unknown block parameter field {field_name!r}.")
+        normalized = resolve_parameter_values(parameters, {parameter_name: value})[parameter_name]
+        updates = {field_name: normalized}
+    else:
+        raise ValueError(f"Field {field_name!r} is not a declared Blocks configuration property.")
+
+    # A direct manual edit no longer represents one of the named profiles.
+    if field_name != PROFILE_FIELD_NAME and profiles:
+        updates[PROFILE_FIELD_NAME] = ""
+    return updates
 
 
 def _update_schematic_item_checked(schematic, instance) -> None:
