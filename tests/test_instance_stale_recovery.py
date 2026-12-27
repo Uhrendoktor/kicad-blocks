@@ -84,6 +84,30 @@ def test_execute_returns_authoritative_snapshot_when_library_revision_changes(mo
     assert caught.value.snapshot is live
 
 
+def test_execute_distinguishes_instance_changes_without_library_revision_change(monkeypatch, tmp_path):
+    record = object()
+    live = _model("revision-same")
+    expected_identity = _model("revision-same")["identity"]
+    expected_identity[3]["KB_PARAM_OUTPUT_VOLTAGE"] = "1.8"
+    monkeypatch.setattr(instance_service.plugin, "configured_library_roots", list)
+    monkeypatch.setattr(instance_service.plugin, "project_directory", lambda _schematic: tmp_path)
+    monkeypatch.setattr(instance_service.plugin, "_block_record_for_instance", lambda *_args: record)
+    monkeypatch.setattr(instance_service, "snapshot", lambda *_args: live)
+
+    request = {
+        "action": "apply",
+        "identity": expected_identity,
+        "values": live["values"],
+    }
+    with pytest.raises(
+        instance_service.StaleInstanceError, match="The symbol or source changed"
+    ) as caught:
+        instance_service.execute(None, object(), SimpleNamespace(reference="U1", user_fields=[]), request)
+
+    assert caught.value.reason == "Instance changed"
+    assert caught.value.snapshot is live
+
+
 def test_execute_fails_closed_when_live_library_cannot_be_resolved(monkeypatch, tmp_path):
     monkeypatch.setattr(instance_service.plugin, "configured_library_roots", list)
     monkeypatch.setattr(instance_service.plugin, "project_directory", lambda _schematic: tmp_path)
