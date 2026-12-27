@@ -730,7 +730,7 @@ def test_native_library_manager_renders_registered_roots_and_permissions(monkeyp
     command, menu = native.Editor.call_args.args
     assert {row[0] for row in menu} >= {"manage-library"}
 
-    command("manage-library")
+    command("libraries")
 
     ui.show_library_manager.assert_called_once()
     rows, selected = ui.library_manager_rows.call_args.args
