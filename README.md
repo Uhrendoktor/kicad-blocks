@@ -9,7 +9,7 @@ The docked native browser is a catalog and placement surface for library search,
 <a href="docs/visual-evidence.md">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark.png">
-    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Docked native Blocks catalog and placement browser; no embedded GAL preview canvas" width="810">
+    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Native wxWidgets Blocks library browser and KiCad Properties pane; no embedded GAL preview canvas yet" width="1024">
   </picture>
 </a>
 
