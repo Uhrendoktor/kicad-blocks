@@ -1,3 +1,13 @@
+/**
+ * @file browser.cpp
+ * @brief Native wxWidgets menu and browser for the KUA Blocks extension.
+ * @details The editor frame is borrowed through KUA and tracked weakly. This file owns only the Blocks menu,
+ * its menu items and the non-modal browser dialog. Embedded Python owns library records and block operations;
+ * the native view receives copied display strings and sends command/value pairs back to that interpreter.
+ * Actions that need KiCad IPC are handed to the separate worker by native/extension.py so the editor event
+ * loop remains available to service the IPC request.
+ */
+
 #include <kicad_unstable_api/kua.hpp>
 #include <kicad_unstable_api/native_editor.hpp>
 #include <pybind11/stl.h>
@@ -28,6 +38,10 @@ using Strings = std::vector<std::string>;
 using Command = std::tuple<std::string, std::string, std::string>;
 using Send = std::function<void(const std::string&, const std::string&)>;
 
+/**
+ * @brief Replace a native list or choice's visible items with copied UTF-8 labels.
+ * @details The control owns its wxString copies; no Python or model storage is retained by the widget.
+ */
 void fill(wxItemContainer& list, const Strings& labels, int selected = 0)
 {
     wxArrayString items;
@@ -40,6 +54,12 @@ void fill(wxItemContainer& list, const Strings& labels, int selected = 0)
 
 // Use ordinary wx controls and the editor's theme. Only copy display strings
 // into the view. Python owns the records and resolves selections by identity.
+/**
+ * @brief Non-modal native browser dialog parented to the current editor frame.
+ * @details All controls and sizers are children of this dialog and follow wxWidgets ownership. The browser
+ * displays labels and copied summaries only; it does not retain library records, block paths or KiCad model
+ * objects. User actions are emitted through Send and handled by the owning editor's embedded-Python module.
+ */
 struct Browser final : wxDialog
 {
     wxSearchCtrl* search;
@@ -48,6 +68,11 @@ struct Browser final : wxDialog
     wxChoice *variants, *layouts;
     wxButton *open, *board, *manage, *publish, *place;
 
+    /**
+     * @brief Construct the browser controls and connect their events to the editor-thread callback.
+     * @param parent Borrowed primary editor frame; wx owns the dialog as its child.
+     * @param send Callback that forwards a command name and copied UTF-8 value to the Python controller.
+     */
     Browser(wxFrame* parent, const Send& send)
         : wxDialog(parent, wxID_ANY, "Functional Block Library", wxDefaultPosition, wxDefaultSize,
                    wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
@@ -121,6 +146,12 @@ struct Browser final : wxDialog
         CentreOnParent();
     }
 
+    /**
+     * @brief Refresh the selected block's summary and available implementation/layout labels.
+     * @param text Already-formatted display text; no record or model object crosses the native view boundary.
+     * @param implementations Ordered implementation labels, with the default supplied first by Python.
+     * @param boards Ordered PCB-layout labels; an empty list disables the board action.
+     */
     void details(const std::string& text, const Strings& implementations, const Strings& boards)
     {
         summary->ChangeValue(wxString::FromUTF8(text));
@@ -136,6 +167,13 @@ struct Browser final : wxDialog
     }
 };
 
+/**
+ * @brief Frame-scoped native host for the Blocks menu and browser.
+ * @details The editor frame is borrowed and held through wxWeakRef. On successful menu-bar append, the menu
+ * is owned by the wxMenuBar; this class keeps only weak references and non-owning menu-item pointers. close()
+ * removes the menu before discarding those pointers and destroys the browser. The Send callback is the
+ * KUA-managed route back to the editor's embedded-Python interpreter.
+ */
 class Editor
 {
     wxWeakRef<wxFrame> frame;
@@ -145,6 +183,12 @@ class Editor
     Send send;
 
   public:
+    /**
+     * @brief Attach this editor's Blocks menu and retain a safe callback to its Python controller.
+     * @param callback Python command handler owned by the current KUA interpreter.
+     * @param commands Native menu commands as action, visible label and help-text tuples.
+     * @throws std::runtime_error When the borrowed editor frame or its menu bar is unavailable.
+     */
     Editor(const py::function& callback, const std::vector<Command>& commands) : send(native_editor::callback(callback))
     {
         auto editor = native_editor::current();
@@ -164,8 +208,14 @@ class Editor
         menu = owned.release();
     }
 
+    /** @brief Remove native UI resources; safe to call repeatedly and from the destructor. */
     ~Editor() { close(); }
 
+    /**
+     * @brief Destroy the browser and detach the Blocks menu without owning the editor frame.
+     * @details wxWeakRef makes editor destruction observable. If the menu bar is already gone, no stale
+     * native pointer is dereferenced. The menu is deleted only after it has been removed from the bar.
+     */
     void close()
     {
         if (browser) {
@@ -185,6 +235,11 @@ class Editor
         frame = nullptr;
     }
 
+    /**
+     * @brief Show or raise the existing non-modal browser for this editor.
+     * @return The current search query, allowing Python to refresh the list without resetting user input.
+     * @throws std::runtime_error When the editor frame has already been destroyed.
+     */
     std::string show_browser()
     {
         if (!frame)
@@ -196,6 +251,13 @@ class Editor
         return browser->search->GetValue().ToStdString(wxConvUTF8);
     }
 
+    /**
+     * @brief Update native menu enablement from a copied selection summary.
+     * @param count Number of selected items on the active editor.
+     * @param symbols Number of those items that are schematic symbols.
+     * @param sheet True only for a single selected hierarchical sheet symbol.
+     * @details This changes availability only; it does not execute editor operations or retain selection items.
+     */
     void selection(int count, int symbols, bool sheet)
     {
         if (!frame || !menu)
@@ -211,18 +273,21 @@ class Editor
         }
     }
 
+    /** @brief Replace visible browser results and select the supplied zero-based row when valid. */
     void results(const Strings& labels, int index)
     {
         if (browser)
             fill(*browser->records, labels, index);
     }
 
+    /** @brief Forward copied block details to the browser if it is still alive. */
     void details(const std::string& text, const Strings& implementations, const Strings& layouts)
     {
         if (browser)
             browser->details(text, implementations, layouts);
     }
 
+    /** @brief Display a user-facing error with this editor as the transient parent when still available. */
     void error(const std::string& text)
     {
         wxMessageBox(wxString::FromUTF8(text), "KiCad Blocks", wxOK | wxICON_ERROR, frame.get());
@@ -231,6 +296,11 @@ class Editor
 
 } // namespace
 
+/**
+ * @brief Register the editor-scoped native UI class in the embedded Python module.
+ * @param module KUA's module for this extension interpreter.
+ * @details Python owns the Editor wrapper and calls close() from its editor-reset and shutdown handlers.
+ */
 void kua_bind_plugin(py::module_& module)
 {
     py::class_<Editor>(module, "Editor")
