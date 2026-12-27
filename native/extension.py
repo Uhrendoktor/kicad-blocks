@@ -68,8 +68,8 @@ def on_selection_changed():
 def on_editor_reset():
     """Close editor-owned UI and discard record references before context reset.
 
-    This hook must remain safe after partial on_editor_created execution; the
-    KUA runtime also invokes it as rollback when editor creation fails.
+    This hook must remain safe after partial on_editor_created execution so
+    the lifecycle owner can use it for failure rollback as well as normal reset.
     """
     global _ui, _selected
     if _ui is not None:
