@@ -66,6 +66,21 @@ class NativeBlocksSourceDocumentationTests(unittest.TestCase):
                 assert docstring is not None
                 self.assertGreaterEqual(len(docstring.split()), 8, f"{path}: {name} docstring is too short")
 
+    def test_dockable_browser_smoke_host_uses_real_wxaui_manager(self) -> None:
+        """The native test host exercises actual AUI pane ownership and lifecycle."""
+        smoke = (ROOT / "native/tests/smoke.cpp").read_text(encoding="utf-8")
+        cmake = (ROOT / "native/tests/CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn("#include <wx/aui/aui.h>", smoke)
+        self.assertIn("new wxAuiManager(frame)", smoke)
+        self.assertIn("dock_manager->SetManagedWindow(frame)", smoke)
+        self.assertIn("dock_manager->AddPane(browser_panel, pane)", smoke)
+        self.assertIn("dock_manager->DetachPane(browser_panel)", smoke)
+        self.assertIn("attached.IsDocked()", smoke)
+        self.assertIn("attached.dock_direction == wxAUI_DOCK_LEFT", smoke)
+        self.assertIn("dock_manager->GetAllPanes().GetCount()", smoke)
+        self.assertIn("COMPONENTS core base aui", cmake)
+        self.assertNotIn("frame->GetSizer()->Add(browser_panel", smoke)
+
     def test_native_editor_and_dockable_pane_have_doxygen_contracts(self) -> None:
         """C++ comments state the window ownership and cleanup sequence beside the declarations."""
         source = (ROOT / "native/browser.cpp").read_text(encoding="utf-8")
