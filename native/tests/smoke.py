@@ -91,3 +91,11 @@ with tempfile.TemporaryDirectory() as home:
         "/root", "selected-block-symbol",
     ], configuration
     assert len(configuration) == 8 and configuration[6] and configuration[7].endswith(".json"), configuration
+    writes = [call for call in calls if call[2] == "write-instance-configuration"]
+    assert len(writes) == 2, writes
+    assert writes[0][3:6] == [
+        "/tmp/Power stage.kicad_sch", "/root", "selected-block-symbol",
+    ], writes[0]
+    assert writes[0][10:] == ["KB_VARIANT", "variant-high"], writes[0]
+    assert writes[1][10:] == ["KB_VARIANT", "variant-default"], writes[1]
+    assert all(len(call) == 12 and call[6] and call[7].endswith(".json") for call in writes), writes
