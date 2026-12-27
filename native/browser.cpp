@@ -187,7 +187,8 @@ struct Browser final
         variants->SetToolTip("Circuit implementation to open");
         implementation_row->Add(variants.get(), 1, wxALIGN_CENTER_VERTICAL);
         const wxWeakRef<wxChoice> implementation_choice = variants;
-        open = button(implementation_row, "Open schematic", "Open the selected implementation", [implementation_choice, send] {
+        open = button(implementation_row, "Open schematic", "Open the selected implementation",
+                       [implementation_choice, send] {
             auto* choice = implementation_choice.get();
             if (!choice)
                 return;
