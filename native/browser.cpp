@@ -675,9 +675,9 @@ struct LibraryManagerDialog final
 
         const wxWeakRef<wxListCtrl> list_for_events = rows;
         auto refresh_action_states = [list_for_events,
-                                      change_control = wxWeakRef<wxButton>(change),
-                                      unregister_control = wxWeakRef<wxButton>(unregister),
-                                      default_control = wxWeakRef<wxButton>(make_default)] {
+                                      change_control = change,
+                                      unregister_control = unregister,
+                                      default_control = make_default] {
             auto* list = list_for_events.get();
             const long index = list ? list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED) : wxNOT_FOUND;
             const bool has_selection = list && index != wxNOT_FOUND;
@@ -733,11 +733,13 @@ struct LibraryManagerDialog final
             list->SetItem(item, 3, wxString::FromUTF8(std::get<0>(row)));
             const long flags = (std::get<4>(row) ? 1L : 0L) | (std::get<5>(row) ? 2L : 0L);
             list->SetItemData(item, flags);
-            if (!selected_path.empty() && std::get<0>(row) == selected_path)
+            if (!selected_path.empty() && std::get<0>(row) == selected_path) {
                 selected = item;
-            else if (selected_path.empty() &&
-                     (std::get<3>(row) == "Default" || std::get<3>(row) == "Environment override"))
+            } else if (selected_path.empty() && std::get<3>(row) == "Environment override") {
                 selected = item;
+            } else if (selected_path.empty() && selected == wxNOT_FOUND && std::get<3>(row) == "Default") {
+                selected = item;
+            }
         }
         if (selected != wxNOT_FOUND)
             list->SetItemState(selected, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED,
