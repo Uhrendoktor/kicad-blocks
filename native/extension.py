@@ -8,7 +8,10 @@ free to answer its own KiCad IPC requests; only copied document, selection,
 and block-revision identities cross that process boundary.
 """
 
+import json
 import os
+import tempfile
+import time
 from pathlib import Path
 
 import kua
@@ -20,6 +23,9 @@ _inspector = None
 _records = []
 _visible = []
 _selected = None
+_workers = []
+_WORKER_RESULT_LIMIT = 64 * 1024
+_WORKER_TIMEOUT_SECONDS = 120
 
 
 def initialize(native):
@@ -151,10 +157,13 @@ def on_editor_reset():
     binding detaches and destroys its AUI pane before the host reclaims the
     editor's child-window tree.
     """
-    global _ui, _selected, _inspector
+    global _ui, _selected, _inspector, _workers
     if _inspector:
         _inspector.close()
         _inspector = None
+    for directory, _result_file, _started, _action in _workers:
+        directory.cleanup()
+    _workers.clear()
     if _ui is not None:
         _ui.close()
         _ui = None
@@ -203,7 +212,9 @@ def on_command(action, value=""):
         return
     try:
         if action == "tick":
-            _inspector.tick(kua.current_editor)
+            if _inspector:
+                _inspector.tick(kua.current_editor)
+            _poll_workers()
         elif action == "configure-instance":
             editor = kua.current_editor
             key = properties.target(editor, editor.selection())
@@ -279,10 +290,73 @@ def _dispatch(action, value):
 
 
 def _launch(args):
-    """Keep KiCad's IPC server responsive while the worker runs."""
+    """Run one checked document operation without creating a worker-owned UI.
+
+    Instance edits have their own bounded request/reply directory managed by
+    properties.Inspector. Other operations receive a separate status file so
+    the embedded interpreter can report failures through the native wx UI.
+    """
 
     interpreter = os.environ.get("KICAD_BLOCKS_PYTHON")
-    if interpreter:
-        _native.launch_worker(args, python=interpreter)
-    else:
-        _native.launch_worker(args)
+    if args and args[0] == "instance":
+        if interpreter:
+            _native.launch_worker(args, python=interpreter)
+        else:
+            _native.launch_worker(args)
+        return
+
+    directory = tempfile.TemporaryDirectory(prefix="kicad-blocks-worker-")
+    result_file = Path(directory.name) / "result.json"
+    worker_args = [*args, "--result-file", str(result_file)]
+    try:
+        if interpreter:
+            _native.launch_worker(worker_args, python=interpreter)
+        else:
+            _native.launch_worker(worker_args)
+    except Exception:
+        directory.cleanup()
+        raise
+
+    _workers.append((directory, result_file, time.monotonic(), args[0] if args else "unknown"))
+    if _ui is not None:
+        _ui.schedule(80)
+
+
+def _poll_workers():
+    """Deliver completed worker results through native KUA-owned UI surfaces."""
+
+    global _workers
+    pending = []
+    for directory, result_file, started, action in _workers:
+        if not result_file.is_file():
+            if time.monotonic() - started < _WORKER_TIMEOUT_SECONDS:
+                pending.append((directory, result_file, started, action))
+                continue
+            if _ui is not None:
+                _ui.error(f"The {action} operation did not return a worker result.")
+            directory.cleanup()
+            continue
+
+        try:
+            if result_file.stat().st_size > _WORKER_RESULT_LIMIT:
+                raise ValueError("The operation result exceeds the native UI limit.")
+            result = json.loads(result_file.read_text(encoding="utf-8"))
+            if not isinstance(result, dict) or result.get("ok") is not True:
+                message = result.get("error", "The operation failed without an error message.") if isinstance(result, dict) else "The worker returned an invalid result."
+                if _ui is not None:
+                    _ui.error(str(message))
+                continue
+
+            if action == "create-block" and _ui is not None:
+                _records[:] = plugin._list_library_records()
+                _selected = None
+                _search(_ui.show_browser())
+        except Exception as error:  # noqa: BLE001 - malformed worker replies stay in the native UI boundary.
+            if _ui is not None:
+                _ui.error(str(error))
+        finally:
+            directory.cleanup()
+
+    _workers = pending
+    if pending and _ui is not None:
+        _ui.schedule(80)
