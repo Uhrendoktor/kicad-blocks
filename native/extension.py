@@ -115,7 +115,7 @@ def _worker_result_rows(payload):
     """Validate a copied worker snapshot and turn it into safe PropertyGrid rows."""
     rows = []
     fields = payload.get("fields")
-    if not isinstance(fields, list) or len(fields) > 64:
+    if not isinstance(fields, list) or len(fields) > 62:
         raise ValueError("The configuration worker returned an invalid field list.")
 
     allowed = {
@@ -142,6 +142,8 @@ def _worker_result_rows(payload):
     block_id = payload.get("block_id")
     revision = payload.get("revision")
     if all(isinstance(item, str) and item for item in (block_name, block_id, revision)):
+        if len(block_name.encode("utf-8")) > 8192 or len(block_id) > 256 or len(revision) > 256:
+            raise ValueError("The configuration worker returned invalid block identity metadata.")
         rows.append(("kicad_blocks_cfg_block", "Block", block_name))
         rows.append(("kicad_blocks_cfg_revision", "Library revision", revision[:12]))
     if not rows:
