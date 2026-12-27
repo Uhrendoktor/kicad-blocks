@@ -20,7 +20,7 @@ set(KICAD_BLOCKS_NATIVE_BRIDGE_BUILD_TESTS OFF)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../bridge" "${CMAKE_CURRENT_BINARY_DIR}/bridge")
 
 kua_add_extension(kicad_blocks_native_extension
-    MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/../../kua-plugin.toml"
+    MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/../../plugin/kicad-blocks/kua-plugin.toml"
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../extensions"
     SOURCES kicad_blocks_native_extension.cpp
 )

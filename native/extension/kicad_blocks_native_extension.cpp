@@ -111,6 +111,7 @@ std::string quote_json(std::string_view value)
     return output;
 }
 
+// Copy the host-owned stable document identity; never serialize a KUA handle.
 std::string copy_document_identity(std::uint64_t editor_window)
 {
     if (!g_host || !g_host->editor || !g_host->editor->ui_document_get_identity)
@@ -124,6 +125,7 @@ std::string copy_document_identity(std::uint64_t editor_window)
     return identity;
 }
 
+// The path is descriptive context only, not proof that the document is still active.
 std::string copy_document_path(std::uint64_t editor_window)
 {
     if (!g_host || !g_host->editor || !g_host->editor->ui_document_get_path)
@@ -137,6 +139,7 @@ std::string copy_document_path(std::uint64_t editor_window)
     return path;
 }
 
+// Refresh copied identity immediately before each asynchronous service request.
 void update_context(EditorPanelState& state)
 {
     state.context.document_id = copy_document_identity(state.editor_window);
@@ -158,6 +161,7 @@ void clear_results(EditorPanelState& state)
         details->Clear();
 }
 
+// GUI-thread entry point: only copy context and enqueue work; never wait on the future.
 void begin_search(EditorPanelState& state)
 {
     if (!g_bridge)
@@ -190,6 +194,7 @@ void begin_search(EditorPanelState& state)
     set_status(state, "Searching registered Blocks libraries…");
 }
 
+// The selected catalog identity is logical metadata; refresh the editor context first.
 void begin_details(EditorPanelState& state, std::size_t index)
 {
     if (!g_bridge || index >= state.catalog_items.size())

@@ -57,6 +57,11 @@ def default_bridge_directory() -> Path:
 
 
 def _prepare_private_runtime_directory(path: Path) -> None:
+    """Create a private discovery directory without following directory symlinks.
+
+    This is the shared endpoint-discovery boundary: the native process scans the
+    directory, so untrusted or group/world-writable locations are rejected.
+    """
     if path.is_symlink():
         raise BridgeError(f"refusing to use a symlinked bridge directory: {path}")
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -83,6 +88,7 @@ class BridgeContext:
 
     @classmethod
     def from_payload(cls, payload: object) -> BridgeContext:
+        """Validate and copy bounded logical identity fields from a wire object."""
         if payload is None:
             return cls()
         if not isinstance(payload, dict):
@@ -187,6 +193,11 @@ class _BridgeRequestHandler(socketserver.StreamRequestHandler):
         super().finish()
 
     def handle(self) -> None:
+        """Process newline-framed messages on this connection worker.
+
+        The buffered reader intentionally has no per-read timeout; shutdown
+        closes the socket to unblock it without corrupting a partial frame.
+        """
         owner: NativeBridgeServer = self.server.owner  # type: ignore[attr-defined]
         while not owner._closing.is_set():
             try:
@@ -215,6 +226,13 @@ class _BridgeRequestHandler(socketserver.StreamRequestHandler):
             self._dispatch(message)
 
     def _dispatch(self, message: dict[str, Any]) -> None:
+        """Authenticate, validate and route one message through the allow-list.
+
+        Registered handlers execute on this request thread, never the KiCad GUI
+        thread. They must use the official IPC/document service or enqueue native
+        UI work through a separate host dispatcher; this transport cannot touch
+        wxWidgets or KUA GUI objects directly.
+        """
         owner: NativeBridgeServer = self.server.owner  # type: ignore[attr-defined]
         request_id = message.get("id")
         protocol_version = message.get("protocol_version")
@@ -387,6 +405,7 @@ class NativeBridgeServer:
         return self._endpoint
 
     def register_request_handler(self, method: str, handler: RequestHandler) -> None:
+        """Add one explicit method to the request allow-list before startup."""
         if self._server is not None:
             raise BridgeError("request handlers cannot change after the bridge starts")
         if not method or method == "bridge.ping" or len(method) > 160:
@@ -396,6 +415,11 @@ class NativeBridgeServer:
         self._request_handlers[method] = handler
 
     def start(self) -> BridgeEndpoint:
+        """Bind loopback, publish the private endpoint record, and start serving.
+
+        The endpoint token and instance UUID are regenerated for each service
+        lifetime; an existing endpoint file is never replaced.
+        """
         if self._server is not None:
             raise BridgeError("bridge is already running")
         self._closing.clear()
@@ -461,6 +485,11 @@ class NativeBridgeServer:
         return delivered
 
     def close(self) -> None:
+        """Stop accepting work, disconnect clients, and remove only our endpoint.
+
+        Pending native requests are failed by the client; this server does not
+        replay work or transfer ownership to a replacement service instance.
+        """
         server = self._server
         if server is None:
             return

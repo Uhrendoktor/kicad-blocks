@@ -165,6 +165,7 @@ class BlockModelTests(unittest.TestCase):
             "create-block": ["schematic"],
             "open-implementation": ["schematic"],
             "place-imported-layout": ["pcb"],
+            "install-native-integration": ["schematic"],
         }
         expected_entrypoints = {
             "open-hub": "entrypoints/action_hub.py",
@@ -172,6 +173,7 @@ class BlockModelTests(unittest.TestCase):
             "create-block": "entrypoints/create_block.py",
             "open-implementation": "entrypoints/open_implementation.py",
             "place-imported-layout": "place_imported_layout.py",
+            "install-native-integration": "entrypoints/install_native_integration.py",
         }
         expected_buttons = {
             "open-hub": False,
@@ -179,6 +181,7 @@ class BlockModelTests(unittest.TestCase):
             "create-block": True,
             "open-implementation": True,
             "place-imported-layout": True,
+            "install-native-integration": True,
         }
         self.assertEqual(
             {action["identifier"] for action in manifest["actions"]},

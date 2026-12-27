@@ -41,7 +41,7 @@ def test_native_extension_uses_only_kua_handles_for_editor_docking():
     assert "catalog.search" in source
     assert "catalog.get" in source
     assert "state->context.editor_id" in source
-    assert "state->context.document_id" in source
+    assert "state.context.document_id = copy_document_identity(state.editor_window)" in source
     assert "context->editor_window" in source
 
 
