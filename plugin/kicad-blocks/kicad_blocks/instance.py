@@ -58,6 +58,7 @@ def snapshot(record, schematic, item):
         "identity": _identity(record, item),
         "title": f"{item.reference} · {record.name}",
         "local": bool(manifest.get("local_copy")),
+        "source": manifest.get("source_path") or str(record.path),
         "version": str(manifest.get("version", "")),
         "implementation": implementation,
         "warning": warning,

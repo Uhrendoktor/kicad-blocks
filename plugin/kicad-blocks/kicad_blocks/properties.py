@@ -1,0 +1,243 @@
+"""Controller for the editor-owned Block tab. No GUI or IPC imports here."""
+
+import json
+import tempfile
+import time
+from pathlib import Path
+
+from .model import LAYOUT_FIELD_NAME as LAYOUT
+from .model import PROFILE_FIELD_NAME as PROFILE
+from .model import VARIANT_FIELD_NAME as VARIANT
+from .model import (
+    parameter_field_name,
+    validate_parameter_value,
+)
+
+
+def target(editor, items):
+    """Include the full sheet path since one file may appear more than once."""
+    if len(items) != 1 or items[0].item_class != "SCH_SYMBOL":
+        return None
+    item = items[0]
+    path, sheet, document = editor.path(), editor.sheet_path(), editor.document_uuid()
+    if not path or not Path(path).is_absolute() or not document or not sheet or not item.uuid:
+        return None
+    if item.document_uuid and item.document_uuid != document:
+        return None
+    if item.sheet_path != sheet and (item.sheet_path or len(sheet.strip("/").split("/")) != 1):
+        return None
+    return path, sheet, item.uuid, document
+
+
+def _fields(model):
+    if model["profiles"]:
+        yield PROFILE, "Profile", "Choose a preset or edit individual settings.", [
+            ("", "Custom"), *((p["id"], p["name"]) for p in model["profiles"]),
+        ]
+    if model["variants"]:
+        default = model["default"] or "implementation"
+        yield VARIANT, "Implementation", "Choose a variant or enter a KiCad variable.", [
+            ("", f"Default · {default}"), *((v["value"], v["value"]) for v in model["variants"]),
+        ]
+    for p in model["parameters"]:
+        choices = [("true", "Yes"), ("false", "No")] if p["type"] == "boolean" else []
+        tip = f"{p.get('description', '')}  Default: {p['default']}".strip()
+        yield parameter_field_name(p["name"]), f"{p['name']} ({p['type']})", tip, choices
+    if model["layouts"]:
+        yield LAYOUT, "PCB layout", "Stored board for this instance", [
+            (x.get("id") or "", x.get("name") or x["file"]) for x in model["layouts"]
+        ]
+
+
+def _edit(model, values, key):
+    """Change linked values only on user intent, never while populating the form."""
+    if key == PROFILE:
+        profile = next((p for p in model["profiles"] if p["id"] == values[PROFILE]), None)
+        if profile:
+            linked = {VARIANT: profile["variant"], LAYOUT: profile["layout"]}
+            linked.update({parameter_field_name(k): v for k, v in profile["parameters"].items()})
+            values.update({k: v for k, v in linked.items() if k in values})
+        return
+    if key == VARIANT and LAYOUT in values:
+        selector = values[key] or model["default"]
+        for variant in model["variants"]:
+            if variant["value"].casefold() == selector.casefold() and variant.get("layout_id"):
+                values[LAYOUT] = variant["layout_id"]
+    if PROFILE in values:
+        values[PROFILE] = ""
+
+
+class Inspector:
+    """One coalesced reader per editor. Only Apply starts a configuration write."""
+
+    def __init__(self, ui, launch):
+        self.ui = ui
+        self.launch = launch
+        self.current = self.model = self.pending = None
+        self.drafts = {}
+        self.focus = False
+        self.message = ""
+
+    def close(self):
+        if self.pending:
+            self.pending[0].cleanup()
+            self.pending = None
+        self.drafts.clear()
+
+    def select(self, key, *, focus=False):
+        if key != self.current:
+            self.message = ""
+            self.focus = False
+        self.focus |= focus
+        self.current = key
+        self.model = None
+        self.ui.visible(False, False)
+        if key and self.ui.attach():
+            # Avoid a process for each item crossed during rapid selection.
+            self.ui.schedule(1 if focus else 160)
+        elif focus:
+            self.ui.error("Select a single block in a saved schematic with Properties available.")
+
+    def _render(self, model):
+        self.model = model
+        saved = self.drafts.get(self.current)
+        conflict = saved and saved[0] != model["identity"]
+        if conflict:
+            self.message = "Source changed. Revert the old draft before editing."
+        values = saved[1] if saved and not conflict else model["values"]
+        scope = "Local" if model["local"] else "Shared"
+        title = f"{model['title']} · {scope}"
+        actions = [
+            ("show-source", "Show in library"),
+            ("synchronize-local-copy", "Synchronize…") if model["local"] else ("make-local-copy", "Make local…"),
+            ("recursive-bom", "Export BOM…"), ("recursive-erc", "Run ERC…"),
+        ]
+        if model["layouts"]:
+            actions.insert(0, ("open-board", "Open PCB"))
+        path, _, revision, _ = model["identity"]
+        lines = [f"Version {model['version']} · {revision[:12]}", path, model["implementation"]]
+        lines.extend(f"{p['number']} · {p['name']} · {p['electrical_type']}" for p in model["pins"])
+        self.ui.render(title, list(_fields(model)), values, lines, actions, not model["missing"] and not conflict)
+        self.ui.visible(True, self.focus)
+        self.focus = False
+        warning = model["warning"]
+        if model["missing"]:
+            warning = "Missing fields: " + ", ".join(model["missing"])
+        self.ui.state(self.message or warning, bool(saved), False)
+        self.message = ""
+
+    def _start(self, action, **data):
+        if self.pending or not self.current:
+            return
+        if self.model:
+            self.ui.state("Working…", False, True)
+            data["identity"] = self.model["identity"]
+        directory = tempfile.TemporaryDirectory(prefix="kicad-blocks-")
+        try:
+            request = Path(directory.name) / "request.json"
+            request.write_text(json.dumps(dict(data, action=action)), encoding="utf-8")
+            self.launch(["instance", *self.current[:3], directory.name])
+        except Exception:
+            directory.cleanup()
+            self.ui.state("Worker could not start.", self.current in self.drafts, False)
+            raise
+        self.pending = directory, self.current, action, time.monotonic()
+        self.ui.schedule(80)
+
+    def tick(self, active):
+        """Read only complete worker replies. Never wait for KiCad on its GUI thread."""
+        if active != self.current:
+            self.select(active)
+        if not self.pending:
+            if self.current and not self.model:
+                self._start("read")
+            return
+        directory, key, action, started = self.pending
+        path = Path(directory.name) / "reply.json"
+        if not path.exists() and time.monotonic() - started < 90:
+            self.ui.schedule(100)
+            return
+        try:
+            if path.stat().st_size > 2_000_000:
+                raise ValueError("Block data exceeds the Properties limit.")
+            result = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            result = {"error": "No valid worker reply. Refresh to check the live instance."}
+        finally:
+            directory.cleanup()
+            self.pending = None
+        if result.get("reload"):
+            self.drafts.pop(key, None)
+        if key != self.current:
+            if self.current:
+                self.ui.schedule(1)
+            return
+        if "error" in result:
+            if self.model:
+                self.ui.state(result["error"], key in self.drafts, False)
+            elif self.focus:
+                self.ui.error(result["error"])
+                self.focus = False
+        elif "model" in result:
+            self._render(result["model"])
+        elif result.get("reload"):
+            self.message = result["message"]
+            self.select(key)
+        elif "review" in result and self.model:
+            self.ui.state("", False, False)
+            prompt = (f"Update {self.model['title']} from the project catalog?\n\n"
+                      "Keep placement, wiring and custom fields. Replace the embedded facade.\n\n"
+                      + "\n".join(result["pins"]))
+            if self.ui.confirm(prompt) and self.current == key:
+                self._start("update", review=result["review"])
+        elif action == "read":
+            if self.focus:
+                self.ui.error("The selected symbol is not a registered block.")
+            self.focus = False
+        elif self.model:
+            self.ui.state(result.get("message", ""), False, False)
+        elif key:
+            self.ui.schedule(1)
+
+    def command(self, action, value):
+        """Handle a form event. Fields are stored by ID, never by translated label."""
+        model = self.model
+        if not model or self.pending:
+            return
+        if action == "draft":
+            values = self.ui.values()
+            _edit(model, values, value)
+            self.ui.set_values(values)
+            dirty = values != model["values"]
+            if dirty:
+                self.drafts[self.current] = model["identity"], values
+            else:
+                self.drafts.pop(self.current, None)
+            self.ui.state("Unapplied changes" if dirty else "", dirty, False)
+        elif action == "revert":
+            self.drafts.pop(self.current, None)
+            self._render(model)
+        elif action == "reread":
+            self.select(self.current)
+        elif action == "apply":
+            values = self.ui.values()
+            try:
+                for p in model["parameters"]:
+                    validate_parameter_value(p, values[parameter_field_name(p["name"])])
+            except ValueError as exc:
+                self.ui.state(str(exc), True, False)
+                return
+            self._start(action, values=values)
+        elif self.current in self.drafts:
+            self.ui.state("Apply or revert the draft first.", True, False)
+        elif action in ("recursive-bom", "recursive-erc"):
+            output = self.ui.output(action == "recursive-bom")
+            if output and self.model is model:
+                self._start(action, output=output)
+        elif action in ("make-local-copy", "synchronize-local-copy"):
+            prompt = ("Synchronize with the shared source? Local edits can be published to the library."
+                      if model["local"] else "Give this instance an independent project-local implementation?")
+            if self.ui.confirm(prompt) and self.model is model:
+                self._start(action)
+        else:
+            self._start(action)
