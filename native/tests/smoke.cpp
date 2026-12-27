@@ -311,7 +311,12 @@ void probe(const char* path)
     voltage = wxDynamicCast(find("KB_PARAM_OUTPUT_VOLTAGE"), wxTextCtrl);
     check(voltage && voltage->GetValue() == "3.3" && !apply->IsEnabled(), "Revert failed");
     voltage->SetValue("1.8");
-    wxYield();
+    check(place->GetSize().GetWidth() >= place->GetBestSize().GetWidth(), "Place button clipped");
+    // Wait for the new native widgets' first paint after Revert rebuilt the form.
+    bool painted = false;
+    block->Bind(wxEVT_PAINT, [&painted](wxPaintEvent& e) { painted = true; e.Skip(); });
+    block->Refresh();
+    wait_for([&] { return painted; }, "Properties form did not paint");
     frame->Update();
     if (const char* output = std::getenv("BLOCKS_SCREENSHOT")) {
         wxClientDC dc(frame);

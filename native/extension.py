@@ -13,7 +13,7 @@ from pathlib import Path
 
 import kua
 from kicad_blocks import plugin, properties
-from kicad_blocks.repository import add_library_root
+from kicad_blocks.repository import add_library_root, remove_library_root
 
 _ui = None
 _inspector = None
@@ -166,9 +166,13 @@ def on_command(action, value=""):
             "open-implementation", "make-local-copy", "synchronize-local-copy", "recursive-bom", "recursive-erc"
         )):
             _inspector.command(action, value)
-        elif action in ("manage-library", "refresh", "add-library"):
-            if action == "add-library":
-                add_library_root(Path(value))
+        elif action == "libraries":
+            _ui.libraries([str(path) for path in plugin.configured_library_roots()])
+        elif action in ("manage-library", "refresh", "add-library", "remove-library", "default-library"):
+            if action == "remove-library":
+                remove_library_root(Path(value))
+            elif action in ("add-library", "default-library"):
+                add_library_root(Path(value), make_default=action == "default-library")
             _records[:] = plugin._list_library_records()
             _search(_ui.show_browser())
         elif action == "search":
@@ -177,6 +181,12 @@ def on_command(action, value=""):
             index = int(value)
             if 0 <= index < len(_visible):
                 _select(_visible[index])
+        elif action == "publish":
+            if _selected and _ui.confirm(
+                f"Publish {_selected.name} to the shared library and refresh compatible placements? "
+                "Schematic Undo cannot revert shared files."
+            ):
+                _dispatch(action, value)
         else:
             _dispatch(action, value)
     except Exception as error:  # noqa: BLE001 - catch at the UI boundary.

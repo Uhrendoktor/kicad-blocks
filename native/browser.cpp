@@ -22,6 +22,7 @@
 #include <pybind11/stl.h>
 
 #include <kicad_unstable_api/properties_client.hpp>
+#include <wx/choicdlg.h>
 #include <wx/filedlg.h>
 #include <wx/timer.h>
 #include <wx/artprov.h>
@@ -112,40 +113,37 @@ struct Browser final
             return s;
         };
         auto button = [&](wxSizer* s, const char* text, const char* tip, auto click) {
-            auto* b = new wxButton(parent, wxID_ANY, text);
+            auto* b = new wxButton(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
             b->SetToolTip(tip);
             b->Bind(wxEVT_BUTTON, [click](wxCommandEvent&) { click(); });
             s->Add(b, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
             return b;
         };
 
-        auto* tools = row();
         search = new wxSearchCtrl(parent, wxID_ANY);
-        search->SetDescriptiveText("Search blocks, pins, parameters and layouts");
+        search->SetDescriptiveText("Search blocks, pins and parameters");
         search->Bind(wxEVT_TEXT, [send](wxCommandEvent& e) {
             send("search", e.GetString().ToStdString(wxConvUTF8));
         });
-        tools->Add(search.get(), 1, wxALIGN_CENTER_VERTICAL);
-        button(tools, "Add library", "Register a folder of functional blocks", [parent, send] {
-            wxDirDialog dialog(parent, "Add block library", {}, wxDD_DIR_MUST_EXIST);
-            if (dialog.ShowModal() == wxID_OK)
-                send("add-library", dialog.GetPath().ToStdString(wxConvUTF8));
+        body->Add(search.get(), 0, wxEXPAND | wxALL, gap);
+        auto* tools = row();
+        button(tools, "Libraries…", "Add, remove or change the default library", [send] {
+            send("libraries", "");
         });
-        button(tools, "Refresh", "Reload all registered libraries", [send] {
-            send("refresh", "");
-        });
+        tools->AddStretchSpacer();
+        button(tools, "Refresh", "Reload all registered libraries", [send] { send("refresh", ""); });
 
-        auto* center = new wxBoxSizer(wxHORIZONTAL);
         records = new wxListBox(parent, wxID_ANY);
         records->Bind(wxEVT_LISTBOX, [send](wxCommandEvent& e) {
             send("select", std::to_string(e.GetSelection()));
         });
+        records->SetMinSize(parent->FromDIP(wxSize(120, 55)));
+        body->Add(records.get(), 2, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
         summary = new wxTextCtrl(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                                  wxTE_MULTILINE | wxTE_READONLY);
         summary->SetMargins(gap, gap);
-        center->Add(records.get(), 2, wxEXPAND | wxRIGHT, gap);
-        center->Add(summary.get(), 3, wxEXPAND);
-        body->Add(center, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        summary->SetMinSize(parent->FromDIP(wxSize(120, 66)));
+        body->Add(summary.get(), 3, wxEXPAND | wxLEFT | wxRIGHT, gap);
 
         auto* assets = row();
         variants = new wxChoice(parent, wxID_ANY);
@@ -159,9 +157,10 @@ struct Browser final
             send("implementation",
                  choice->GetSelection() == 0 ? "" : choice->GetStringSelection().ToStdString(wxConvUTF8));
         });
+        assets = row();
         layouts = new wxChoice(parent, wxID_ANY);
         layouts->SetToolTip("Stored PCB layout to open");
-        assets->Add(layouts.get(), 1, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+        assets->Add(layouts.get(), 1, wxALIGN_CENTER_VERTICAL);
         const wxWeakRef<wxChoice> layout_choice = layouts;
         board = button(assets, "Open PCB", "Open the selected stored layout", [layout_choice, send] {
             if (auto* choice = layout_choice.get())
@@ -169,11 +168,11 @@ struct Browser final
         });
 
         auto* actions = row();
-        manage = button(actions, "Preview and manage",
+        manage = button(actions, "Edit…",
                         "Preview this block and edit implementations, profiles and PCB layouts", [send] {
                             send("manage-block", "");
                         });
-        publish = button(actions, "Publish", "Publish changes and refresh compatible instances", [send] {
+        publish = button(actions, "Publish…", "Publish changes and refresh compatible instances", [send] {
             send("publish", "");
         });
         actions->AddStretchSpacer();
@@ -183,7 +182,7 @@ struct Browser final
         place->SetBitmap(wxArtProvider::GetBitmap(wxART_PLUS, wxART_BUTTON));
 
         parent->SetSizer(body);
-        parent->SetMinSize(parent->FromDIP(wxSize(300, 240)));
+        parent->SetMinSize(parent->FromDIP(wxSize(300, 420)));
         parent->Layout();
     }
 
@@ -339,7 +338,7 @@ class Editor final : public wxEvtHandler
         panel->SetLabel("Functional Block Library");
 
         const auto preferred = owner->FromDIP(wxSize(460, 560));
-        const auto minimum = owner->FromDIP(wxSize(300, 240));
+        const auto minimum = owner->FromDIP(wxSize(300, 420));
         KUA_AuiPaneOptions options{};
         options.name = "kicad_blocks.functional_block_library";
         options.caption = "Functional Block Library";
@@ -586,6 +585,30 @@ class Editor final : public wxEvtHandler
             block->set_values(values);
     }
 
+    void libraries(const Strings& paths)
+    {
+        wxMenu popup;
+        popup.Append(wxID_ADD, "Add library…");
+        popup.Append(wxID_PREFERENCES, "Set default…");
+        popup.Append(wxID_REMOVE, "Remove library…")->Enable(paths.size() > 1);
+        int action = frame->GetPopupMenuSelectionFromUser(popup);
+        if (action == wxID_ADD) {
+            wxDirDialog directory(frame.get(), "Add block library");
+            if (directory.ShowModal() == wxID_OK)
+                send("add-library", directory.GetPath().ToStdString(wxConvUTF8));
+        } else if (action == wxID_PREFERENCES || action == wxID_REMOVE) {
+            bool remove = action == wxID_REMOVE;
+            wxArrayString choices;
+            for (const auto& path : paths)
+                choices.Add(wxString::FromUTF8(path));
+            wxSingleChoiceDialog dialog(frame.get(), remove ? "Unregister this folder without deleting its files"
+                                                          : "Choose the default folder for new blocks",
+                                        remove ? "Remove library" : "Set default library", choices);
+            if (dialog.ShowModal() == wxID_OK)
+                send(remove ? "remove-library" : "default-library", paths.at(dialog.GetSelection()));
+        }
+    }
+
     bool confirm(const std::string& prompt)
     {
         return wxMessageBox(wxString::FromUTF8(prompt), "KiCad Blocks",
@@ -632,6 +655,7 @@ void kua_bind_plugin(py::module_& module)
         .def("state", &Editor::state)
         .def("values", &Editor::values)
         .def("set_values", &Editor::set_values)
+        .def("libraries", &Editor::libraries)
         .def("confirm", &Editor::confirm)
         .def("output", &Editor::output)
         .def("selection", &Editor::selection)
