@@ -61,7 +61,12 @@ def _parse_selection(selection_fragment: str) -> list:
         raise ValueError(f"KiCad returned an invalid selected-item fragment: {exc}") from exc
     if _head(wrapper) != "selection":
         raise ValueError("KiCad returned an unexpected selected-item format.")
-    return wrapper[1:]
+
+    # KiCad's serialized clipboard fragment may include the active sheet's
+    # embedded library definitions alongside selected model items. They are
+    # document metadata, not selectable schematic objects; the extractor
+    # resolves definitions from the saved source sheet instead.
+    return [node for node in wrapper[1:] if _head(node) != "lib_symbols"]
 
 
 def selection_node_types(selection_fragment: str) -> tuple[str, ...]:
