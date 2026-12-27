@@ -325,7 +325,7 @@ def _launch(args):
 def _poll_workers():
     """Deliver completed worker results through native KUA-owned UI surfaces."""
 
-    global _workers
+    global _workers, _selected
     pending = []
     for directory, result_file, started, action in _workers:
         if not result_file.is_file():
