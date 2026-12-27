@@ -63,7 +63,7 @@ Then enable the KiCad API in Eeschema's plugin preferences, select the supported
 
 ## Mixed C++ and Python extension
 
-The optional [KUA extension](native/) adds a **Blocks** menu in Eeschema and PCB Editor. The native browser searches the existing libraries, opens implementations and layouts, publishes revisions and places blocks. **Preview and manage** opens the full editor for the selected block. Existing projects and the official IPC plugin keep their current format.
+The optional [KUA extension](native/kua-plugin.toml) adds a **Blocks** menu in Eeschema and PCB Editor. The native browser searches the existing libraries, opens implementations and layouts, publishes revisions and places blocks. **Preview and manage** opens the full editor for the selected block. Existing projects and the official IPC plugin keep their current format.
 
 Build with CPython 3.12 or 3.13, Tk, and the wxWidgets metadata exported from the matching KiCad build. The pinned KUA checkout supplies the SDK and the shared Python runtime.
 
