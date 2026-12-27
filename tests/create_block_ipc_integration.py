@@ -553,9 +553,10 @@ def main() -> None:
 
             open_sheet.clear_selection()
             # A path-scoped IPC view does not navigate the actual Eeschema canvas.
-            # Focus through KiCad's editor API before asking its selection handler
-            # to accept an item from this child sheet.
-            open_sheet.focus_on_items([component])
+            # Use the same version-compatible FocusOnItems IPC helper as the
+            # production placement path. A path-scoped Schematic wrapper alone
+            # does not change the page displayed by the Eeschema canvas.
+            plugin_actions._focus_schematic_items_in_editor(open_sheet, [component])
             component_selection = list(open_sheet.add_to_selection([component]))
             if len(component_selection) != 1:
                 raise AssertionError(
@@ -572,7 +573,7 @@ def main() -> None:
                 )
 
             open_sheet.clear_selection()
-            open_sheet.focus_on_items([component, selected_label])
+            plugin_actions._focus_schematic_items_in_editor(open_sheet, [component, selected_label])
             circuit_selection = list(open_sheet.add_to_selection([component, selected_label]))
             if len(circuit_selection) != 2:
                 raise AssertionError(
