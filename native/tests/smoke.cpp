@@ -51,6 +51,12 @@ std::vector<SelectionRecord> selected_items{
 KUA_UiSelectionEventCallback selection_callback{};
 void* selection_user_data{};
 constexpr uint64_t kSelectionObserverToken = 606;
+KUA_UiPropertyGridEventCallback properties_changed_callback{};
+KUA_UiPropertyGridChangingCallback properties_changing_callback{};
+void* properties_changed_user_data{};
+void* properties_changing_user_data{};
+constexpr uint64_t kPropertiesChangedBinding = 707;
+constexpr uint64_t kPropertiesChangingBinding = 708;
 
 void check(bool ok, const char* message)
 {
@@ -252,6 +258,54 @@ int32_t properties_get_index(uint64_t grid, const char* name)
     return -1;
 }
 
+int32_t properties_get_string(uint64_t grid, const char* name, char* buffer, uint32_t capacity)
+{
+    if (grid != kPropertiesGridHandle || !name || !buffer || capacity == 0)
+        return -1;
+    const auto found = properties_values.find(name);
+    if (found == properties_values.end())
+        return -1;
+    if (document(found->second, buffer, capacity) >= static_cast<int>(capacity))
+        return -1;
+    return 1;
+}
+
+uint64_t properties_bind_event(uint64_t grid, uint32_t event_kind,
+                               KUA_UiPropertyGridEventCallback callback, void* user_data)
+{
+    if (grid != kPropertiesGridHandle || event_kind != KUA_UI_PROPERTY_GRID_CHANGED ||
+        !callback || properties_changed_callback)
+        return 0;
+    properties_changed_callback = callback;
+    properties_changed_user_data = user_data;
+    return kPropertiesChangedBinding;
+}
+
+uint64_t properties_bind_changing_event(uint64_t grid, KUA_UiPropertyGridChangingCallback callback,
+                                        void* user_data)
+{
+    if (grid != kPropertiesGridHandle || !callback || properties_changing_callback)
+        return 0;
+    properties_changing_callback = callback;
+    properties_changing_user_data = user_data;
+    return kPropertiesChangingBinding;
+}
+
+int32_t properties_unbind_event(uint64_t binding)
+{
+    if (binding == kPropertiesChangedBinding && properties_changed_callback) {
+        properties_changed_callback = nullptr;
+        properties_changed_user_data = nullptr;
+        return 1;
+    }
+    if (binding == kPropertiesChangingBinding && properties_changing_callback) {
+        properties_changing_callback = nullptr;
+        properties_changing_user_data = nullptr;
+        return 1;
+    }
+    return -1;
+}
+
 int32_t properties_set_read_only(uint64_t grid, const char* name, int32_t read_only)
 {
     if (grid != kPropertiesGridHandle || !name || properties_values.find(name) == properties_values.end())
@@ -413,6 +467,10 @@ void probe(const char* path)
     properties.ui_property_grid_get_property_index = properties_get_index;
     properties.ui_property_grid_set_read_only = properties_set_read_only;
     properties.ui_property_grid_delete = properties_delete;
+    properties.ui_property_grid_get_string = properties_get_string;
+    properties.ui_property_grid_bind_event = properties_bind_event;
+    properties.ui_property_grid_bind_changing_event = properties_bind_changing_event;
+    properties.ui_property_grid_unbind_event = properties_unbind_event;
     KUA_HostApi host{};
     host.abi_version = KUA_EXTENSION_ABI_V1;
     host.core = &core;
@@ -456,6 +514,8 @@ void probe(const char* path)
     check(properties_values["kicad_blocks_field_description"] == "Functional block controller",
           "Native Properties did not copy the selected symbol description");
     check(selection_callback != nullptr, "KUA did not subscribe to native selection changes");
+    check(properties_changed_callback != nullptr && properties_changing_callback != nullptr,
+          "Native Properties did not register change and pre-change callbacks");
 
     // The configuration snapshot must arrive asynchronously on the editor
     // event loop. The test worker writes a bounded result file; native code
@@ -484,6 +544,14 @@ void probe(const char* path)
     }
     check(configuration_row_count == 4 && saw_variant && saw_parameter && saw_block_name && saw_revision,
           "Native Properties did not receive the copied Blocks fields and revision identity");
+    const auto editable_candidate = std::find_if(
+        properties_values.begin(), properties_values.end(),
+        [](const auto& row) { return row.first.rfind("kicad_blocks_cfg_field_", 0) == 0; });
+    check(editable_candidate != properties_values.end(),
+          "Native Properties did not create a declared configuration field row");
+    check(properties_changing_callback(kPropertiesGridHandle, editable_candidate->first.c_str(), "invalid",
+                                       properties_changing_user_data) == 0,
+          "Native PropertyGrid validator did not veto an invalid field value");
 
     // A mixed document/sheet selection must update every row in place without
     // appending duplicate category or property entries.
@@ -617,6 +685,8 @@ void probe(const char* path)
     plugin.editor(plugin.instance, nullptr);
     wxYield();
     check(selection_callback == nullptr, "Selection observer survived editor reset");
+    check(properties_changed_callback == nullptr && properties_changing_callback == nullptr,
+          "Native Properties event callbacks survived editor reset");
     check(properties_values.empty() && properties_read_only.empty() && !properties_category &&
               !properties_configuration_category,
           "KiCad Blocks Properties rows survived editor reset");
@@ -628,6 +698,8 @@ void probe(const char* path)
     plugin.editor(plugin.instance, &context);
     wxYield();
     check(selection_callback != nullptr, "Selection observer was not restored after editor reset");
+    check(properties_changed_callback != nullptr && properties_changing_callback != nullptr,
+          "Native Properties event callbacks were not restored after editor reset");
     check(properties_values.size() == 11 && properties_read_only.size() == 11 && properties_category &&
               properties_configuration_category &&
               properties_values["kicad_blocks_cfg_status"].find("root-sheet") != std::string::npos,
@@ -648,6 +720,8 @@ void probe(const char* path)
     plugin.shutdown(plugin.instance);
     wxYield();
     check(selection_callback == nullptr, "Selection observer survived extension shutdown");
+    check(properties_changed_callback == nullptr && properties_changing_callback == nullptr,
+          "Native Properties event callbacks survived extension shutdown");
     check(properties_values.empty() && properties_read_only.empty() && !properties_category &&
               !properties_configuration_category,
           "KiCad Blocks Properties rows survived extension shutdown");
