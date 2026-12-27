@@ -76,9 +76,33 @@ def write_selection_schematic(
 ) -> Path:
     """Write a standalone schematic containing only the selected circuit items.
 
-    Selected local and global labels are converted to hierarchical labels. This
-    makes the selected, named nets explicit facade pins without pulling
-    unrelated items or labels from the source sheet into the block.
+    The serialized selection must contain at least one component symbol and
+    one named net label. The output retains source document metadata and
+    embedded ``lib_symbols`` definitions so selected components remain
+    independently editable, but it does not copy unselected schematic items,
+    child sheets or the source sheet hierarchy.
+
+    Selected local and global labels are converted to hierarchical labels.
+    Local labels have no electrical shape in KiCad, so they receive the
+    conservative ``passive`` shape; existing global-label shapes and selected
+    hierarchical labels retain their electrical type. The resulting
+    hierarchical labels are the block external facade pins.
+
+    Args:
+        source_schematic: Active source sheet whose document metadata and
+            embedded symbol definitions are reused.
+        selection_fragment: Top-level item fragment returned by KiCad IPC
+            ``Schematic.get_selection_as_string()``.
+        destination: Path for the standalone extracted ``.kicad_sch`` file.
+
+    Returns:
+        The resolved destination path written by this helper.
+
+    Raises:
+        ValueError: The source is not a schematic, the selection is malformed
+            or unsupported, required component/interface items are missing,
+            or a selected symbol embedded definition is unavailable.
+        OSError: The destination directory or file cannot be written.
     """
     source_schematic = Path(source_schematic).expanduser().resolve()
     destination = Path(destination).expanduser().resolve()
