@@ -6,11 +6,18 @@ KiCad Blocks separates a circuit's reusable implementation from the symbol that 
 
 The KUA integration keeps editor ownership, application logic, and KiCad IPC in separate layers:
 
-- `native/browser.cpp` creates the **Blocks** menu and a KUA-tracked wxWidgets panel. The panel is attached to the editor's existing `wxAuiManager` as a movable, resizable, dockable pane. Closing the pane hides it; the menu action shows the same pane again. Editor reset detaches the pane before asking KUA to destroy the tracked window.
+- `native/browser.cpp` creates the **Blocks** menu and a KUA-tracked wxWidgets panel. The panel is attached to the editor's existing `wxAuiManager` as a movable, resizable, dockable pane. It also owns one namespaced category in Eeschema's persistent Properties grid, populated through KUA's `properties_client`; its rows are read-only snapshots, and the category is removed on deselection or editor reset. Closing the browser pane hides it; the menu action shows the same pane again. Editor reset detaches the pane before asking KUA to destroy the tracked window.
 - `native/extension.py` runs in the editor-scoped Python subinterpreter. It owns the filtered library-record snapshot and business-layer references, while the native binding owns the actual controls. Only copied strings and stable identifiers cross the C++/Python boundary.
 - `native/ipc_worker.py` runs one command in a separate process. The editor must keep servicing its own IPC server, so the GUI thread must not wait for a request to that server. Before applying a design change, the worker rechecks the active document path, hierarchy sheet instance, selected item UUIDs, block ID, and library revision.
 
 The worker is not a general-purpose socket bridge and does not receive native pointers or KUA handles. The Python package remains the authority for block formats, repository operations, validation, variants, publication, and PCB policy. The native layer supplies the editor-owned UI and the narrow host integration required to invoke those operations safely.
+
+
+### Native Properties snapshot (first stage)
+
+When exactly one schematic symbol is selected, `native/extension.py` reads the active Properties grid through the editor-scoped KUA `EditorContext.property_text()` API. It resolves a project-local copy first by the selected symbol KIID and matching `Block ID`, then falls back to the shared manifest by `Block ID` (or facade `Value` for older symbols). It copies the instance's profile, implementation variant, effective PCB layout and declared parameter values into a KBlocks-owned category in the persistent Properties panel.
+
+The native bridge creates that category and its rows using `properties_client`; every row is marked read-only. It retains neither the selected schematic item nor the grid/property objects. A KUA PropertyGrid observer defers value/page-change notifications back to the editor-scoped Python callback, which re-reads copied symbol fields and refreshes the summary after ordinary field edits. Empty or multi-selection clears the category, and editor shutdown unbinds the observer and removes the category. This is a read-only summary, not yet the replacement for the existing **Configure selected instance** workflow: typed edits, validation and persistence still use the existing Blocks service and KiCad IPC transaction. Native PropertyGrid change notifications only refresh the copied summary; they do not authorize or persist a Blocks configuration write.
 
 ## Facade and implementation
 
