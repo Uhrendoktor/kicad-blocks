@@ -49,7 +49,13 @@ _SELECTION_LABEL_TYPES = {"label", "global_label", "hierarchical_label"}
 
 
 def _parse_selection(selection_fragment: str) -> list:
-    """Parse the clipboard-format fragment returned by Schematic.get_selection_as_string."""
+    """Parse KiCad's serialized selection and discard non-item library metadata.
+
+    KiCad may include a top-level ``lib_symbols`` block in the clipboard-format
+    payload. It is not a selectable item; the extractor uses the active source
+    schematic's own embedded definitions when writing the standalone result.
+    All other unknown top-level forms remain visible to strict item validation.
+    """
     fragment = str(selection_fragment or "").strip()
     if not fragment:
         raise ValueError(
@@ -70,7 +76,7 @@ def _parse_selection(selection_fragment: str) -> list:
 
 
 def selection_node_types(selection_fragment: str) -> tuple[str, ...]:
-    """Return the top-level KiCad item types in a serialized editor selection."""
+    """Return selectable KiCad item types, excluding embedded library metadata."""
     return tuple(_head(node) for node in _parse_selection(selection_fragment))
 
 
