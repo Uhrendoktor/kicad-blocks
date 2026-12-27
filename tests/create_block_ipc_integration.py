@@ -582,7 +582,22 @@ def main() -> None:
                     f"KiCad's combined selection serialization omitted an item: {selection_text!r}"
                 )
 
-            run_creation(schematic)
+            selected_ids = ",".join(
+                str(getattr(getattr(item, "id", None), "value", ""))
+                for item in circuit_selection
+            )
+            if not selected_ids:
+                raise AssertionError("KiCad's selected circuit items did not expose stable UUIDs.")
+            # Exercise the actual native-action worker and its copied
+            # document/sheet/selection identity checks, not only the helper.
+            with (
+                patch.dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library_root)),
+                patch.object(plugin_actions.messagebox, "showwarning", side_effect=AssertionError),
+                patch.object(plugin_actions.messagebox, "showerror", side_effect=AssertionError),
+            ):
+                run_extension_action(
+                    "create-block", str(parent_path), root_path, selected_ids
+                )
 
             records = list_blocks(library_root)
             if len(records) != 3:
