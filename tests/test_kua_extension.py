@@ -126,3 +126,225 @@ def test_open_implementation_uses_the_checked_occurrence_without_tk(monkeypatch,
     with pytest.raises(ValueError, match="exactly one"):
         worker.run(*args)
     launch.assert_called_once()
+
+
+def _instance_properties_fixture():
+    record = SimpleNamespace(
+        name="Buck Converter",
+        manifest={
+            "block_id": "buck-stable-id",
+            "symbol_name": "buck_converter",
+            "name": "Buck Converter",
+            "profiles": [{"id": "low_voltage", "name": "Low voltage"}],
+            "variants": [
+                {"value": "3V3", "layout_id": "standard"},
+                {"value": "1V8", "layout_id": "compact"},
+            ],
+            "default_variant": "3V3",
+            "layouts": [{"id": "standard"}, {"id": "compact"}],
+            "default_layout": "standard",
+            "parameters": [{"name": "OUTPUT_VOLTAGE", "type": "number"}],
+        },
+    )
+    item = SimpleNamespace(uuid="symbol-uuid", item_class="SCH_SYMBOL")
+    values = {
+        "Block ID": "buck-stable-id",
+        "Value": "Buck Converter",
+        "Reference": "U1",
+        "KB_PROFILE": "low_voltage",
+        "KB_VARIANT": "1V8",
+        "KB_LAYOUT": "compact",
+        "KB_PARAM_OUTPUT_VOLTAGE": "1.8",
+    }
+    return record, item, values
+
+
+def test_native_properties_panel_receives_read_only_selected_instance_values(monkeypatch):
+    record, item, values = _instance_properties_fixture()
+    editor = Mock()
+    editor.kind.return_value = "sch"
+    editor.selection.return_value = [item]
+    editor.property_text.side_effect = lambda name: values[name]
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds))
+    monkeypatch.setattr(plugin, "_list_library_records", lambda: [record])
+
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+
+    ui.selection.assert_called_with(1, 1, False)
+    ui.instance_properties.assert_called_with(
+        "Buck Converter",
+        [
+            ("Reference", "U1"),
+            ("Block ID", "buck-stable-id"),
+            ("Configuration profile", "Low voltage"),
+            ("Implementation variant", "1V8"),
+            ("PCB layout", "compact"),
+            ("OUTPUT_VOLTAGE (number)", "1.8"),
+        ],
+    )
+
+    values["KB_LAYOUT"] = ""
+    browser["on_selection_changed"]()
+    assert ("PCB layout", "compact") in ui.instance_properties.call_args.args[1]
+
+    # The existing Blocks resolver lets a named variant override the default
+    # layout ID, even when the facade stores that default explicitly.
+    values["KB_LAYOUT"] = "standard"
+    browser["on_selection_changed"]()
+    assert ("PCB layout", "compact") in ui.instance_properties.call_args.args[1]
+
+    values["KB_VARIANT"] = "3V3"
+    values["KB_LAYOUT"] = "standard"
+    values["KB_PARAM_OUTPUT_VOLTAGE"] = "3.3"
+    browser["on_selection_changed"]()
+    assert ui.instance_properties.call_args.args[1][-3:] == [
+        ("Implementation variant", "3V3"),
+        ("PCB layout", "standard"),
+        ("OUTPUT_VOLTAGE (number)", "3.3"),
+    ]
+
+
+    values["KB_PROFILE"] = "missing-profile"
+    browser["on_selection_changed"]()
+    assert ("Configuration profile", "Unknown profile: missing-profile") in ui.instance_properties.call_args.args[1]
+
+    values["KB_PROFILE"] = "low_voltage"
+    values["KB_LAYOUT"] = "missing-layout"
+    browser["on_selection_changed"]()
+    assert ("PCB layout", "Unknown layout: missing-layout") in ui.instance_properties.call_args.args[1]
+
+    editor.selection.return_value = [item, SimpleNamespace(uuid="other", item_class="SCH_SYMBOL")]
+    browser["on_selection_changed"]()
+    ui.instance_properties.assert_called_with("", [])
+
+    editor.selection.return_value = []
+    browser["on_selection_changed"]()
+    ui.instance_properties.assert_called_with("", [])
+
+    browser["on_editor_reset"]()
+    ui.close.assert_called_once()
+
+
+def test_property_grid_change_callback_refreshes_selected_instance_summary(monkeypatch):
+    record, item, values = _instance_properties_fixture()
+    editor = Mock()
+    editor.kind.return_value = "sch"
+    editor.selection.return_value = [item]
+    editor.property_text.side_effect = lambda name: values[name]
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds))
+    monkeypatch.setattr(plugin, "_list_library_records", lambda: [record])
+
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+
+    values["KB_PARAM_OUTPUT_VOLTAGE"] = "2.2"
+    browser["on_command"]("properties-changed", "KB_PARAM_OUTPUT_VOLTAGE")
+    assert ("OUTPUT_VOLTAGE (number)", "2.2") in ui.instance_properties.call_args.args[1]
+
+    # A Properties page change also refreshes the copied context, covering a
+    # switch back to the facade page after project/symbol Properties navigation.
+    values["KB_VARIANT"] = "3V3"
+    values["KB_LAYOUT"] = "standard"
+    browser["on_command"]("properties-changed", "")
+    rows = ui.instance_properties.call_args.args[1]
+    assert ("Implementation variant", "3V3") in rows
+    assert ("PCB layout", "standard") in rows
+
+    browser["on_editor_reset"]()
+    ui.close.assert_called_once()
+
+
+def test_native_properties_panel_resolves_facade_by_value_when_block_id_is_not_exposed(monkeypatch):
+    record, item, values = _instance_properties_fixture()
+    values.pop("Block ID")
+    editor = Mock()
+    editor.kind.return_value = "sch"
+    editor.selection.return_value = [item]
+    def property_text(name):
+        if name not in values:
+            raise RuntimeError(f"Property {name} is unavailable")
+        return values[name]
+    editor.property_text.side_effect = property_text
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds))
+    monkeypatch.setattr(plugin, "_list_library_records", lambda: [record])
+
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+
+    assert ui.instance_properties.call_args.args[0] == "Buck Converter"
+    assert ("Configuration profile", "Low voltage") in ui.instance_properties.call_args.args[1]
+    browser["on_editor_reset"]()
+
+
+def test_native_properties_panel_prefers_the_selected_project_local_block_copy(monkeypatch, tmp_path):
+    record, item, values = _instance_properties_fixture()
+    local_record = SimpleNamespace(
+        name="Buck Converter — local",
+        manifest={
+            **record.manifest,
+            "parameters": [{"name": "OUTPUT_VOLTAGE", "type": "number"}],
+        },
+    )
+    editor = Mock()
+    editor.kind.return_value = "sch"
+    editor.path.return_value = str(tmp_path / "project.kicad_sch")
+    editor.selection.return_value = [item]
+    editor.property_text.side_effect = lambda name: values[name]
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds))
+    monkeypatch.setattr(plugin, "_list_library_records", lambda: [record])
+    local_lookup = Mock(return_value=local_record)
+    monkeypatch.setattr(plugin, "local_copy_for_instance", local_lookup)
+
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+
+    local_lookup.assert_called_once()
+    assert local_lookup.call_args.args[0] == tmp_path
+    assert local_lookup.call_args.args[1] == item.uuid
+    assert ui.instance_properties.call_args.args[0] == "Buck Converter — local"
+
+    browser["on_editor_reset"]()
+
+
+def test_native_properties_panel_can_resolve_a_local_copy_without_shared_source(monkeypatch, tmp_path):
+    record, item, values = _instance_properties_fixture()
+    local_record = SimpleNamespace(
+        name="Offline Buck Copy",
+        manifest={**record.manifest, "name": "Offline Buck Copy"},
+    )
+    editor = Mock()
+    editor.kind.return_value = "sch"
+    editor.path.return_value = str(tmp_path / "project.kicad_sch")
+    editor.selection.return_value = [item]
+    editor.property_text.side_effect = lambda name: values[name]
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds))
+    monkeypatch.setattr(plugin, "_list_library_records", list)
+    monkeypatch.setattr(plugin, "local_copy_for_instance", lambda _project, _uuid: local_record)
+
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+
+    assert ui.instance_properties.call_args.args[0] == "Offline Buck Copy"
+    assert ("OUTPUT_VOLTAGE (number)", "1.8") in ui.instance_properties.call_args.args[1]
+    browser["on_editor_reset"]()
