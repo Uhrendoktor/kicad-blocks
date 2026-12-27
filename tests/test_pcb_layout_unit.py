@@ -362,9 +362,11 @@ class PCBNetRewriteTests(unittest.TestCase):
             ["A0", "A1", "~{CAS}"],
         )
 
-    def test_malformed_or_unsupported_bus_groups_are_not_expanded(self):
+    def test_malformed_or_unsupported_bus_patterns_are_not_expanded(self):
         self.assertIsNone(_expand_netclass_bus_pattern("BUS{A B"))
         self.assertIsNone(_expand_netclass_bus_pattern("BUS{A B{C D}}"))
+        self.assertIsNone(_expand_netclass_bus_pattern("D[0..2]X"))
+        self.assertIsNone(_expand_netclass_bus_pattern("D[bad..2]"))
 
     def test_unknown_net_code_is_rejected(self):
         segment = parse_sexpr('(segment (net 99))')

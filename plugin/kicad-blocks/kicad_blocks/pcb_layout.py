@@ -500,7 +500,7 @@ def _parse_netclass_bus_vector(pattern: str) -> list[str] | None:
             padded = width > 1 and begin_text[0] == "0"
             index += 2
             break
-        if not char.isdigit():
+        if char not in "0123456789":
             return None
         begin_text.append(char)
         index += 1
@@ -518,7 +518,7 @@ def _parse_netclass_bus_vector(pattern: str) -> list[str] | None:
             parsed_end = True
             index += 1
             break
-        if not char.isdigit():
+        if char not in "0123456789":
             return None
         end_text.append(char)
         index += 1
@@ -692,15 +692,17 @@ def _expand_netclass_bus_pattern(pattern: str, *, _depth: int = 0) -> list[str] 
     # those names intact; other unmatched braces are malformed bus syntax.
     formatting_depth = 0
     formatting_only = True
+    has_formatting = False
     for index, char in enumerate(pattern):
         if char == "{" and index > 0 and pattern[index - 1] in "_^~":
             formatting_depth += 1
+            has_formatting = True
         elif char == "}" and formatting_depth:
             formatting_depth -= 1
         elif char in "{}":
             formatting_only = False
             break
-    if formatting_only and formatting_depth == 0:
+    if formatting_only and has_formatting and formatting_depth == 0:
         return [pattern]
 
     return None
