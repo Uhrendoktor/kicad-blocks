@@ -43,6 +43,7 @@ def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkey
         "manage-library", "create-block", "open-implementation", "configure-instance"
     }
     command("manage-library")
+    browser["_select"](block)
     command("place")
     ui.error.assert_not_called()
     (args,) = native.launch_worker.call_args.args
@@ -797,9 +798,10 @@ def test_native_library_manager_add_create_change_default_and_unregister(monkeyp
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
     browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
-    browser["add_library_root"] = add_root
-    browser["remove_library_root"] = remove_root
-    browser["set_library_root"] = set_root
+    extension_globals = browser["on_command"].__globals__
+    extension_globals["add_library_root"] = add_root
+    extension_globals["remove_library_root"] = remove_root
+    extension_globals["set_library_root"] = set_root
     native = Mock()
     ui = native.Editor.return_value
     ui.confirm.return_value = True
@@ -894,7 +896,10 @@ def test_native_library_manager_create_validation_and_registration_rollback(monk
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
     browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
-    browser["add_library_root"] = Mock(side_effect=RuntimeError("settings unavailable"))
+    extension_globals = browser["on_command"].__globals__
+    extension_globals["add_library_root"] = Mock(
+        side_effect=RuntimeError("settings unavailable")
+    )
     native = Mock()
     ui = native.Editor.return_value
     ui.directory_dialog.side_effect = [str(parent), str(parent)]
@@ -911,6 +916,6 @@ def test_native_library_manager_create_validation_and_registration_rollback(monk
     command("library-create")
     rollback = parent / "Rollback"
     assert not rollback.exists()
-    assert browser["add_library_root"].call_count == 2
+    assert extension_globals["add_library_root"].call_count == 2
     assert "settings unavailable" in ui.error.call_args_list[-1].args[0]
     browser["on_editor_reset"]()
