@@ -194,7 +194,11 @@ def _worker_result_rows(payload):
             plugin.PROFILE_FIELD_NAME: "profile",
             plugin.LAYOUT_FIELD_NAME: "layout",
         }
-        if field_name in expected_kinds and kind != expected_kinds[field_name]:
+        if (
+            field_name in expected_kinds and kind != expected_kinds[field_name]
+        ) or (
+            field_name.startswith(plugin.PARAMETER_FIELD_PREFIX) and kind != "parameter"
+        ):
             raise ValueError("The configuration worker returned a mismatched field type.")
         editable = field.get("editable") is True
         choices = field.get("choices", [])
@@ -209,16 +213,13 @@ def _worker_result_rows(payload):
         elif kind == "parameter":
             if not isinstance(parameter, dict):
                 raise ValueError("The configuration worker returned an invalid parameter schema.")
-            parameter_name = str(parameter.get("name", ""))
-            parameter_type = str(parameter.get("type", "string"))
-            if (
-                not parameter_name
-                or field_name != plugin.parameter_field_name(parameter_name)
-                or parameter_type not in {"string", "number", "integer", "boolean"}
-            ):
-                raise ValueError("The configuration worker returned an invalid typed parameter schema.")
-            if len(str(parameter.get("default", ""))) > 512:
-                raise ValueError("The configuration worker returned an oversized parameter default.")
+            try:
+                parameter = plugin.normalize_parameters([parameter])[0]
+            except (TypeError, ValueError) as error:
+                raise ValueError("The configuration worker returned an invalid typed parameter schema.") from error
+            parameter_name = parameter["name"]
+            if field_name != plugin.parameter_field_name(parameter_name):
+                raise ValueError("The configuration worker returned a mismatched parameter field name.")
         else:
             editable = False
 
