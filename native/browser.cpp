@@ -241,7 +241,7 @@ struct Browser final
      * actions are resolved against its own current record snapshot.
      */
     void details(const std::string& text, const Strings& implementations, const Strings& boards,
-                 bool can_manage_profiles)
+                 bool has_block, bool can_manage_profiles)
     {
         if (auto* control = summary.get())
             control->ChangeValue(wxString::FromUTF8(text));
@@ -261,11 +261,11 @@ struct Browser final
         if (auto* control = board.get())
             control->Enable(has_boards);
         if (auto* control = manage.get())
-            control->Enable(has_implementations);
+            control->Enable(has_block);
         if (auto* control = layout_manage.get())
-            control->Enable(has_implementations);
+            control->Enable(has_block);
         if (auto* control = profile_manage.get())
-            control->Enable(can_manage_profiles);
+            control->Enable(has_block && can_manage_profiles);
         if (auto* control = place.get())
             control->Enable(has_implementations);
         if (auto* control = publish.get())
@@ -1015,10 +1015,10 @@ class Editor final : public wxEvtHandler
 
     /** @brief Replace the detail text and available implementation/layout choices. */
     void details(const std::string& text, const Strings& implementations, const Strings& layouts,
-                 bool can_manage_profiles)
+                 bool has_block, bool can_manage_profiles)
     {
         if (browser)
-            browser->details(text, implementations, layouts, can_manage_profiles);
+            browser->details(text, implementations, layouts, has_block, can_manage_profiles);
     }
 
     // Only the child is ours. KiCad keeps the panel, its own grid and the
