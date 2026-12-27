@@ -3484,11 +3484,18 @@ def _save_block_profiles(
             )
 
     verify_expected_identity(manifest)
+    from .model import slugify
+    layouts = [dict(item) for item in _layout_choices(record)]
+    for item in layouts:
+        item["id"] = str(
+            item.get("id")
+            or slugify(str(item.get("name") or Path(str(item.get("file") or "")).stem))
+        ).casefold()
     normalized = normalize_profiles(
         profiles,
         manifest.get("parameters", []),
         manifest.get("variants", []),
-        manifest.get("layouts", []),
+        layouts,
         default_layout=manifest.get("default_layout"),
     )
     verify_expected_identity(read_manifest(block_path))
