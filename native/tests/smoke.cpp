@@ -422,6 +422,9 @@ void probe(const char* path)
     check(records->IsEmpty() && place && !place->IsEnabled(), "Stale selection");
     search->Clear();
     wxYield();
+    auto* implementations = wxWindow::FindWindowByName("kicad.blocks.manage-implementations", panel);
+    check(implementations && implementations->IsEnabled(),
+          "Missing native implementation manager button");
     properties_panel = new wxPanel(frame);
     auto* layout = new wxBoxSizer(wxVERTICAL);
     auto* grid = new wxPropertyGrid(properties_panel, wxID_ANY);
