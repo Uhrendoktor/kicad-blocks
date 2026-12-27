@@ -590,7 +590,7 @@ def main() -> None:
                     f"Expected a third block from selected circuit items, found {len(records)} total."
                 )
             selection_record = next(
-                item for item in records if item.name == "CreateBlockFromSheetIPC Selection"
+                item for item in records if item.name == "Createblockfromsheetipc Selection"
             )
             selection_pins = selection_record.manifest["pins"]
             if [item["name"] for item in selection_pins] != [selected_label_name]:
