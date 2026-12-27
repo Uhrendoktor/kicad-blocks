@@ -33,6 +33,7 @@ wxFrame* frame;
 wxAuiManager* dock_manager;
 wxPanel* browser_panel;
 wxPanel* properties_panel;
+wxPropertyGrid* properties_grid{};
 constexpr uint64_t kProperties = 404;
 constexpr uint64_t kPropertiesGrid = 505;
 bool properties_category{};
@@ -63,12 +64,12 @@ int document(const std::string& value, char* out, uint32_t capacity)
 
 uint64_t properties_panel_for(uint64_t editor_handle)
 {
-    return editor_handle == kEditorHandle ? kProperties : 0;
+    return editor_handle == kEditorHandle && properties_panel ? kProperties : 0;
 }
 
 uint64_t properties_grid_for(uint64_t panel_handle)
 {
-    return panel_handle == kProperties ? kPropertiesGrid : 0;
+    return panel_handle == kProperties && properties_grid ? kPropertiesGrid : 0;
 }
 
 int32_t properties_append_category(uint64_t grid, const char* label, const char* name)
@@ -424,6 +425,7 @@ void probe(const char* path)
     properties_panel = new wxPanel(frame);
     auto* layout = new wxBoxSizer(wxVERTICAL);
     auto* grid = new wxPropertyGrid(properties_panel, wxID_ANY);
+    properties_grid = grid;
     grid->Append(new wxPropertyCategory("Symbol"));
     grid->Append(new wxStringProperty("Reference", wxPG_LABEL, "X1"));
     grid->Append(new wxStringProperty("Value", wxPG_LABEL, "Buck Converter"));
