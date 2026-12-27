@@ -110,6 +110,11 @@ def test_native_selection_context_updates_with_live_selection(monkeypatch):
     ui.selection.assert_called_with(0, 0, False)
     assert "No items selected." in ui.details.call_args.args[0]
 
+    editor.selection.side_effect = RuntimeError("selection temporarily unavailable")
+    browser["on_selection_changed"]()
+    ui.selection.assert_called_with(0, 0, False)
+    assert "temporarily unavailable" in ui.details.call_args.args[0]
+
     browser["on_editor_reset"]()
     ui.close.assert_called_once()
 
