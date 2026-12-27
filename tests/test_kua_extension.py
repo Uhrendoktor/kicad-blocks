@@ -258,6 +258,11 @@ def test_configuration_field_edits_expand_profile_and_validate_typed_values(monk
 
 
 def test_property_grid_worker_rows_cache_only_declared_edit_schema(monkeypatch):
+    monkeypatch.setitem(
+        sys.modules,
+        "kua",
+        SimpleNamespace(current_editor=None, EditorKind=SimpleNamespace(schematic="sch", pcb="pcb")),
+    )
     browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
     browser["_properties_context"] = {
         "document_path": "/tmp/project.kicad_sch",
