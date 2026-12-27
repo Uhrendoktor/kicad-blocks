@@ -18,6 +18,7 @@
 #include <kicad_unstable_api/aui_client.hpp>
 #include <kicad_unstable_api/kua.hpp>
 #include <kicad_unstable_api/native_editor.hpp>
+#include <kicad_unstable_api/properties_client.hpp>
 #include <kicad_unstable_api/window_client.hpp>
 #include <pybind11/stl.h>
 
@@ -276,6 +277,104 @@ void detach_and_destroy_panel(const kua::aui_client& docking, const kua::window_
 }
 
 /**
+ * @brief Refresh a read-only selection summary in KiCad's persistent Properties panel.
+ *
+ * The selection is copied through KUA's editor client. No KiCad model pointer,
+ * selection index, or wxWidgets object crosses the extension boundary.
+ */
+void refresh_selection_properties(const KUA_HostApi* host, kua::editor_frame_handle frame)
+{
+    try {
+        kua::properties_client properties(host);
+        const auto panel = properties.panel_for(frame);
+        if (!panel)
+            return;
+        const auto grid = properties.grid_for(*panel);
+        if (!grid)
+            return;
+
+        constexpr const char* category_name = "kicad_blocks_selection";
+        if (!properties.property_index(*grid, category_name))
+            (void)properties.append_category(*grid, "KiCad Blocks · Selection", category_name);
+
+        const auto set_read_only = [&](const char* name, const char* label, const std::string& value) {
+            if (properties.property_index(*grid, name)) {
+                (void)properties.set_string(*grid, name, value.c_str());
+                (void)properties.set_read_only(*grid, name, true);
+            } else if (properties.append_string_in_category(*grid, category_name, label, name, value.c_str()) ==
+                       kua::property_operation_result::applied) {
+                (void)properties.set_read_only(*grid, name, true);
+            }
+        };
+
+        const auto selection = kua::editor_client(host, frame).selection();
+        std::string count = "Unavailable";
+        std::string types = "Selection unavailable";
+        std::string ids = "Selection unavailable";
+        std::string document = "Selection unavailable";
+        std::string sheet = "Selection unavailable";
+
+        if (selection) {
+            count = std::to_string(selection->size());
+            types = selection->empty() ? "None" : "";
+            ids = selection->empty() ? "None" : "";
+            document = selection->empty() ? "None" : "";
+            sheet = selection->empty() ? "None" : "";
+
+            std::map<std::string, std::size_t> type_counts;
+            std::vector<std::string> item_ids;
+            item_ids.reserve(selection->size());
+            std::string first_document;
+            std::string first_sheet;
+            bool multiple_documents = false;
+            bool multiple_sheets = false;
+            for (const auto& item : *selection) {
+                ++type_counts[item.class_name.empty() ? "Unknown" : item.class_name];
+                if (item_ids.size() < 8)
+                    item_ids.push_back(item.item.uuid);
+                if (first_document.empty())
+                    first_document = item.item.scope.document_uuid;
+                else if (first_document != item.item.scope.document_uuid)
+                    multiple_documents = true;
+                if (first_sheet.empty())
+                    first_sheet = item.item.scope.sheet_path;
+                else if (first_sheet != item.item.scope.sheet_path)
+                    multiple_sheets = true;
+            }
+
+            if (!selection->empty()) {
+                for (const auto& [name, number] : type_counts) {
+                    if (!types.empty())
+                        types += ", ";
+                    types += name + " × " + std::to_string(number);
+                }
+                for (const auto& item_id : item_ids) {
+                    if (!ids.empty())
+                        ids += ", ";
+                    ids += item_id;
+                }
+                if (selection->size() > item_ids.size())
+                    ids += ", …";
+                document = multiple_documents ? "Multiple documents" : first_document;
+                sheet = multiple_sheets ? "Multiple sheets" : (first_sheet.empty() ? "(root)" : first_sheet);
+            }
+        }
+
+        set_read_only("kicad_blocks_selection_count", "Selected items", count);
+        set_read_only("kicad_blocks_selection_types", "Item types", types);
+        set_read_only("kicad_blocks_selection_ids", "Item UUIDs", ids);
+        set_read_only("kicad_blocks_selection_document", "Document UUID", document);
+        set_read_only("kicad_blocks_selection_sheet", "Sheet path", sheet);
+    } catch (const std::exception& error) {
+        if (host && host->core && host->core->log)
+            host->core->log(2, error.what());
+    } catch (...) {
+        if (host && host->core && host->core->log)
+            host->core->log(2, "KiCad Blocks could not refresh its native Properties summary");
+    }
+}
+
+/**
  * @brief Own one editor's Blocks menu and dockable Functional Block Library pane.
  *
  * @details The editor frame, AUI manager and panel are host-owned resources.
@@ -482,6 +581,7 @@ class Editor final
                      key == "synchronize-local-copy" || key == "apply-pcb-layout")
                 item->Enable(count == 1 && symbols == 1);
         }
+        refresh_selection_properties(host, editor_frame);
     }
 
     /** @brief Replace visible rows with the Python service's filtered result snapshot. */
