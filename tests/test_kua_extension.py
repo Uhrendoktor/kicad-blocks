@@ -814,7 +814,7 @@ def test_native_library_manager_add_create_change_default_and_unregister(monkeyp
     browser["initialize"](native)
     browser["on_editor_created"]()
     command, _menu = native.Editor.call_args.args
-    command("manage-library")
+    command("libraries")
 
     command("library-add")
     assert new_root in roots
