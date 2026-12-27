@@ -55,13 +55,13 @@ def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkey
     place = Mock()
     monkeypatch.setattr(plugin, "place_library_record", place)
     monkeypatch.setattr(plugin, "project_directory", lambda _: tmp_path)
-    worker._catalog_action(None, None, "place", *args[4:])
+    worker._catalog_action(None, None, "place", *args[4:8])
     assert place.call_args.args[0].path == block.path
     for stale in (4, 5, 6):
         altered = args.copy()
         altered[stale] += "-changed"
         with pytest.raises(RuntimeError, match="Refresh"):
-            worker._catalog_action(None, None, "place", *altered[4:])
+            worker._catalog_action(None, None, "place", *altered[4:8])
     place.assert_called_once()
     browser["on_editor_reset"]()
     command("place")
@@ -195,6 +195,7 @@ def test_open_implementation_uses_the_checked_occurrence_without_tk(monkeypatch,
 
 
 def test_native_worker_delivers_choices_without_worker_ui(monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "kua", SimpleNamespace())
     browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
     native = Mock()
     ui = native.Editor.return_value
