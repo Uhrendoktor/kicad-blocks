@@ -201,8 +201,9 @@ void probe(const char* path)
     auto* panel = wxWindow::FindWindowByName("kicad.blocks.library", frame);
     check(panel && panel == browser_panel && panel->IsShown(), "Missing docked browser panel");
     const auto& attached = dock_manager->GetPane(panel);
-    check(attached.IsOk() && attached.IsDocked() && attached.IsShown(),
-          "Browser panel was not attached as a visible real AUI pane");
+    check(attached.IsOk() && attached.IsDocked() && attached.IsShown() &&
+              attached.dock_direction == wxAUI_DOCK_LEFT,
+          "Browser panel was not attached as a visible left-docked AUI pane");
     check(dock_manager->GetAllPanes().GetCount() == 1, "AUI manager does not contain exactly one browser pane");
 
     check(aui_show_pane(kManagerHandle, kPanelHandle, 0) == 1, "AUI pane hide request failed");
