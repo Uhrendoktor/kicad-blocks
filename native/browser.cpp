@@ -42,6 +42,7 @@
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <map>
