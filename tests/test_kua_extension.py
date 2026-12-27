@@ -200,11 +200,15 @@ def test_configuration_field_edits_expand_profile_and_validate_typed_values(monk
             ],
         }
     )
-    schematic = SimpleNamespace(get_project=lambda: object())
+    project = SimpleNamespace(
+        expand_text_variables=lambda value: value.replace("${PROJECT_VARIANT}", "high")
+    )
+    schematic = SimpleNamespace(get_project=lambda: project)
     instance = SimpleNamespace()
     monkeypatch.setattr(plugin, "_layout_choices", lambda _block: layouts)
-    monkeypatch.setattr(plugin, "_resolve_variant_text", lambda value, *_args: str(value).strip())
-    monkeypatch.setattr(plugin, "_sheet_variables_for_symbol", lambda *_args: {})
+    monkeypatch.setattr(plugin, "_sheet_variables_for_symbol", lambda *_args: {
+        "SHEET_VARIANT": "low",
+    })
 
     profile_updates = plugin._configuration_updates_for_field(
         schematic, instance, block, plugin.PROFILE_FIELD_NAME, "quiet"
@@ -231,6 +235,27 @@ def test_configuration_field_edits_expand_profile_and_validate_typed_values(monk
         plugin.VARIANT_FIELD_NAME: "high",
         plugin.PROFILE_FIELD_NAME: "",
     }
+
+    # The worker resolves both containing-sheet custom fields and ordinary
+    # KiCad project variables, but stores the original expression on the item.
+    sheet_variable = plugin._configuration_updates_for_field(
+        schematic, instance, block, plugin.VARIANT_FIELD_NAME, "${SHEET_VARIANT}"
+    )
+    assert sheet_variable == {
+        plugin.VARIANT_FIELD_NAME: "${SHEET_VARIANT}",
+        plugin.PROFILE_FIELD_NAME: "",
+    }
+    project_variable = plugin._configuration_updates_for_field(
+        schematic, instance, block, plugin.VARIANT_FIELD_NAME, "${PROJECT_VARIANT}"
+    )
+    assert project_variable == {
+        plugin.VARIANT_FIELD_NAME: "${PROJECT_VARIANT}",
+        plugin.PROFILE_FIELD_NAME: "",
+    }
+    with pytest.raises(ValueError, match="Could not resolve KiCad text variable"):
+        plugin._configuration_updates_for_field(
+            schematic, instance, block, plugin.VARIANT_FIELD_NAME, "${MISSING_VARIANT}"
+        )
 
     manual_layout = plugin._configuration_updates_for_field(
         schematic, instance, block, plugin.LAYOUT_FIELD_NAME, "dense"
@@ -320,6 +345,10 @@ def test_property_grid_worker_rows_cache_only_declared_edit_schema(monkeypatch):
     assert browser["_validate_property_change"](variant_row, "high") is True
     assert browser["_validate_property_change"](variant_row, "") is True
     assert browser["_validate_property_change"](variant_row, "missing") is False
+    assert browser["_validate_property_change"](variant_row, "${DEVICE_VARIANT}") is True
+    assert browser["_validate_property_change"](variant_row, "prefix-${DEVICE_VARIANT}") is True
+    assert browser["_validate_property_change"](variant_row, "${DEVICE-VARIANT}") is False
+    assert browser["_validate_property_change"](variant_row, "${DEVICE_VARIANT") is False
     assert browser["_validate_property_change"](layout_row, "dense") is True
     assert browser["_validate_property_change"](layout_row, "") is False
     assert browser["_validate_property_change"](parameter_row, "300") is True
