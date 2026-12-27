@@ -35,6 +35,7 @@
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -236,14 +237,6 @@ struct Browser final
 };
 
 /**
- * @brief Own one editor's Blocks menu and dockable Functional Block Library pane.
- *
- * @details The editor frame, AUI manager and panel are host-owned resources.
- * This class stores only weak wx references and opaque KUA handles. The
- * browser pane has a stable AUI name so KiCad can retain its docking state.
- * Python callbacks are resolved by module/name into the owning subinterpreter.
- */
-/**
  * @brief Check whether a live AUI manager still contains a window pane.
  *
  * @details Pane indices are transient. Enumerate the current manager snapshot
@@ -282,6 +275,14 @@ void detach_and_destroy_panel(const kua::aui_client& docking, const kua::window_
     (void)windows.destroy(window);
 }
 
+/**
+ * @brief Own one editor's Blocks menu and dockable Functional Block Library pane.
+ *
+ * @details The editor frame, AUI manager and panel are host-owned resources.
+ * This class stores only weak wx references and opaque KUA handles. The
+ * browser pane has a stable AUI name so KiCad can retain its docking state.
+ * Python callbacks are resolved by module/name into the owning subinterpreter.
+ */
 class Editor final
 {
     wxWeakRef<wxFrame> frame;

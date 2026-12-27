@@ -71,6 +71,8 @@ class NativeBlocksSourceDocumentationTests(unittest.TestCase):
         source = (ROOT / "native/browser.cpp").read_text(encoding="utf-8")
         declarations = (
             "struct Browser final",
+            "bool aui_contains_window",
+            "void detach_and_destroy_panel",
             "class Editor final",
             "void create_browser()",
             "void close()",
