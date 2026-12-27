@@ -195,13 +195,17 @@ def test_open_implementation_uses_the_checked_occurrence_without_tk(monkeypatch,
 
 
 def test_native_worker_delivers_choices_without_worker_ui(monkeypatch, tmp_path):
-    monkeypatch.setitem(sys.modules, "kua", SimpleNamespace())
+    editor = SimpleNamespace(kind=lambda: "pcb", selection=lambda: [])
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
     browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     ui.choose.return_value = 1
     browser["initialize"](native)
-    browser["_ui"] = ui
+    browser["on_editor_created"]()
 
     class OwnedTemporaryDirectory:
         def __init__(self):
@@ -329,7 +333,9 @@ def test_pcb_native_placement_returns_choice_model_without_tk(monkeypatch, tmp_p
     monkeypatch.setitem(
         sys.modules,
         "kipy",
-        SimpleNamespace(KiCad=lambda: nullcontext(SimpleNamespace(get_board=lambda: board))),
+        SimpleNamespace(
+            KiCad=lambda: SimpleNamespace(get_board=lambda: board, close=lambda: None)
+        ),
     )
     monkeypatch.setattr(
         pcb_action,
