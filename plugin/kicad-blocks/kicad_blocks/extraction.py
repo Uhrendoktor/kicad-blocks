@@ -49,7 +49,14 @@ _SELECTION_LABEL_TYPES = {"label", "global_label", "hierarchical_label"}
 
 
 def _parse_selection(selection_fragment: str) -> list:
-    """Parse the clipboard-format fragment returned by Schematic.get_selection_as_string."""
+    """Parse KiCad selection text and discard its optional symbol-library sidecar.
+
+    When a selection contains symbols, Eeschema may include a top-level
+    ``lib_symbols`` table in the serialized fragment. That table is transport
+    metadata rather than a selected canvas item. The source schematic remains
+    the authority for embedded definitions, which are copied into the extracted
+    document after the selected symbol identifiers are validated.
+    """
     fragment = str(selection_fragment or "").strip()
     if not fragment:
         raise ValueError(
@@ -61,7 +68,7 @@ def _parse_selection(selection_fragment: str) -> list:
         raise ValueError(f"KiCad returned an invalid selected-item fragment: {exc}") from exc
     if _head(wrapper) != "selection":
         raise ValueError("KiCad returned an unexpected selected-item format.")
-    return wrapper[1:]
+    return [node for node in wrapper[1:] if _head(node) != "lib_symbols"]
 
 
 def selection_node_types(selection_fragment: str) -> tuple[str, ...]:
