@@ -92,3 +92,64 @@ def test_assets_cannot_escape_the_library_block(tmp_path):
     outside.touch()
     with pytest.raises(ValueError, match="outside"):
         worker._asset(block, "../other.kicad_pcb", ".kicad_pcb")
+
+def test_schematic_canvas_right_click_opens_native_context_menu(monkeypatch, tmp_path):
+    monkeypatch.delenv("KICAD_BLOCKS_PYTHON", raising=False)
+    editor = Mock()
+    editor.kind.return_value = "sch"
+    editor.path.return_value = str(tmp_path / "project.kicad_sch")
+    editor.sheet_path.return_value = "/root"
+    editor.selection.return_value = [SimpleNamespace(uuid="symbol-uuid", item_class="SCH_SYMBOL")]
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    canvas_kinds = SimpleNamespace(right_up="right-up")
+    monkeypatch.setitem(
+        sys.modules,
+        "kua",
+        SimpleNamespace(current_editor=editor, EditorKind=kinds, CanvasEventKind=canvas_kinds),
+    )
+
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    ui.show_browser.return_value = ""
+    ui.popup_context_menu.return_value = True
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+
+    on_canvas_input = browser["on_canvas_input"]
+    assert on_canvas_input(
+        SimpleNamespace(event_kind="right-down", screen_x=320, screen_y=480)
+    ) is False
+    ui.popup_context_menu.assert_not_called()
+
+    assert on_canvas_input(
+        SimpleNamespace(event_kind="right-up", screen_x=320, screen_y=480)
+    ) is True
+    commands, screen_x, screen_y = ui.popup_context_menu.call_args.args
+    assert [command[0] for command in commands] == ["create-block", "manage-library"]
+    assert screen_x == 320
+    assert screen_y == 480
+
+    # The popup uses the same existing action callback and IPC-worker boundary
+    # as the editor menu; it does not invent a second document-operation path.
+    command, _menu = native.Editor.call_args.args
+    command("create-block")
+    (worker_args,) = native.launch_worker.call_args.args
+    assert worker_args == [
+        "create-block",
+        editor.path(),
+        "/root",
+        "symbol-uuid",
+    ]
+
+    editor.kind.return_value = "pcb"
+    assert on_canvas_input(
+        SimpleNamespace(event_kind="right-up", screen_x=10, screen_y=20)
+    ) is False
+    assert ui.popup_context_menu.call_count == 1
+
+    browser["on_editor_reset"]()
+    assert on_canvas_input(
+        SimpleNamespace(event_kind="right-up", screen_x=10, screen_y=20)
+    ) is False
+    ui.close.assert_called_once()

@@ -484,6 +484,41 @@ class Editor final
         }
     }
 
+    /**
+     * @brief Show a Blocks context menu at the screen position of a native canvas event.
+     *
+     * @details Uses the same command identifiers and enablement state as the editor
+     * menu. The menu and its command bindings are scoped to this native popup; no
+     * wxWidgets object or pointer crosses the Python boundary.
+     */
+    bool popup_context_menu(const std::vector<Command>& commands, std::int32_t screen_x, std::int32_t screen_y)
+    {
+        auto* owner = frame.get();
+        if (!owner || commands.empty())
+            return false;
+
+        wxMenu popup;
+        for (const auto& [action, label, tip] : commands) {
+            auto* entry = popup.Append(wxID_ANY, wxString::FromUTF8(label), wxString::FromUTF8(tip));
+            if (!entry)
+                continue;
+
+            const auto existing = items.find(action);
+            if (existing != items.end() && existing->second)
+                entry->Enable(existing->second->IsEnabled());
+
+            popup.Bind(
+                wxEVT_MENU, [emit = send, command = action](wxCommandEvent&) { emit(command, ""); }, entry->GetId());
+        }
+
+        if (popup.GetMenuItemCount() == 0)
+            return false;
+
+        const auto client_position = owner->ScreenToClient(wxPoint(screen_x, screen_y));
+        (void)owner->PopupMenu(&popup, client_position);
+        return true;
+    }
+
     /** @brief Replace visible rows with the Python service's filtered result snapshot. */
     void results(const Strings& labels, int index)
     {
@@ -520,6 +555,7 @@ void kua_bind_plugin(py::module_& module)
         .def(py::init<const py::function&, const std::vector<Command>&>())
         .def("show_browser", &Editor::show_browser)
         .def("selection", &Editor::selection)
+        .def("popup_context_menu", &Editor::popup_context_menu)
         .def("results", &Editor::results)
         .def("details", &Editor::details)
         .def("error", &Editor::error)

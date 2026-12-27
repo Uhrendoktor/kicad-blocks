@@ -1,12 +1,15 @@
 // Exercise the packaged extension through KUA's production loader. Only the
-// editor frame and the empty selection come from this standalone wx app.
-// This host maps KUA's AUI calls to a frame sizer; live KiCad owns the real manager.
+// editor frame and empty selection are supplied by this standalone wx app.
+// The smoke host uses a real wxAuiManager and wxPopupMenu for native UI behavior.
 #include "python_bridge.hpp"
 #include <wx/wx.h>
 #include <wx/aui/aui.h>
 #include <wx/panel.h>
 #include <wx/srchctrl.h>
+#include <wx/timer.h>
+#include <wx/uiaction.h>
 #include <algorithm>
+#include <cstdint>
 #include <iostream>
 #include <string>
 
@@ -27,6 +30,13 @@ constexpr uint64_t kManagerHandle = 303;
 wxFrame* frame;
 wxAuiManager* dock_manager;
 wxPanel* browser_panel;
+wxPanel* canvas_panel;
+KUA_UiCanvasInputCallback canvas_input_callback{};
+std::int32_t canvas_event_callback_result{-2};
+void* canvas_input_user_data{};
+std::uint64_t canvas_subscription_count{};
+std::uint64_t canvas_unsubscription_count{};
+constexpr std::uint64_t kCanvasSubscription = 404;
 
 void check(bool ok, const char* message)
 {
@@ -34,6 +44,68 @@ void check(bool ok, const char* message)
         std::cerr << message << '\n';
         std::exit(1);
     }
+}
+
+class PopupDismissTimer final : public wxTimer
+{
+  public:
+    bool start() { return StartOnce(150); }
+    bool fired() const { return m_fired; }
+    void stop() { Stop(); }
+
+    void Notify() override
+    {
+        ++m_attempts;
+        if (m_simulator.Char(WXK_ESCAPE))
+            m_fired = true;
+        if (m_attempts < 8)
+            StartOnce(100);
+    }
+
+  private:
+    wxUIActionSimulator m_simulator;
+    int m_attempts{};
+    bool m_fired{};
+};
+
+void on_canvas_right_up(wxMouseEvent& event)
+{
+    if (!canvas_panel || !canvas_input_callback) {
+        event.Skip();
+        return;
+    }
+
+    const wxPoint canvas_position = event.GetPosition();
+    const wxPoint screen_position = canvas_panel->ClientToScreen(canvas_position);
+    KUA_UiCanvasInputEvent snapshot{};
+    snapshot.event_kind = KUA_UI_CANVAS_RIGHT_UP;
+    snapshot.screen_x = screen_position.x;
+    snapshot.screen_y = screen_position.y;
+    snapshot.canvas_x = canvas_position.x;
+    snapshot.canvas_y = canvas_position.y;
+    canvas_event_callback_result = canvas_input_callback(kEditorHandle, &snapshot, canvas_input_user_data);
+    if (canvas_event_callback_result != 1)
+        event.Skip();
+}
+
+std::uint64_t subscribe_canvas_input(std::uint64_t editor_frame, KUA_UiCanvasInputCallback callback, void* user_data)
+{
+    if (editor_frame != kEditorHandle || !callback || !user_data || canvas_input_callback)
+        return 0;
+    canvas_input_callback = callback;
+    canvas_input_user_data = user_data;
+    ++canvas_subscription_count;
+    return kCanvasSubscription;
+}
+
+std::int32_t unsubscribe_canvas_input(std::uint64_t token)
+{
+    if (token != kCanvasSubscription || !canvas_input_callback)
+        return -1;
+    canvas_input_callback = nullptr;
+    canvas_input_user_data = nullptr;
+    ++canvas_unsubscription_count;
+    return 1;
 }
 
 int document(const std::string& value, char* out, uint32_t capacity)
@@ -173,12 +245,16 @@ void probe(const char* path)
     docking.ui_aui_detach_pane = aui_detach_pane;
     docking.ui_aui_pane_show = aui_show_pane;
     docking.ui_aui_update = aui_update;
+    KUA_GraphicsApi graphics{};
+    graphics.ui_canvas_input_subscribe = subscribe_canvas_input;
+    graphics.ui_canvas_input_unsubscribe = unsubscribe_canvas_input;
     KUA_HostApi host{};
     host.abi_version = KUA_EXTENSION_ABI_V1;
     host.core = &core;
     host.windows = &windows;
     host.editor = &editor;
     host.docking = &docking;
+    host.graphics = &graphics;
     host.editor_kind = KUA_EDITOR_SCHEMATIC;
     NativeModule module(path);
     auto getter = reinterpret_cast<KUA_GetExtensionApi>(module.symbol("KUA_GetExtension"));
@@ -190,6 +266,31 @@ void probe(const char* path)
     const KUA_EditorContext context{KUA_EDITOR_SCHEMATIC, kEditorHandle};
     auto* bar = frame->GetMenuBar();
     plugin.editor(plugin.instance, &context);
+    check(canvas_subscription_count == 1 && canvas_input_callback,
+          "Blocks did not subscribe to native canvas input");
+    KUA_UiCanvasInputEvent unhandled_event{};
+    unhandled_event.event_kind = KUA_UI_CANVAS_RIGHT_DOWN;
+    check(canvas_input_callback(kEditorHandle, &unhandled_event, canvas_input_user_data) == 0,
+          "Blocks consumed a canvas event that should pass through");
+
+    // Exercise the real wxPopupMenu nested event loop through the KUA callback,
+    // embedded Python hook and pybind11 Editor binding. Escape dismisses the
+    // popup without dispatching a document-changing command.
+    // Route a real wx mouse event through the child window's event table. The
+    // test event handler creates the same short-lived KUA input snapshot that
+    // the native canvas host supplies, then calls the packaged Python hook.
+    canvas_event_callback_result = -2;
+    PopupDismissTimer popup_dismissal;
+    check(popup_dismissal.start(), "Could not schedule native popup dismissal");
+    wxMouseEvent popup_event(wxEVT_RIGHT_UP);
+    popup_event.SetEventObject(canvas_panel);
+    popup_event.SetPosition(wxPoint(160, 120));
+    canvas_panel->ProcessWindowEvent(popup_event);
+    popup_dismissal.stop();
+    check(canvas_event_callback_result == 1,
+          "Blocks did not consume the wx right-up event after opening its popup");
+    check(popup_dismissal.fired(), "The native Blocks wxPopupMenu was not opened and dismissed");
+
     check(bar->GetMenuCount() == 1, "Missing menu");
     auto* menu = bar->GetMenu(0);
     int id = menu->FindItem("Browse and place blocks");
@@ -254,6 +355,8 @@ void probe(const char* path)
     place->GetEventHandler()->ProcessEvent(placeClick);
     plugin.editor(plugin.instance, nullptr);
     wxYield();
+    check(canvas_unsubscription_count == 1 && !canvas_input_callback,
+          "Canvas input subscription survived editor reset");
     check(bar->GetMenuCount() == 0, "Menu survived reset");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane remained attached after editor reset");
     check(wxWindow::FindWindowByName("kicad.blocks.library", frame) == nullptr,
@@ -261,6 +364,8 @@ void probe(const char* path)
 
     plugin.editor(plugin.instance, &context);
     wxYield();
+    check(canvas_subscription_count == 2 && canvas_input_callback,
+          "Canvas input subscription was not recreated after editor reset");
     check(bar->GetMenuCount() == 1, "Menu was not recreated after editor reset");
     auto* recreated_menu = bar->GetMenu(0);
     const int recreated_id = recreated_menu->FindItem("Browse and place blocks");
@@ -276,6 +381,8 @@ void probe(const char* path)
 
     plugin.shutdown(plugin.instance);
     wxYield();
+    check(canvas_unsubscription_count == 2 && !canvas_input_callback,
+          "Canvas input subscription survived extension shutdown");
     check(bar->GetMenuCount() == 0, "Menu survived shutdown");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane survived extension shutdown");
 }
@@ -287,7 +394,11 @@ int main(int argc, char** argv)
     check(argc == 2 && wxEntryStart(argc, argv) && wxTheApp->CallOnInit(), "Cannot start wxWidgets");
     wxInitAllImageHandlers();
     frame = new wxFrame(nullptr, wxID_ANY, "Test editor");
+    frame->SetSize(wxSize(900, 600));
     frame->SetMenuBar(new wxMenuBar);
+    canvas_panel = new wxPanel(frame, wxID_ANY);
+    canvas_panel->SetSize(frame->GetClientSize());
+    canvas_panel->Bind(wxEVT_RIGHT_UP, on_canvas_right_up);
     dock_manager = new wxAuiManager(frame);
     dock_manager->SetManagedWindow(frame);
     frame->Show();
