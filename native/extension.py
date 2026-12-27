@@ -293,10 +293,14 @@ def _profile_details(record, existing=None):
             parameter_text, parameters
         )
 
-    layouts = [
-        dict(item)
-        for item in plugin._layout_choices(record)
-    ]
+    from kicad_blocks.model import slugify
+
+    layouts = [dict(item) for item in plugin._layout_choices(record)]
+    for item in layouts:
+        item["id"] = str(
+            item.get("id")
+            or slugify(str(item.get("name") or Path(str(item.get("file") or "")).stem))
+        ).casefold()
     layout_id = None
     if layouts:
         current_layout = str(existing.get("layout") or "").casefold()
