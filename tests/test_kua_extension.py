@@ -696,3 +696,221 @@ def test_native_pcb_layout_manager_rejects_external_revision_during_add(monkeypa
     ui.error.assert_called_once()
     assert "block changed while" in ui.error.call_args.args[0].casefold()
     browser["on_editor_reset"]()
+
+
+
+def test_native_library_manager_renders_registered_roots_and_permissions(monkeypatch, tmp_path):
+    primary = tmp_path / "Primary"
+    alternate = tmp_path / "Alternate"
+    override = tmp_path / "Environment"
+    for path in (primary, alternate, override):
+        path.mkdir()
+    roots = [override, primary, alternate]
+    monkeypatch.setenv("KICAD_BLOCKS_LIBRARY", str(override))
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: roots)
+    monkeypatch.setattr(plugin, "default_library_root", lambda: override)
+    monkeypatch.setattr(
+        plugin,
+        "list_blocks",
+        lambda path: [object(), object()] if Path(path) == alternate else [object()],
+    )
+
+    editor = SimpleNamespace(kind=lambda: "sch", selection=list)
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+    command, menu = native.Editor.call_args.args
+    assert {row[0] for row in menu} >= {"manage-library"}
+
+    command("manage-library")
+
+    ui.show_library_manager.assert_called_once()
+    rows, selected = ui.library_manager_rows.call_args.args
+    assert selected == ""
+    assert rows == [
+        ("Environment", "1", "Environment override", str(override), False, False, False),
+        ("Primary", "1", "Default", str(primary), True, True, False),
+        ("Alternate", "2", "Registered", str(alternate), True, True, False),
+    ]
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+def test_native_library_manager_add_create_change_default_and_unregister(monkeypatch, tmp_path):
+    primary = tmp_path / "Primary"
+    alternate = tmp_path / "Alternate"
+    new_root = tmp_path / "New"
+    replacement = tmp_path / "Replacement"
+    create_parent = tmp_path / "Create here"
+    for path in (primary, alternate, new_root, replacement, create_parent):
+        path.mkdir()
+    roots = [primary, alternate]
+    default = [primary]
+    monkeypatch.delenv("KICAD_BLOCKS_LIBRARY", raising=False)
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: list(roots))
+    monkeypatch.setattr(plugin, "default_library_root", lambda: default[0])
+    monkeypatch.setattr(plugin, "list_blocks", lambda _path: [])
+    monkeypatch.setattr(plugin, "_list_library_records", lambda: [])
+    added = []
+    removed = []
+
+    def add_root(path, *, make_default=False):
+        target = Path(path).expanduser().resolve()
+        assert target.is_dir()
+        if target not in roots:
+            roots.append(target)
+        added.append(target)
+        if make_default or not default[0]:
+            default[0] = target
+        return roots
+
+    def remove_root(path):
+        target = Path(path).expanduser().resolve()
+        if target not in roots:
+            raise ValueError("not registered")
+        if len(roots) <= 1:
+            raise ValueError("last library")
+        roots.remove(target)
+        removed.append(target)
+        if default[0] == target:
+            default[0] = roots[0]
+        return roots
+
+    def set_root(path):
+        target = Path(path).expanduser().resolve()
+        target.mkdir(parents=True, exist_ok=True)
+        if target not in roots:
+            roots.append(target)
+        default[0] = target
+        return target
+
+    editor = SimpleNamespace(kind=lambda: "sch", selection=list)
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser["add_library_root"] = add_root
+    browser["remove_library_root"] = remove_root
+    browser["set_library_root"] = set_root
+    native = Mock()
+    ui = native.Editor.return_value
+    ui.confirm.return_value = True
+    ui.directory_dialog.side_effect = [
+        str(new_root),       # Add existing folder.
+        str(create_parent),  # Parent for a newly-created folder.
+        str(replacement),    # Replace the current default.
+    ]
+    ui.prompt.return_value = (True, "Created")
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+    command, _menu = native.Editor.call_args.args
+    command("manage-library")
+
+    command("library-add")
+    assert new_root in roots
+    assert added[-1] == new_root
+
+    command("library-create")
+    created = create_parent / "Created"
+    assert created.is_dir()
+    assert created in roots
+    assert added[-1] == created
+
+    command("library-change", str(primary))
+    assert primary not in roots
+    assert replacement in roots
+    assert default[0] == replacement
+    assert removed[-1] == primary
+
+    command("library-default", str(alternate))
+    assert default[0] == alternate
+
+    command("library-remove", str(created))
+    assert created not in roots
+    # Unregistering must leave the folder and any files untouched.
+    assert created.is_dir()
+
+    assert ui.confirm.called
+    ui.error.assert_not_called()
+    assert ui.library_manager_rows.call_count >= 5
+    browser["on_editor_reset"]()
+
+
+def test_native_library_manager_rejects_last_root_and_environment_override(monkeypatch, tmp_path):
+    only_root = tmp_path / "Only"
+    only_root.mkdir()
+    monkeypatch.setenv("KICAD_BLOCKS_LIBRARY", str(only_root))
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [only_root])
+    monkeypatch.setattr(plugin, "default_library_root", lambda: only_root)
+    monkeypatch.setattr(plugin, "list_blocks", lambda _path: [])
+
+    editor = SimpleNamespace(kind=lambda: "sch", selection=list)
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+    command, _menu = native.Editor.call_args.args
+
+    rows, _roots, _override = browser["_library_manager_state"]()
+    assert rows[0][4:] == (False, False, False)
+    command("library-remove", str(only_root))
+    command("library-change", str(only_root))
+    command("library-default", str(only_root))
+
+    assert ui.directory_dialog.call_count == 0
+    assert ui.confirm.call_count == 0
+    assert ui.error.call_count == 3
+    assert all("KICAD_BLOCKS_LIBRARY" in call.args[0] or "remain" in call.args[0]
+               for call in ui.error.call_args_list)
+    browser["on_editor_reset"]()
+
+
+def test_native_library_manager_create_validation_and_registration_rollback(monkeypatch, tmp_path):
+    root = tmp_path / "Primary"
+    root.mkdir()
+    parent = tmp_path / "New libraries"
+    parent.mkdir()
+    monkeypatch.delenv("KICAD_BLOCKS_LIBRARY", raising=False)
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [root])
+    monkeypatch.setattr(plugin, "default_library_root", lambda: root)
+    monkeypatch.setattr(plugin, "list_blocks", lambda _path: [])
+    monkeypatch.setattr(plugin, "_list_library_records", lambda: [])
+    editor = SimpleNamespace(kind=lambda: "sch", selection=list)
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser["add_library_root"] = Mock(side_effect=RuntimeError("settings unavailable"))
+    native = Mock()
+    ui = native.Editor.return_value
+    ui.directory_dialog.side_effect = [str(parent), str(parent)]
+    ui.prompt.side_effect = [(True, "../escape"), (True, "Rollback")]
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+    command, _menu = native.Editor.call_args.args
+
+    command("library-create")
+    invalid = parent / "escape"
+    assert not invalid.exists()
+    assert "single folder name" in ui.error.call_args_list[-1].args[0]
+
+    command("library-create")
+    rollback = parent / "Rollback"
+    assert not rollback.exists()
+    assert browser["add_library_root"].call_count == 2
+    assert "settings unavailable" in ui.error.call_args_list[-1].args[0]
+    browser["on_editor_reset"]()
