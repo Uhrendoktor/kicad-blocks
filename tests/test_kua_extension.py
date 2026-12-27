@@ -264,6 +264,14 @@ def test_configuration_field_edits_expand_profile_and_validate_typed_values(monk
         plugin.LAYOUT_FIELD_NAME: "dense",
         plugin.PROFILE_FIELD_NAME: "",
     }
+    # Text entry is case-insensitive, but persistence uses the manifest's
+    # canonical spelling for the PCB layout identifier.
+    assert plugin._configuration_updates_for_field(
+        schematic, instance, block, plugin.LAYOUT_FIELD_NAME, "  DENSE  "
+    ) == {
+        plugin.LAYOUT_FIELD_NAME: "dense",
+        plugin.PROFILE_FIELD_NAME: "",
+    }
 
     with pytest.raises(ValueError, match="Unknown KB_VARIANT"):
         plugin._configuration_updates_for_field(
@@ -290,7 +298,8 @@ def test_property_grid_worker_rows_cache_only_declared_edit_schema(monkeypatch):
         SimpleNamespace(current_editor=None, EditorKind=SimpleNamespace(schematic="sch", pcb="pcb")),
     )
     browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
-    browser["_properties_context"] = {
+    namespace = browser["_worker_result_rows"].__globals__
+    namespace["_properties_context"] = {
         "document_path": "/tmp/project.kicad_sch",
         "document_uuid": "document-uuid",
         "sheet_path": "/root/child",
@@ -338,7 +347,7 @@ def test_property_grid_worker_rows_cache_only_declared_edit_schema(monkeypatch):
 
     rows = browser["_worker_result_rows"](payload)
     assert len(rows) == 5
-    schema = browser["_properties_schema"]
+    schema = namespace["_properties_schema"]
     variant_row = next(name for name, *_ in rows if schema.get(name, {}).get("kind") == "variant")
     layout_row = next(name for name, *_ in rows if schema.get(name, {}).get("kind") == "layout")
     parameter_row = next(name for name, *_ in rows if schema.get(name, {}).get("kind") == "parameter")
@@ -588,8 +597,9 @@ def test_accepted_write_survives_selection_change_and_discards_stale_result(monk
         SimpleNamespace(current_editor=editor, EditorKind=SimpleNamespace(schematic="sch", pcb="pcb")),
     )
     browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    namespace = browser["_handle_worker_result"].__globals__
     ui = Mock()
-    browser["_ui"] = ui
+    namespace["_ui"] = ui
     expected = {
         "kind": "write",
         "request_id": "0123456789abcdef0123456789abcdef",
@@ -600,16 +610,16 @@ def test_accepted_write_survives_selection_change_and_discards_stale_result(monk
         "block_id": "block-123",
         "revision": "revision-456",
     }
-    browser["_properties_request"] = expected.copy()
-    browser["_properties_context"] = expected.copy()
-    browser["_properties_schema"] = {"field": {"field_name": plugin.VARIANT_FIELD_NAME}}
-    browser["_configuration_write_pending"] = True
+    namespace["_properties_request"] = expected.copy()
+    namespace["_properties_context"] = expected.copy()
+    namespace["_properties_schema"] = {"field": {"field_name": plugin.VARIANT_FIELD_NAME}}
+    namespace["_configuration_write_pending"] = True
 
     browser["on_selection_changed"]()
     ui.cancel_workers.assert_not_called()
     ui.configuration_fields.assert_called_once_with([])
-    assert browser["_configuration_write_pending"] is True
-    assert browser["_properties_request"] == expected
+    assert namespace["_configuration_write_pending"] is True
+    assert namespace["_properties_request"] == expected
 
     payload = {
         "request_id": expected["request_id"],
@@ -622,9 +632,9 @@ def test_accepted_write_survives_selection_change_and_discards_stale_result(monk
         "fields": [],
     }
     browser["_handle_worker_result"](json.dumps(payload))
-    assert browser["_configuration_write_pending"] is False
-    assert browser["_properties_request"] is None
-    assert browser["_properties_context"] is None
+    assert namespace["_configuration_write_pending"] is False
+    assert namespace["_properties_request"] is None
+    assert namespace["_properties_context"] is None
     ui.cancel_workers.assert_called_once()
     # The stale result must not restore rows belonging to the previous selection.
     assert ui.configuration_fields.call_args_list[-1].args == ([],)
