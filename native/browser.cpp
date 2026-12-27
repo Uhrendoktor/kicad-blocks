@@ -137,9 +137,10 @@ struct Browser final
         });
         body->Add(search.get(), 0, wxEXPAND | wxALL, gap);
         auto* tools = row();
-        button(tools, "Libraries…", "Add, remove or change the default library", [send] {
+        auto* libraries = button(tools, "Libraries…", "Add, create, change, unregister or choose the default library", [send] {
             send("libraries", "");
         });
+        libraries->SetName("kicad.blocks.manage-libraries");
         tools->AddStretchSpacer();
         button(tools, "Refresh", "Reload all registered libraries", [send] { send("refresh", ""); });
 
