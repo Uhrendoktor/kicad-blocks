@@ -1,5 +1,6 @@
 """Regressions at the boundary between the native browser and its IPC worker."""
 
+import os
 import runpy
 import sys
 from pathlib import Path
@@ -342,6 +343,9 @@ def test_instance_configuration_worker_result_is_bounded_and_request_scoped(monk
         "ok": True,
         "fields": [],
     }
+    if os.name != "nt":
+        import stat
+        assert stat.S_IMODE(result_path.stat().st_mode) == 0o600
     assert not result_path.with_name(result_path.name + ".tmp").exists()
 
     with pytest.raises(ValueError, match="request identifier"):
