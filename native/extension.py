@@ -17,6 +17,7 @@ from kicad_blocks.repository import add_library_root
 
 _ui = None
 _records = []
+_records_loaded = False
 _visible = []
 _selected = None
 
@@ -54,32 +55,222 @@ def on_editor_created():
     on_selection_changed()
 
 
-def on_selection_changed():
-    """Refresh menu enablement from copied identities in the active selection.
+def _ensure_library_records():
+    """Load shared block manifests once for selection-to-facade resolution."""
+    global _records_loaded
+    if _records_loaded:
+        return
+    _records[:] = plugin._list_library_records()
+    _records_loaded = True
 
-    Selection items are snapshots supplied by KUA. They are read on the
-    owning editor thread and are never retained as native object references.
+
+def _property_text(editor, field_name):
+    """Copy one existing selected-symbol PropertyGrid value, or report it absent."""
+    try:
+        return str(editor.property_text(field_name) or "").strip()
+    except Exception:  # noqa: BLE001 - custom fields can be absent on older facades.
+        return None
+
+
+def _instance_property_details(editor, item):
+    """Resolve one selected KBlocks facade and copy its instance-local configuration.
+
+    The native Properties panel exposes SCH_FIELD rows through KUA's copied
+    PropertyGrid client. Only the stable Block ID or display Value is used to
+    resolve a manifest; the UUID and values are copied again on every
+    selection notification.
+    """
+    if item.item_class != "SCH_SYMBOL":
+        return None
+
+    _ensure_library_records()
+
+    block_id = _property_text(editor, "Block ID")
+    display_name = _property_text(editor, "Value")
+    local_record = None
+    document_path = editor.path()
+    if isinstance(document_path, str) and document_path and item.uuid:
+        try:
+            project_dir = Path(document_path).expanduser().resolve().parent
+            local_record = plugin.local_copy_for_instance(project_dir, item.uuid)
+        except (OSError, RuntimeError, ValueError):
+            local_record = None
+
+    local_block_id = (
+        str(local_record.manifest.get("block_id", ""))
+        if local_record is not None else ""
+    )
+    if block_id and local_record is not None and local_block_id == block_id:
+        record = local_record
+    else:
+        matches = (
+            [record for record in _records if str(record.manifest.get("block_id", "")) == block_id]
+            if block_id else []
+        )
+        if len(matches) != 1 and display_name:
+            matches = [
+                record for record in _records
+                if str(record.name).casefold() == display_name.casefold()
+                or str(record.manifest.get("symbol_name", "")).casefold() == display_name.casefold()
+            ]
+        if len(matches) == 1:
+            record = matches[0]
+            if local_record is not None and local_block_id == str(record.manifest.get("block_id", "")):
+                record = local_record
+        elif local_record is not None and (
+            (block_id and local_block_id == block_id)
+            or (not block_id and display_name and local_record.name.casefold() == display_name.casefold())
+        ):
+            record = local_record
+        else:
+            return None
+
+    manifest = record.manifest
+    rows = []
+    reference = _property_text(editor, "Reference")
+    if reference is not None:
+        rows.append(("Reference", reference or "(not assigned)"))
+    rows.append(("Block ID", str(manifest["block_id"])))
+
+    profiles = manifest.get("profiles") or []
+    if profiles:
+        profile_value = _property_text(editor, plugin.PROFILE_FIELD_NAME)
+        if profile_value is None:
+            profile_display = "(not available)"
+        elif not profile_value:
+            profile_display = "Custom (manual settings)"
+        else:
+            profile = next(
+                (
+                    entry for entry in profiles
+                    if str(entry.get("id", "")).casefold() == profile_value.casefold()
+                ),
+                None,
+            )
+            profile_display = (
+                str(profile.get("name") or profile["id"])
+                if profile else f"Unknown profile: {profile_value}"
+            )
+        rows.append(("Configuration profile", profile_display))
+
+    variants = manifest.get("variants") or []
+    if variants:
+        value = _property_text(editor, plugin.VARIANT_FIELD_NAME)
+        default = str(manifest.get("default_variant") or "Default")
+        rows.append(("Implementation variant", (value or default) if value is not None else "(not available)"))
+
+    layouts = plugin._layout_choices(record)
+    if layouts:
+        selected_layout = _property_text(editor, plugin.LAYOUT_FIELD_NAME)
+        selected_variant_value = _property_text(editor, plugin.VARIANT_FIELD_NAME)
+        if selected_layout is None:
+            layout_label = "(not available)"
+        else:
+            if not selected_variant_value:
+                selected_variant_value = str(manifest.get("default_variant") or "")
+            selected_variant = next(
+                (
+                    entry for entry in variants
+                    if str(entry.get("value", "")).casefold() == selected_variant_value.casefold()
+                ),
+                None,
+            )
+            linked_layout = str((selected_variant or {}).get("layout_id") or "")
+            default_layout = str(manifest.get("default_layout") or "")
+            if linked_layout and (
+                not selected_layout or selected_layout.casefold() == default_layout.casefold()
+            ):
+                selected_layout = linked_layout
+
+            resolved_layout = next(
+                (
+                    layout for layout in layouts
+                    if selected_layout and selected_layout.casefold() in {
+                        str(layout.get("id", "")).casefold(),
+                        str(layout.get("name", "")).casefold(),
+                    }
+                ),
+                None,
+            )
+            if selected_layout and resolved_layout is None:
+                layout_label = f"Unknown layout: {selected_layout}"
+            elif resolved_layout is not None:
+                layout_label = str(
+                    resolved_layout.get("name")
+                    or resolved_layout.get("id")
+                    or resolved_layout.get("file")
+                    or selected_layout
+                )
+            elif len(layouts) == 1:
+                only_layout = layouts[0]
+                layout_label = str(
+                    only_layout.get("name")
+                    or only_layout.get("id")
+                    or only_layout.get("file")
+                    or "(not selected)"
+                )
+            else:
+                layout_label = "Choose when applying"
+        rows.append(("PCB layout", layout_label))
+
+    for parameter in manifest.get("parameters", []):
+        name = str(parameter["name"])
+        value = _property_text(editor, plugin.parameter_field_name(name))
+        rows.append((
+            f"{name} ({parameter['type']})",
+            value if value is not None else "(not available)",
+        ))
+
+    return record.name, rows
+
+
+def on_selection_changed():
+    """Refresh menu enablement and the read-only instance category from copied selection context.
+
+    The selected item and PropertyGrid values are copied on the owning editor
+    thread. No native item, field or grid pointer is retained by Python.
     """
     if _ui is None:
         return
     editor = kua.current_editor
-    items = editor.selection()
+    try:
+        items = editor.selection()
+    except Exception:  # noqa: BLE001 - fail closed when the host cannot copy selection.
+        _ui.selection(0, 0, False)
+        _ui.instance_properties("", [])
+        return
+
     symbols = sum(item.item_class == "SCH_SYMBOL" for item in items)
     _ui.selection(len(items), symbols, len(items) == 1 and items[0].item_class == "SCH_SHEET")
+
+    if len(items) != 1 or items[0].item_class != "SCH_SYMBOL":
+        _ui.instance_properties("", [])
+        return
+
+    try:
+        details = _instance_property_details(editor, items[0])
+    except Exception:  # noqa: BLE001 - never break native selection dispatch for an optional summary.
+        details = None
+
+    if details is None:
+        _ui.instance_properties("", [])
+    else:
+        _ui.instance_properties(details[0], details[1])
 
 
 def on_editor_reset():
     """Detach native UI and discard this editor's Python-side record snapshot.
 
     KUA invokes this before editor-scoped state is reset. Closing the native
-    binding detaches and destroys its AUI pane before the host reclaims the
-    editor's child-window tree.
+    binding removes its Properties category and detaches its AUI pane before
+    the host reclaims the editor's child-window tree.
     """
-    global _ui, _selected
+    global _ui, _selected, _records_loaded
     if _ui is not None:
         _ui.close()
         _ui = None
     _records.clear()
+    _records_loaded = False
     _visible.clear()
     _selected = None
 
@@ -131,6 +322,7 @@ def on_command(action, value=""):
     and UI updates stay here; operations that talk back to KiCad are handed to
     the one-shot IPC worker to avoid blocking the editor's GUI/IPC server.
     """
+    global _records_loaded
     if _ui is None:
         return
     try:
@@ -138,6 +330,7 @@ def on_command(action, value=""):
             if action == "add-library":
                 add_library_root(Path(value))
             _records[:] = plugin._list_library_records()
+            _records_loaded = True
             _search(_ui.show_browser())
         elif action == "search":
             _search(value)
@@ -145,6 +338,11 @@ def on_command(action, value=""):
             index = int(value)
             if 0 <= index < len(_visible):
                 _select(_visible[index])
+        elif action == "properties-changed":
+            # The native PropertyGrid observer fires after KiCad commits an
+            # ordinary symbol-field edit. Re-read all copied values so the
+            # KBlocks summary follows profile/variant/layout/parameter changes.
+            on_selection_changed()
         else:
             _dispatch(action, value)
     except Exception as error:  # noqa: BLE001 - catch at the UI boundary.
