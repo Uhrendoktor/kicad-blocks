@@ -7,3 +7,4 @@ manifest-version = 1
 extension-id = "org.uhrendoktor.kicadblocks"
 kua-version = "0.1.0"
 extension-modules = ["native/extensions/kicad_blocks_native"]
+python-entry = "extension"
