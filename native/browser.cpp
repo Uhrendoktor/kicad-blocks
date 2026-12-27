@@ -969,6 +969,7 @@ class Editor final : public wxEvtHandler
     wxWeakRef<wxMenu> menu;
     std::unique_ptr<Browser> browser;
     std::unique_ptr<LayoutManagerDialog> layout_manager;
+    std::unique_ptr<LibraryManagerDialog> library_manager;
 
     /**
      * @brief Create, register and attach the native panel to the current editor's AUI manager.
@@ -1103,6 +1104,7 @@ class Editor final : public wxEvtHandler
             if (parent && !parent->IsBeingDeleted())
                 parent->Layout();
         }
+        library_manager.reset();
         layout_manager.reset();
         browser.reset();
         if (browser_panel_handle) {
@@ -1185,6 +1187,36 @@ class Editor final : public wxEvtHandler
     {
         if (layout_manager)
             layout_manager->hide();
+    }
+
+    /** @brief Show the editor-owned native library-root manager. */
+    void show_library_manager()
+    {
+        if (!frame)
+            throw std::runtime_error("The editor closed");
+        if (!library_manager || !library_manager->alive())
+            library_manager = std::make_unique<LibraryManagerDialog>(frame.get(), send);
+        library_manager->show();
+    }
+
+    /** @brief Replace the library manager with copied registered-folder rows. */
+    void library_manager_rows(const std::vector<LibraryRow>& rows, const std::string& selected)
+    {
+        if (library_manager)
+            library_manager->update(rows, selected);
+    }
+
+    /** @brief Return the selected absolute folder path from the native table. */
+    std::string library_manager_selection() const
+    {
+        return library_manager ? library_manager->selected_path() : std::string{};
+    }
+
+    /** @brief Hide the modeless library manager without destroying its editor owner. */
+    void close_library_manager()
+    {
+        if (library_manager)
+            library_manager->hide();
     }
 
     /** @brief Enable native menu actions based on the copied current selection summary. */
@@ -1283,34 +1315,6 @@ class Editor final : public wxEvtHandler
             block->set_values(values);
     }
 
-    void libraries(const Strings& paths)
-    {
-        wxMenu popup;
-        popup.Append(wxID_ADD, "Add library...");
-        popup.Append(wxID_PREFERENCES, "Set default...");
-        popup.Append(wxID_REMOVE, "Remove library...")->Enable(paths.size() > 1);
-        int action = frame->GetPopupMenuSelectionFromUser(popup);
-        if (action == wxID_ADD) {
-            wxDirDialog directory(
-                frame.get(),
-                "Choose an existing folder or create a new block library",
-                {},
-                wxDD_DEFAULT_STYLE | wxDD_NEW_DIR_BUTTON
-            );
-            if (directory.ShowModal() == wxID_OK)
-                send("add-library", directory.GetPath().ToStdString(wxConvUTF8));
-        } else if (action == wxID_PREFERENCES || action == wxID_REMOVE) {
-            bool remove = action == wxID_REMOVE;
-            wxArrayString choices;
-            for (const auto& path : paths)
-                choices.Add(wxString::FromUTF8(path));
-            wxSingleChoiceDialog dialog(frame.get(), remove ? "Unregister this folder without deleting its files"
-                                                          : "Choose the default folder for new blocks",
-                                        remove ? "Remove library" : "Set default library", choices);
-            if (dialog.ShowModal() == wxID_OK)
-                send(remove ? "remove-library" : "default-library", paths.at(dialog.GetSelection()));
-        }
-    }
 
     bool confirm(const std::string& prompt)
     {
@@ -1327,6 +1331,20 @@ class Editor final : public wxEvtHandler
         }
         wxDirDialog directory(frame.get(), "Select the folder for recursive ERC reports");
         return directory.ShowModal() == wxID_OK ? directory.GetPath().ToStdString(wxConvUTF8) : "";
+    }
+
+    /** @brief Choose an existing directory in a native dialog owned by this editor. */
+    std::string directory_dialog(const std::string& title, const std::string& initial)
+    {
+        if (!frame)
+            return {};
+        wxDirDialog dialog(
+            frame.get(), wxString::FromUTF8(title), wxString::FromUTF8(initial),
+            wxDD_DEFAULT_STYLE | wxDD_NEW_DIR_BUTTON
+        );
+        return dialog.ShowModal() == wxID_OK
+                   ? dialog.GetPath().ToStdString(wxConvUTF8)
+                   : std::string{};
     }
 
     /** @brief Ask for one short value using a parented native wxWidgets dialog. */
@@ -1409,6 +1427,10 @@ void kua_bind_plugin(py::module_& module)
         .def("layout_manager_rows", &Editor::layout_manager_rows)
         .def("layout_manager_implementation", &Editor::layout_manager_implementation)
         .def("close_layout_manager", &Editor::close_layout_manager)
+        .def("show_library_manager", &Editor::show_library_manager)
+        .def("library_manager_rows", &Editor::library_manager_rows)
+        .def("library_manager_selection", &Editor::library_manager_selection)
+        .def("close_library_manager", &Editor::close_library_manager)
         .def("clear_search", &Editor::clear_search)
         .def("attach", &Editor::attach)
         .def("visible", &Editor::visible)
@@ -1417,10 +1439,10 @@ void kua_bind_plugin(py::module_& module)
         .def("state", &Editor::state)
         .def("values", &Editor::values)
         .def("set_values", &Editor::set_values)
-        .def("libraries", &Editor::libraries)
         .def("confirm", &Editor::confirm)
         .def("output", &Editor::output)
         .def("prompt", &Editor::prompt)
+        .def("directory_dialog", &Editor::directory_dialog)
         .def("file_dialog", &Editor::file_dialog)
         .def("choose", &Editor::choose)
         .def("selection", &Editor::selection)
