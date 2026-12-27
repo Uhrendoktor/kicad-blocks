@@ -429,6 +429,10 @@ void probe(const char* path)
     auto* layout_manager_button = wxWindow::FindWindowByName("kicad.blocks.manage-layouts", panel);
     check(layout_manager_button && layout_manager_button->IsEnabled(),
           "Missing native PCB layout manager button");
+    auto* profile_manager_button =
+        wxWindow::FindWindowByName("kicad.blocks.manage-profiles", panel);
+    check(profile_manager_button && profile_manager_button->IsEnabled(),
+          "Missing native Profiles manager button");
     wxCommandEvent open_layout_manager(wxEVT_BUTTON, layout_manager_button->GetId());
     layout_manager_button->GetEventHandler()->ProcessEvent(open_layout_manager);
     wxYield();
