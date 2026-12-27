@@ -284,52 +284,6 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24" \
             "${RUNNER_TEMP}/kicad-blocks-venv/bin/python" tests/test_library_picker_gui.py
-      - name: Generate real KiCad visual documentation previews
-        shell: bash
-        run: |
-          set -euo pipefail
-          OUT="${RUNNER_TEMP}/kicad-blocks-visual-docs"
-          rm -rf "$OUT"
-          mkdir -p "$OUT"
-          xvfb-run -a -s "-screen 0 1600x1000x24" \
-            "${RUNNER_TEMP}/kicad-blocks-venv/bin/python" tests/capture_visual_docs.py \
-            --output-dir "$OUT"
-
-      - name: Upload generated visual documentation bundle
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: kicad-blocks-visual-docs
-          path: ${{ runner.temp }}/kicad-blocks-visual-docs
-          if-no-files-found: warn
-          compression-level: 1
-
-      - name: Assemble generated UI window inventory and screenshots
-        shell: bash
-        run: |
-          set -euo pipefail
-          SOURCE="${RUNNER_TEMP}/kicad-blocks-visual-docs"
-          OUT="${RUNNER_TEMP}/kicad-blocks-ui-inventory"
-          mkdir -p "$OUT"
-          cp docs/ui-inventory.md "$OUT/"
-          shopt -s nullglob
-          screenshots=("$SOURCE"/*.png "$SOURCE"/*.gif)
-          if [[ ${#screenshots[@]} -eq 0 ]]; then
-            echo "::error::Visual screenshot capture produced no files for the UI inventory artifact."
-            exit 1
-          fi
-          cp "${screenshots[@]}" "$OUT/"
-          printf 'Included %s visual assets with docs/ui-inventory.md\n' "${#screenshots[@]}"
-
-      - name: Upload UI screen inventory and screenshot bundle
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: kicad-blocks-ui-screen-inventory
-          path: ${{ runner.temp }}/kicad-blocks-ui-inventory
-          if-no-files-found: warn
-          compression-level: 1
-
 
       - name: Build Tk 9.1 runtime for KiCad-managed plugin environment
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'issue-41/tk91-managed-plugin-runtime' }}
@@ -480,20 +434,6 @@ jobs:
             xvfb-run -a -s "-screen 0 1280x800x24" \
             "${RUNNER_TEMP}/kicad-blocks-venv-cp314/bin/python" tests/test_plugin_registration.py
 
-      - name: Publish verified visual documentation previews
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          python3 scripts/publish_visual_docs.py \
-            --source-dir "${RUNNER_TEMP}/kicad-blocks-visual-docs" \
-            --repository "$GITHUB_REPOSITORY" \
-            --source-sha "$GITHUB_SHA" \
-            --run-id "$GITHUB_RUN_ID" \
-            --run-number "$GITHUB_RUN_NUMBER"
-
       # Release publication is deliberately after validation and best-effort:
       # a transient GitHub upload outage must not mask a green KiCad test suite.
       - name: Publish tested KiCad Python IPC wheel for user installs
@@ -617,6 +557,9 @@ jobs:
           python -m pytest -vv tests/test_native_file_dialog_contracts.py
 
   visual-ui-audit:
+    needs: mixed-extension
+    permissions:
+      contents: read
     # Keep a separate hosted visual audit so screenshot evidence remains available
     # independently of the full live IPC integration job.
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -700,31 +643,17 @@ jobs:
           python3 -m venv "${RUNNER_TEMP}/kicad-blocks-visual-venv"
           PY="${RUNNER_TEMP}/kicad-blocks-visual-venv/bin/python"
           "$PY" -m pip install --upgrade pip
-          "$PY" -m pip install resvg_py pillow
+          "$PY" -m pip install -r plugin/kicad-blocks/requirements.txt
 
-      - name: Install project dependencies and verify unit tests, compile, and lint
-        shell: bash
-        run: |
-          set -euo pipefail
-          PY="${RUNNER_TEMP}/kicad-blocks-visual-venv/bin/python"
-          "$PY" -m pip install -r plugin/kicad-blocks/requirements.txt pytest ruff
-          "$PY" -m pytest -q
-          "$PY" -m compileall -q plugin tests scripts
-          "$PY" -m ruff check plugin tests scripts/validate_schematic_style.py
-
-      - name: Validate generated reference files with KiCad CLI
-        shell: bash
-        run: |
-          set -euo pipefail
-          "${RUNNER_TEMP}/kicad-blocks-visual-venv/bin/python" tests/validate_kicad_cli.py
-
+      - uses: actions/download-artifact@v4
+        with:
+          name: blocks-native-browser
+          path: ${{ runner.temp }}/kicad-blocks-visual-docs
       - name: Capture production KiCad Blocks UI in light and dark themes
         shell: bash
         run: |
           set -euo pipefail
-          OUT="${RUNNER_TEMP}/kicad-blocks-visual-ui-audit"
-          rm -rf "$OUT"
-          mkdir -p "$OUT"
+          OUT="${RUNNER_TEMP}/kicad-blocks-visual-docs"
           xvfb-run -a -s "-screen 0 1600x1000x24" \
             "${RUNNER_TEMP}/kicad-blocks-visual-venv/bin/python" tests/capture_visual_docs.py \
             --output-dir "$OUT"
@@ -733,10 +662,60 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: kicad-blocks-visual-ui-audit
-          path: ${{ runner.temp }}/kicad-blocks-visual-ui-audit
+          name: kicad-blocks-visual-docs
+          path: ${{ runner.temp }}/kicad-blocks-visual-docs
           if-no-files-found: error
           compression-level: 1
+
+      - name: Assemble generated UI window inventory and screenshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE="${RUNNER_TEMP}/kicad-blocks-visual-docs"
+          OUT="${RUNNER_TEMP}/kicad-blocks-ui-inventory"
+          mkdir -p "$OUT"
+          cp docs/ui-inventory.md "$OUT/"
+          shopt -s nullglob
+          screenshots=("$SOURCE"/*.png "$SOURCE"/*.gif)
+          if [[ ${#screenshots[@]} -eq 0 ]]; then
+            echo "::error::Visual screenshot capture produced no files for the UI inventory artifact."
+            exit 1
+          fi
+          cp "${screenshots[@]}" "$OUT/"
+          printf 'Included %s visual assets with docs/ui-inventory.md\n' "${#screenshots[@]}"
+
+      - name: Upload UI screen inventory and screenshot bundle
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: kicad-blocks-ui-screen-inventory
+          path: ${{ runner.temp }}/kicad-blocks-ui-inventory
+          if-no-files-found: warn
+          compression-level: 1
+
+
+  publish-visual-docs:
+    needs: [python-and-kicad, visual-ui-audit, ui-interaction-contracts, native-file-dialog-platform-contracts]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kicad-blocks-visual-docs
+          path: ${{ runner.temp }}/kicad-blocks-visual-docs
+      - name: Publish verified visual documentation previews
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 scripts/publish_visual_docs.py \
+            --source-dir "${RUNNER_TEMP}/kicad-blocks-visual-docs" \
+            --repository "$GITHUB_REPOSITORY" \
+            --source-sha "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-number "$GITHUB_RUN_NUMBER"
 
   mixed-extension:
     runs-on: ubuntu-24.04
@@ -760,12 +739,14 @@ jobs:
       - name: Exercise packaged browser events, reset and shutdown
         run: |
           cmake --build build/native --parallel 2
-          for theme in Adwaita Adwaita:dark; do
-            GTK_THEME="$theme" BLOCKS_SCREENSHOT="$PWD/build/${theme//:/-}.png" \
-              xvfb-run -a ctest --test-dir build/native --output-on-failure
+          for theme in light dark; do
+            gtk=Adwaita
+            if [[ "$theme" == dark ]]; then gtk=Adwaita:dark; fi
+            GTK_THEME="$gtk" BLOCKS_SCREENSHOT="$PWD/build/native-browser-$theme.png" \
+              xvfb-run -a -s "-screen 0 1024x700x24" ctest --test-dir build/native --output-on-failure
           done
       - uses: actions/upload-artifact@v4
         with:
           name: blocks-native-browser
-          path: build/Adwaita*.png
+          path: build/native-browser-*.png
           if-no-files-found: error

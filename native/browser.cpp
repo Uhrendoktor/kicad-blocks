@@ -88,12 +88,14 @@ struct Browser final : wxDialog
 
         auto* assets = row();
         variants = new wxChoice(this, wxID_ANY);
+        variants->SetToolTip("Circuit implementation to open");
         assets->Add(variants, 1, wxALIGN_CENTER_VERTICAL);
         open = button(assets, "Open schematic", "Open the selected implementation", [this, send] {
             send("implementation",
                  variants->GetSelection() == 0 ? "" : variants->GetStringSelection().ToStdString(wxConvUTF8));
         });
         layouts = new wxChoice(this, wxID_ANY);
+        layouts->SetToolTip("Stored PCB layout to open");
         assets->Add(layouts, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
         board = button(assets, "Open PCB", "Open the selected stored layout",
                        [this, send] { send("layout", std::to_string(layouts->GetSelection())); });

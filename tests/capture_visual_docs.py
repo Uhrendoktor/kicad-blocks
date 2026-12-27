@@ -917,9 +917,9 @@ def main() -> int:
         "source_sha": os.environ.get("GITHUB_SHA", "local"),
         "generator": "tests/capture_visual_docs.py",
         "renderer": (
-            "KiCad CLI and production Tk windows: all task-hub tabs, functional-block browser, "
+            "KiCad CLI, native wxWidgets browser and Tk windows covering task-hub tabs, library browser, "
             "Manage Libraries, instance configuration, implementation and PCB layout dialogs, "
-            "creation form, and placement chooser"
+            "facade pin editor and placement chooser"
         ),
         "example": {
             "component": "STUSB4500QTR",

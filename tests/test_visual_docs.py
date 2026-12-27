@@ -39,6 +39,8 @@ class VerifyVisualBundleTests(unittest.TestCase):
 
     def test_inventory_covers_all_primary_documented_ui_surfaces(self) -> None:
         expected = {
+            "native-browser-light.png",
+            "native-browser-dark.png",
             "task-hub-light.png",
             "task-hub-edit-maintain-light.png",
             "task-hub-checks-pcb-light.png",
