@@ -8,7 +8,11 @@ free to answer its own KiCad IPC requests; only copied document, selection,
 and block-revision identities cross that process boundary.
 """
 
+import hashlib
+import json
 import os
+import tempfile
+import uuid
 from pathlib import Path
 
 import kua
@@ -19,6 +23,7 @@ _ui = None
 _records = []
 _visible = []
 _selected = None
+_properties_request = None
 
 
 def initialize(native):
@@ -54,18 +59,166 @@ def on_editor_created():
     on_selection_changed()
 
 
-def on_selection_changed():
-    """Refresh menu enablement from copied identities in the active selection.
+def _start_instance_configuration_read(editor, item):
+    """Read declared Blocks custom fields in the IPC worker, never on the GUI thread."""
+    global _properties_request
+    path = editor.path()
+    sheet_path = editor.sheet_path()
+    document_uuid = editor.document_uuid()
+    item_uuid = str(item.uuid)
+    if not path or not Path(path).is_absolute():
+        _ui.configuration_fields([
+            ("kicad_blocks_cfg_status", "Configuration", "Save the schematic to view instance configuration.")
+        ])
+        return
+    if not sheet_path:
+        _ui.configuration_fields([
+            ("kicad_blocks_cfg_status", "Configuration", "The active root-sheet identity is unavailable to the IPC worker.")
+        ])
+        return
+    if not document_uuid or not item_uuid:
+        _ui.configuration_fields([
+            ("kicad_blocks_cfg_status", "Configuration", "The selected symbol identity is unavailable.")
+        ])
+        return
 
-    Selection items are snapshots supplied by KUA. They are read on the
-    owning editor thread and are never retained as native object references.
-    """
+    request_id = uuid.uuid4().hex
+    output_path = Path(tempfile.gettempdir()) / f"kicad-blocks-instance-config-{request_id}.json"
+    args = [
+        "read-instance-configuration",
+        path,
+        sheet_path,
+        item_uuid,
+        request_id,
+        str(output_path),
+    ]
+    _properties_request = {
+        "request_id": request_id,
+        "document_path": str(Path(path).resolve()),
+        "document_uuid": str(document_uuid),
+        "sheet_path": sheet_path,
+        "item_uuid": item_uuid.casefold(),
+    }
+    interpreter = os.environ.get("KICAD_BLOCKS_PYTHON")
+    try:
+        if interpreter:
+            pid = _native.launch_worker(args, python=interpreter)
+        else:
+            pid = _native.launch_worker(args)
+        _ui.watch_worker(pid, str(output_path), request_id)
+    except Exception:
+        _properties_request = None
+        raise
+
+
+def _worker_result_rows(payload):
+    """Validate a copied worker snapshot and turn it into safe PropertyGrid rows."""
+    rows = []
+    fields = payload.get("fields")
+    if not isinstance(fields, list) or len(fields) > 64:
+        raise ValueError("The configuration worker returned an invalid field list.")
+
+    allowed = {
+        plugin.VARIANT_FIELD_NAME,
+        plugin.PROFILE_FIELD_NAME,
+        plugin.LAYOUT_FIELD_NAME,
+    }
+    for field in fields:
+        if not isinstance(field, dict):
+            raise ValueError("The configuration worker returned an invalid field record.")
+        field_name = field.get("field_name")
+        label = field.get("label")
+        value = field.get("value")
+        if not isinstance(field_name, str) or not isinstance(label, str) or not isinstance(value, str):
+            raise ValueError("The configuration worker returned a non-text field value.")
+        if not (field_name in allowed or field_name.startswith(plugin.PARAMETER_FIELD_PREFIX)):
+            raise ValueError("The configuration worker returned an undeclared Blocks field.")
+        if len(field_name) > 96 or not label or len(label) > 256 or len(value.encode("utf-8")) > 8192:
+            raise ValueError("The configuration worker returned a field outside the supported bounds.")
+        digest = hashlib.sha256(field_name.encode("utf-8")).hexdigest()[:20]
+        rows.append((f"kicad_blocks_cfg_{digest}", label, value))
+
+    block_name = payload.get("block_name")
+    block_id = payload.get("block_id")
+    revision = payload.get("revision")
+    if all(isinstance(item, str) and item for item in (block_name, block_id, revision)):
+        rows.append(("kicad_blocks_cfg_block", "Block", block_name))
+        rows.append(("kicad_blocks_cfg_revision", "Library revision", revision[:12]))
+    if not rows:
+        rows.append((
+            "kicad_blocks_cfg_status",
+            "Configuration",
+            "This block has no declared variant, profile, layout or parameter fields.",
+        ))
+    return rows
+
+
+def _handle_worker_result(raw_payload):
+    """Apply a worker result only while its original editor/document/sheet/item remains active."""
+    global _properties_request
+    try:
+        payload = json.loads(raw_payload)
+    except (TypeError, ValueError):
+        return
+    if not isinstance(payload, dict) or _properties_request is None:
+        return
+    expected = _properties_request
+    if payload.get("request_id") != expected["request_id"]:
+        return
+
+    editor = kua.current_editor
+    current_items = editor.selection()
+    if (
+        str(editor.path() or "") != expected["document_path"]
+        or str(editor.document_uuid() or "") != expected["document_uuid"]
+        or str(editor.sheet_path() or "") != expected["sheet_path"]
+        or len(current_items) != 1
+        or current_items[0].item_class != "SCH_SYMBOL"
+        or str(current_items[0].uuid).casefold() != expected["item_uuid"]
+    ):
+        _properties_request = None
+        return
+
+    _properties_request = None
+    if (
+        payload.get("document_path") != expected["document_path"]
+        or payload.get("sheet_path") != expected["sheet_path"]
+        or str(payload.get("item_uuid", "")).casefold() != expected["item_uuid"]
+    ):
+        _ui.configuration_fields([
+            ("kicad_blocks_cfg_status", "Configuration", "The worker result did not match the active selection.")
+        ])
+        return
+
+    if payload.get("ok") is not True:
+        error = str(payload.get("error") or "Could not read the selected block configuration.")[:2048]
+        _ui.configuration_fields([("kicad_blocks_cfg_status", "Configuration", error)])
+        return
+
+    try:
+        _ui.configuration_fields(_worker_result_rows(payload))
+    except Exception as error:  # noqa: BLE001 - contain untrusted worker data at the UI boundary.
+        _ui.configuration_fields([
+            ("kicad_blocks_cfg_status", "Configuration", str(error)[:2048])
+        ])
+
+
+def on_selection_changed():
+    """Refresh selection summaries and request a revision-bound instance snapshot."""
+    global _properties_request
     if _ui is None:
         return
     editor = kua.current_editor
     items = editor.selection()
     symbols = sum(item.item_class == "SCH_SYMBOL" for item in items)
+    _ui.cancel_workers()
+    _properties_request = None
+    _ui.configuration_fields([])
     _ui.selection(len(items), symbols, len(items) == 1 and items[0].item_class == "SCH_SHEET")
+
+    if len(items) == 1 and items[0].item_class == "SCH_SYMBOL":
+        _start_instance_configuration_read(editor, items[0])
+
 
 
 def on_editor_reset():
@@ -75,7 +228,8 @@ def on_editor_reset():
     binding detaches and destroys its AUI pane before the host reclaims the
     editor's child-window tree.
     """
-    global _ui, _selected
+    global _ui, _selected, _properties_request
+    _properties_request = None
     if _ui is not None:
         _ui.close()
         _ui = None
@@ -134,6 +288,9 @@ def on_command(action, value=""):
     if _ui is None:
         return
     try:
+        if action == "worker-result":
+            _handle_worker_result(value)
+            return
         if action in ("manage-library", "refresh", "add-library"):
             if action == "add-library":
                 add_library_root(Path(value))
