@@ -1,15 +1,20 @@
-# Screenshot gallery
+# Visual evidence and provenance
 
-The KUA browser uses wxWidgets. Select a block and choose **Preview and manage** to open the full editor shown below. The IPC toolbar opens that editor directly.
+This gallery deliberately separates current KUA-native evidence from screenshots of the retired Tk compatibility interface. Historical images are retained to document earlier workflows and test fixtures; they are **not** screenshots of the current production UI and do not imply that a corresponding native workflow is available.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/library-browser-details-dark.png">
-  <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/library-browser-details-light.png" alt="The STUSB4500 USB-PD Sink selected in the full library editor, with its facade preview, connections and available actions">
-</picture>
+The KUA browser and its native controls are implemented in C++/wxWidgets. The current native browser capture below is produced by the packaged KUA host smoke. The Library, Implementations, Profiles and PCB Layout managers are covered by native wx host and Python/KUA interaction tests; their live production-editor acceptance remains tracked separately in [the migration workflow](explanation/native-workflows.md).
 
-## Windows and dialogs
+## Current KUA-native evidence
 
-Open any capture at full resolution. The native browser runs in the standalone wxWidgets test host. The remaining windows are production Tk dialogs with sample data.
+| View | Light | Dark |
+| --- | --- | --- |
+| Native Blocks browser and placement actions | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark.png) |
+
+## Historical Tk compatibility UI captures
+
+These images depict the previous custom library editor, chooser and management dialogs. They are historical reference only; the separate external IPC/Tk integration is not the supported KUA UI and is not used as a fallback for workflows that have not yet been ported.
+
+Open a capture at full resolution when comparing the former workflow or reviewing legacy visual-contract coverage.
 
 | View | Light | Dark |
 | --- | --- | --- |
@@ -29,19 +34,19 @@ Open any capture at full resolution. The native browser runs in the standalone w
 | Edit and maintain | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/task-hub-edit-maintain-light.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/task-hub-edit-maintain-dark.png) |
 | Run checks and PCB actions | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/task-hub-checks-pcb-light.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/task-hub-checks-pcb-dark.png) |
 
-## Placement chooser
+## Historical Tk placement chooser
 
-The animation shows the [initial list](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-initial.png), [USB search results](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-filtered.png) and [selected profile](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-profile.png).
+The historical Tk animation shows the [initial list](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-initial.png), [USB search results](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-filtered.png) and [selected profile](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-profile.png).
 
 ![Filtering the placement chooser for USB and selecting the 5 V profile](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-workflow.gif)
 
-## Native KiCad output
+## Native KiCad document output
 
 Compare the [facade symbol](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/functional-block-facade.svg) with the [implementation schematic](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/functional-block-implementation.svg) exported by KiCad CLI. The [editable schematic](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/functional-block-implementation.kicad_sch) and [circuit notes](../examples/stusb4500/README.md) explain the example.
 
 ## Evidence provenance and coverage
 
-[CI](https://github.com/Uhrendoktor/kicad-blocks/actions/workflows/ci.yml) captures the browser in both appearances and combines those images with the Tk and KiCad CLI exports. On successful main builds, the publisher checks the commit and every asset hash before updating `docs/previews`. The [provenance record](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/provenance.json) identifies the source commit and run. See [desktop coverage](platform-acceptance-matrix.md) for what screenshots cannot establish.
+[CI](https://github.com/Uhrendoktor/kicad-blocks/actions/workflows/ci.yml) captures the KUA-native browser in both appearances and separately exercises legacy Tk contracts and KiCad CLI document exports. On successful main builds, the publisher checks the commit and every asset hash before updating `docs/previews`. The [provenance record](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/provenance.json) identifies the source commit and run. Screenshots do not establish production module loading or live editor behavior; see [desktop coverage](platform-acceptance-matrix.md).
 
 ## Regenerate the visual evidence locally
 
