@@ -3,10 +3,10 @@
 This process has its own interpreter and KiCad IPC client; it has no KUA host,
 wxWidgets window or reference to the editor's embedded-Python objects. The
 native UI launches it asynchronously so Eeschema/PCB Editor can continue
-servicing IPC requests. Every mutating/catalog operation revalidates the open
-document, full sheet-instance identity, selection and (when applicable) block
-ID/revision before it acts. The KiCad client is context-managed and closed on
-every exit path.
+servicing IPC requests. Every schematic mutating/catalog operation revalidates the open document,
+full sheet-instance identity, selection and (when applicable) block ID/revision
+before it acts. Imported PCB layout placement uses its dedicated board-editor
+path. The KiCad client is context-managed and closed on every exit path.
 """
 
 from __future__ import annotations
