@@ -8,6 +8,7 @@
 #include <wx/srchctrl.h>
 #include <algorithm>
 #include <iostream>
+#include <map>
 #include <string>
 
 class TestApp : public wxApp
@@ -23,10 +24,15 @@ namespace
 constexpr uint64_t kEditorHandle = 101;
 constexpr uint64_t kPanelHandle = 202;
 constexpr uint64_t kManagerHandle = 303;
+constexpr uint64_t kPropertiesPanelHandle = 404;
+constexpr uint64_t kPropertiesGridHandle = 505;
 
 wxFrame* frame;
 wxAuiManager* dock_manager;
 wxPanel* browser_panel;
+bool properties_category{};
+std::map<std::string, std::string> properties_values;
+std::map<std::string, bool> properties_read_only;
 
 void check(bool ok, const char* message)
 {
@@ -71,6 +77,82 @@ int32_t destroy_window(uint64_t token)
     auto* panel = browser_panel;
     browser_panel = nullptr;
     panel->Destroy();
+    return 1;
+}
+
+int32_t selection_identity(uint64_t editor_handle, uint32_t index, char* item_uuid,
+                           uint32_t item_uuid_capacity, char* item_class, uint32_t item_class_capacity,
+                           char* document_uuid, uint32_t document_uuid_capacity, char* sheet_path,
+                           uint32_t sheet_path_capacity)
+{
+    if (editor_handle != kEditorHandle || index != 0)
+        return -1;
+    document("selected-block-symbol", item_uuid, item_uuid_capacity);
+    document("SCH_SYMBOL", item_class, item_class_capacity);
+    document("root-document-uuid", document_uuid, document_uuid_capacity);
+    document("/root", sheet_path, sheet_path_capacity);
+    return 1;
+}
+
+uint64_t properties_panel_for(uint64_t editor_handle)
+{
+    return editor_handle == kEditorHandle ? kPropertiesPanelHandle : 0;
+}
+
+uint64_t properties_grid_for(uint64_t panel_handle)
+{
+    return panel_handle == kPropertiesPanelHandle ? kPropertiesGridHandle : 0;
+}
+
+int32_t properties_append_category(uint64_t grid, const char* label, const char* name)
+{
+    if (grid != kPropertiesGridHandle || !label || !name || properties_category ||
+        std::string(name) != "kicad_blocks_selection")
+        return -1;
+    properties_category = true;
+    return 1;
+}
+
+int32_t properties_append_string(uint64_t grid, const char* category, const char* label, const char* name,
+                                 const char* value)
+{
+    if (grid != kPropertiesGridHandle || !properties_category || !category || !label || !name || !value ||
+        std::string(category) != "kicad_blocks_selection")
+        return -1;
+    return properties_values.emplace(name, value).second ? 1 : -1;
+}
+
+int32_t properties_set_string(uint64_t grid, const char* name, const char* value)
+{
+    if (grid != kPropertiesGridHandle || !name || !value)
+        return -1;
+    const auto found = properties_values.find(name);
+    if (found == properties_values.end())
+        return -1;
+    found->second = value;
+    return 1;
+}
+
+int32_t properties_get_index(uint64_t grid, const char* name)
+{
+    if (grid != kPropertiesGridHandle || !name)
+        return -1;
+    if (properties_category && std::string(name) == "kicad_blocks_selection")
+        return 0;
+    int32_t index = 1;
+    for (const auto& [key, _value] : properties_values) {
+        if (key == name)
+            return index;
+        ++index;
+    }
+    return -1;
+}
+
+int32_t properties_set_read_only(uint64_t grid, const char* name, int32_t read_only)
+{
+    if (grid != kPropertiesGridHandle || !name || properties_values.find(name) == properties_values.end())
+        return -1;
+    properties_read_only[name] = read_only != 0;
     return 1;
 }
 
@@ -164,7 +246,8 @@ void probe(const char* path)
     editor.ui_schematic_get_current_sheet_path = [](uint64_t, char* out, uint32_t n) {
         return document("/root", out, n);
     };
-    editor.ui_selection_get_count = [](uint64_t) { return 0; };
+    editor.ui_selection_get_count = [](uint64_t) { return 1; };
+    editor.ui_selection_get_item_identity = selection_identity;
     editor.ui_selection_observe = [](uint64_t, KUA_UiSelectionEventCallback, void*) { return uint64_t{1}; };
     editor.ui_selection_unobserve = [](uint64_t) { return 1; };
     KUA_DockingApi docking{};
@@ -173,12 +256,21 @@ void probe(const char* path)
     docking.ui_aui_detach_pane = aui_detach_pane;
     docking.ui_aui_pane_show = aui_show_pane;
     docking.ui_aui_update = aui_update;
+    KUA_PropertiesApi properties{};
+    properties.ui_properties_get_panel = properties_panel_for;
+    properties.ui_properties_get_grid = properties_grid_for;
+    properties.ui_property_grid_append_category = properties_append_category;
+    properties.ui_property_grid_append_string_in_category = properties_append_string;
+    properties.ui_property_grid_set_string = properties_set_string;
+    properties.ui_property_grid_get_property_index = properties_get_index;
+    properties.ui_property_grid_set_read_only = properties_set_read_only;
     KUA_HostApi host{};
     host.abi_version = KUA_EXTENSION_ABI_V1;
     host.core = &core;
     host.windows = &windows;
     host.editor = &editor;
     host.docking = &docking;
+    host.properties = &properties;
     host.editor_kind = KUA_EDITOR_SCHEMATIC;
     NativeModule module(path);
     auto getter = reinterpret_cast<KUA_GetExtensionApi>(module.symbol("KUA_GetExtension"));
@@ -191,6 +283,19 @@ void probe(const char* path)
     auto* bar = frame->GetMenuBar();
     plugin.editor(plugin.instance, &context);
     check(bar->GetMenuCount() == 1, "Missing menu");
+    check(properties_values["kicad_blocks_selection_count"] == "1", "Missing native Properties selection count");
+    check(properties_values["kicad_blocks_selection_types"] == "SCH_SYMBOL × 1",
+          "Native Properties selection type was not populated");
+    check(properties_values["kicad_blocks_selection_ids"] == "selected-block-symbol",
+          "Native Properties selected item identity was not populated");
+    check(properties_values["kicad_blocks_selection_document"] == "root-document-uuid",
+          "Native Properties document identity was not populated");
+    check(properties_values["kicad_blocks_selection_sheet"] == "/root",
+          "Native Properties sheet path was not populated");
+    check(properties_read_only.size() == 5 &&
+              std::all_of(properties_read_only.begin(), properties_read_only.end(),
+                          [](const auto& item) { return item.second; }),
+          "Native Properties selection rows were not made read-only");
     auto* menu = bar->GetMenu(0);
     int id = menu->FindItem("Browse and place blocks");
     check(id != wxNOT_FOUND, "Missing browser action");
