@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -30,6 +31,21 @@ _properties_last_rows = []
 _configuration_write_pending = False
 
 
+def _cleanup_abandoned_configuration_results():
+    """Remove only stale request files left after a KiCad editor was closed."""
+    temporary = Path(tempfile.gettempdir()).resolve()
+    expiry = time.time() - 24 * 60 * 60
+    try:
+        for path in temporary.glob("kicad-blocks-instance-config-*.json*"):
+            try:
+                if path.parent.resolve() == temporary and path.is_file() and path.stat().st_mtime < expiry:
+                    path.unlink()
+            except OSError:
+                continue
+    except OSError:
+        return
+
+
 def initialize(native):
     """Store the plugin-specific C++ binding for this editor's interpreter.
 
@@ -38,6 +54,7 @@ def initialize(native):
     """
     global _native
     _native = native
+    _cleanup_abandoned_configuration_results()
 
 
 def on_editor_created():
