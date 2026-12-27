@@ -3451,6 +3451,68 @@ def _save_block_variants(
         (block_path / filename).unlink(missing_ok=True)
 
 
+def _save_block_profiles(
+    record,
+    profiles: list[dict],
+    *,
+    expected_revision: str | None = None,
+    expected_block_id: str | None = None,
+):
+    """Validate and atomically save profile definitions without changing block assets.
+
+    The expected identity is checked both before validation and immediately
+    before manifest replacement so a native modal editor cannot overwrite a
+    concurrent library update.
+    """
+    from .model import normalize_profiles
+    from .repository import (
+        MANIFEST_NAME,
+        _record,
+        atomic_write,
+        read_manifest,
+        refresh_library_block,
+    )
+
+    block_path = Path(record.path).resolve()
+    manifest = read_manifest(block_path)
+
+    def verify_expected_identity(current):
+        if expected_block_id is not None and current.get("block_id") != expected_block_id:
+            raise RuntimeError(
+                "The managed block identity changed. Close and reopen the Profiles manager."
+            )
+        if expected_revision is not None and current.get("revision") != expected_revision:
+            raise RuntimeError(
+                "The block changed while the Profiles manager was open. "
+                "Close and reopen it before making more changes."
+            )
+
+    verify_expected_identity(manifest)
+    normalized = normalize_profiles(
+        profiles,
+        manifest.get("parameters", []),
+        manifest.get("variants", []),
+        manifest.get("layouts", []),
+        default_layout=manifest.get("default_layout"),
+    )
+    verify_expected_identity(read_manifest(block_path))
+    manifest["profiles"] = normalized
+    atomic_write(
+        block_path / MANIFEST_NAME,
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+    )
+    updated = _record(block_path)
+    result = refresh_library_block(updated)
+    if not result.get("changed"):
+        manifest = read_manifest(block_path)
+        manifest["version"] = int(manifest.get("version", 1)) + 1
+        atomic_write(
+            block_path / MANIFEST_NAME,
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+        )
+    return _record(block_path)
+
+
 def _save_block_layouts(
     record,
     layouts: list[dict],
