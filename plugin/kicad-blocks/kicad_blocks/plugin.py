@@ -704,6 +704,7 @@ def _configuration_updates_for_field(
     layouts = _layout_choices(block)
 
     if field_name == VARIANT_FIELD_NAME:
+        value = value.strip()
         resolved = _resolve_variant_text(
             value,
             schematic.get_project(),
@@ -713,6 +714,7 @@ def _configuration_updates_for_field(
             resolve_variant_implementation(manifest, resolved)
         updates = {VARIANT_FIELD_NAME: value}
     elif field_name == PROFILE_FIELD_NAME:
+        value = value.strip()
         if not value:
             return {PROFILE_FIELD_NAME: ""}
         resolved = resolve_profile_configuration(manifest, value)
@@ -724,6 +726,7 @@ def _configuration_updates_for_field(
         for parameter_name, normalized in resolved["parameters"].items():
             updates[parameter_field_name(parameter_name)] = str(normalized)
     elif field_name == LAYOUT_FIELD_NAME:
+        value = value.strip()
         choices = {
             str(item.get("id") or item.get("name") or "").casefold()
             for item in layouts
