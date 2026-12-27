@@ -74,7 +74,7 @@ def _start_instance_configuration_read(editor, item):
     item_sheet_path = str(getattr(item, "sheet_path", "") or "")
     if not item_sheet_path:
         _ui.configuration_fields([
-            ("kicad_blocks_cfg_status", "Configuration", "The selected item is on the root sheet, whose instance identity is unavailable to the IPC worker.")
+            ("kicad_blocks_cfg_status", "Configuration", "The selected item is on the root-sheet instance, whose path is unavailable to the IPC worker.")
         ])
         return
     if not sheet_path or item_sheet_path != sheet_path:
