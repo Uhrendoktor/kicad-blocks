@@ -150,6 +150,7 @@ def run(action, filename, sheet_path="", selection="", *choice):
     ordinary plugin action or resolving a revision-bound library operation.
     """
     path = Path(filename)
+    selected = sorted(filter(None, selection.casefold().split(",")))
     if action == "read-instance-configuration":
         if len(choice) != 2:
             raise ValueError("Configuration snapshot requires a request ID and result path.")
@@ -161,7 +162,6 @@ def run(action, filename, sheet_path="", selection="", *choice):
         main(expected_board=path)
         return
 
-    selected = sorted(filter(None, selection.casefold().split(",")))
     with _scoped_client(path, sheet_path, selected) as (client, schematic):
         if choice:
             _catalog_action(client, schematic, action, *choice)
