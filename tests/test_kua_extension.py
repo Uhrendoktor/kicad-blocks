@@ -1187,7 +1187,7 @@ def test_native_facade_geometry_edits_project_catalog_and_queues_reload(monkeypa
 
 def test_native_facade_geometry_rejects_external_catalog_change(monkeypatch, tmp_path):
     block = _make_native_profile_block(tmp_path)
-    project_file, catalog = _project_facade_catalog(tmp_path, block)
+    _project_file, catalog = _project_facade_catalog(tmp_path, block)
     browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
 
     def change_catalog_during_prompt(_title, _message, _initial):
