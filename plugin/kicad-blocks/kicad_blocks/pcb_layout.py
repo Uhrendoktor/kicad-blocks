@@ -21,6 +21,11 @@ from .sexpr import _all, _direct, _dump, _head, _Quoted, parse_sexpr
 
 
 def _num(value: Any) -> float:
+    """Parse one finite numeric atom from a KiCad PCB expression.
+
+    Rejects values that are not valid floating-point tokens and non-finite
+    values, so NaN/Inf cannot contaminate placement transforms.
+    """
     try:
         result = float(str(value))
     except (TypeError, ValueError) as exc:
@@ -31,6 +36,11 @@ def _num(value: Any) -> float:
 
 
 def _fmt(value: float) -> str:
+    """Format a coordinate to six decimals without redundant trailing zeros.
+
+    Magnitudes below half a micro-millimetre are normalized to zero so
+    transformed coordinates do not retain negative-zero noise.
+    """
     value = round(value, 6)
     if abs(value) < 0.0000005:
         value = 0.0
@@ -38,6 +48,11 @@ def _fmt(value: float) -> str:
 
 
 def _xy(node: list, dx: float, dy: float) -> None:
+    """Offset a two-coordinate S-expression node in place by dx/dy millimetres.
+
+    The node must contain a tag and both coordinates; each coordinate is
+    parsed as finite numeric data and rewritten using the stable PCB formatter.
+    """
     if len(node) < 3:
         raise ValueError(f"Malformed coordinate node {_dump(node)}")
     node[1] = _fmt(_num(node[1]) + dx)
@@ -45,6 +60,11 @@ def _xy(node: list, dx: float, dy: float) -> None:
 
 
 def _get_nets(board: list) -> dict[int, str]:
+    """Build the PCB net-code-to-name table, including the unconnected code 0.
+
+    Only direct net declarations on the board are considered. Malformed net
+    codes raise ValueError instead of being silently dropped.
+    """
     result = {0: ""}
     for node in _all(board, "net"):
         if len(node) >= 3:
@@ -56,6 +76,11 @@ def _get_nets(board: list) -> dict[int, str]:
 
 
 def _get_layers(board: list) -> set[str]:
+    """Return the layer names declared by a PCB document.
+
+    KiCad PCB documents must contain a direct layers section; without it the
+    layout cannot be checked for compatibility with the destination board.
+    """
     layers = _direct(board, "layers")
     if layers is None:
         raise ValueError("PCB file does not define a layers list.")
@@ -63,6 +88,7 @@ def _get_layers(board: list) -> set[str]:
 
 
 def _reference(footprint: list) -> str | None:
+    """Return the footprint's Reference property value, or None if absent."""
     for prop in _all(footprint, "property"):
         if len(prop) >= 3 and str(prop[1]).casefold() == "reference":
             return str(prop[2])
@@ -217,6 +243,12 @@ def _rewrite_footprint(
     *,
     uuid_remap: dict[str, str] | None = None,
 ) -> None:
+    """Translate a footprint, rewrite its reference and regenerate its item IDs.
+
+    Both the Reference property and visible reference text are updated. The
+    old-to-new UUID map is optionally populated for net-chain terminal-pad
+    references, and the footprint path is refreshed for its new instance.
+    """
     _transform_item(
         footprint,
         anchor_mm=(0.0, 0.0),
@@ -238,6 +270,11 @@ def _rewrite_footprint(
 
 
 def _unique_reference(base: str, existing: set[str]) -> str:
+    """Reserve a case-insensitively unique reference in the supplied set.
+
+    Collisions receive an incrementing numeric suffix, starting at suffix 2.
+    The chosen value is added to existing before it is returned.
+    """
     candidate = base
     suffix = 2
     while candidate.casefold() in existing:
@@ -334,6 +371,12 @@ def _merge_net_chain_sections(
 
 
 def _atomic_write(path: Path, content: str) -> None:
+    """Write UTF-8 text through a sibling temporary file and atomic replace.
+
+    The destination directory is created when necessary. The temporary file
+    is flushed and fsynced before os.replace; failed writes remove the
+    temporary file and re-raise the original error.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:

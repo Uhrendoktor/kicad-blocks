@@ -42,6 +42,12 @@ def find_kicad_cli() -> str:
 def _ordered_block_tree(
     block: BlockRecord, library_root: Path | None
 ) -> list[BlockOccurrence]:
+    """Resolve the recursive block dependency graph in export traversal order.
+
+    Each occurrence retains its instance path and identity, so repeated uses
+    of the same child block remain separate rows in recursive BOM/validation
+    output.
+    """
     return resolve_dependency_occurrences(block, library_root)
 
 

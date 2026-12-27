@@ -16,6 +16,11 @@ class FlatTabControl(ttk.Frame):
     """
 
     def __init__(self, master: Any, *, contract_id: str | None = None, **kwargs):
+        """Create an accessible tab host with a Notebook-compatible surface.
+
+        contract_id is an optional stable identifier used by UI contract
+        tests. Additional keyword arguments are forwarded to ttk.Frame.
+        """
         super().__init__(master, style="TabHost.TFrame", **kwargs)
         self._kicad_ui_contract_id = contract_id
         self._tabbar = ttk.Frame(self, style="TabBar.TFrame")
@@ -30,6 +35,7 @@ class FlatTabControl(ttk.Frame):
 
     @property
     def selected_tab(self) -> Any | None:
+        """Return the selected page widget, or None before the first tab."""
         return self._selected
 
     @property
@@ -38,6 +44,11 @@ class FlatTabControl(ttk.Frame):
         return tuple(self._labels)
 
     def add(self, page: Any, *, text: str) -> None:
+        """Add a direct-child page and its mouse- and keyboard-accessible tab.
+
+        The first page is selected automatically. Subsequent pages remain
+        hidden until selected; text supplies the visible tab caption.
+        """
         if page.master is not self:
             raise ValueError("Each tab page must be a direct child of FlatTabControl.")
         index = len(self._pages)

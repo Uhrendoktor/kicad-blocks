@@ -21,10 +21,13 @@ class _Quoted(str):
 
 
 class _Tree(Transformer):
+    """Convert Lark tokens into expression lists and source-aware quoted atoms."""
+
     expr = list
     ATOM = str
 
     def ESCAPED_STRING(self, token):
+        """Decode a quoted token and retain its original source offsets."""
         value = _Quoted(json.loads(token))
         value.start, value.end = token.start_pos, token.end_pos
         return value
@@ -58,6 +61,7 @@ def append_child(source: str, child: list) -> str:
 
 
 def _dump(value: Any) -> str:
+    """Serialize an expression, quoting values tagged as _Quoted."""
     if isinstance(value, list):
         return "(" + " ".join(_dump(item) for item in value) + ")"
     if isinstance(value, _Quoted):
@@ -66,12 +70,15 @@ def _dump(value: Any) -> str:
 
 
 def _head(node: Any) -> str | None:
+    """Return an expression's leading tag, or None for other values."""
     return str(node[0]) if isinstance(node, list) and node and isinstance(node[0], str) else None
 
 
 def _direct(node: list, tag: str) -> list | None:
+    """Return the first immediate child expression with the requested head."""
     return next((child for child in node[1:] if _head(child) == tag), None)
 
 
 def _all(node: list, tag: str) -> list[list]:
+    """Return all immediate child expressions with the requested head."""
     return [child for child in node[1:] if _head(child) == tag]

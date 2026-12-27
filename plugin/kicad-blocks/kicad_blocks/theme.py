@@ -25,6 +25,12 @@ class AutoHideScrollbar(ttk.Scrollbar):
     HIDE_DELAY_MS = 900
 
     def __init__(self, master=None, *, palette: dict[str, str], **kwargs):
+        """Create a scrollbar whose narrow idle rail expands when needed.
+
+        palette supplies semantic theme colors. An optional command callback
+        is retained and invoked through the reveal-aware dispatcher; other
+        keyword arguments are passed to ttk.Scrollbar.
+        """
         self._scroll_command = kwargs.pop("command", None)
         orient = str(kwargs.get("orient", "vertical")).casefold()
         orient_name = "Horizontal" if orient.startswith("h") else "Vertical"
@@ -54,14 +60,17 @@ class AutoHideScrollbar(ttk.Scrollbar):
 
     @property
     def idle_style(self) -> str:
+        """Return the uniquely named ttk style used while the rail is idle."""
         return self._idle_style
 
     @property
     def active_style(self) -> str:
+        """Return the uniquely named ttk style used while the thumb is visible."""
         return self._active_style
 
     @property
     def scrollable(self) -> bool:
+        """Report whether the last scrollbar fractions describe hidden content."""
         return self._scrollable
 
     def _configure_styles(self, palette: dict[str, str]) -> None:
@@ -107,6 +116,12 @@ class AutoHideScrollbar(ttk.Scrollbar):
         )
 
     def set(self, first: str, last: str) -> None:
+        """Update the view range and reveal or hide the scrollbar rail.
+
+        first and last are the normalized visible-range fractions from Tk's
+        scrollbar protocol. A full-range view returns to the idle style; a
+        changed partial range reveals the thumb and schedules its hide.
+        """
         super().set(first, last)
         try:
             fractions = (float(first), float(last))

@@ -135,7 +135,13 @@ def read_pcb_placement_manifest(board_path: Path) -> dict[str, Any]:
 
 
 def resolve_placement_item_ids(board, placement: dict[str, Any]) -> list[Any]:
-    """Resolve one block's recorded UUIDs to KIID objects on the active board."""
+    """Resolve recorded item UUIDs to live KIID handles on the active board.
+
+    The lookup is built once, then every requested ID is checked before the
+    caller starts KiCad's move tool. Missing or duplicate live IDs fail closed,
+    preventing an ambiguous or partial interactive move. Returned handles
+    preserve the sidecar's order.
+    """
     requested = placement.get("item_uuids")
     if not isinstance(requested, list) or not requested:
         raise ValueError("Selected PCB block placement has no board-item UUIDs.")
@@ -151,7 +157,13 @@ def resolve_placement_item_ids(board, placement: dict[str, Any]) -> list[Any]:
         value = getattr(item_id, "value", None)
         if value is None or not str(value).strip():
             raise TypeError("KiCad returned a board item without a readable KIID value.")
-        available[str(value).casefold()] = item_id
+        key = str(value).strip().casefold()
+        if key in available:
+            raise ValueError(
+                f"KiCad returned duplicate board-item KIID {value!r}; "
+                "refusing ambiguous placement."
+            )
+        available[key] = item_id
 
     missing = [value for value in requested_ids if value.casefold() not in available]
     if missing:
