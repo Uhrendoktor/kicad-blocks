@@ -14,6 +14,13 @@ The worker is not a general-purpose socket bridge and does not receive native po
 
 See the [native workflow and migration plan](native-workflows.md) for how the dock and Properties panel divide library and instance operations.
 
+### Native Properties snapshot (first stage)
+
+When exactly one schematic symbol is selected, `native/extension.py` reads the active Properties grid through the editor-scoped KUA `EditorContext.property_text()` API. It resolves a project-local copy first by the selected symbol KIID and matching `Block ID`, then falls back to the shared manifest by `Block ID` (or facade `Value` for older symbols). It copies the instance's profile, implementation variant, effective PCB layout and declared parameter values into a KBlocks-owned category in the persistent Properties panel.
+
+The native bridge creates that category and its rows using `properties_client`; every row is marked read-only. It retains neither the selected schematic item nor the grid/property objects. A KUA PropertyGrid observer defers value/page-change notifications back to the editor-scoped Python callback, which re-reads copied symbol fields and refreshes the summary after ordinary field edits. Empty or multi-selection clears the category, and editor shutdown unbinds the observer and removes the category. This is a read-only summary, not yet the replacement for the existing **Configure selected instance** workflow: typed edits, validation and persistence still use the existing Blocks service and KiCad IPC transaction. Native PropertyGrid change notifications only refresh the copied summary; they do not authorize or persist a Blocks configuration write.
+
+
 ## Facade and implementation
 
 A block has two main parts:
