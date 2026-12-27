@@ -142,7 +142,10 @@ def run(action, filename, sheet_path="", selection="", *choice):
         elif choice:
             _catalog_action(client, schematic, action, *choice)
         else:
-            plugin.run_action(action, client=client)
+            raise RuntimeError(
+                f"The {action!r} workflow is not yet available in the KUA-native editor. "
+                "No legacy Tk window was opened. See KiCad Blocks architecture issue #72."
+            )
 
 
 def _catalog_action(client, schematic, action, folder, block_id, revision, option):
@@ -156,9 +159,7 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
     if record is None or (record.manifest["block_id"], record.manifest["revision"]) != (block_id, revision):
         raise RuntimeError("The block changed in the library. Refresh the browser and try again.")
     project = plugin.project_directory(schematic)
-    if action == "manage-block":
-        plugin.run_action("manage-library", client=client, initial_record=record)
-    elif action == "place":
+    if action == "place":
         if plugin.place_library_record(record, client, project, roots) is None:
             raise RuntimeError(plugin._LAST_LIBRARY_RELOAD_WARNING or "Eeschema could not reload the library.")
     elif action == "implementation":
