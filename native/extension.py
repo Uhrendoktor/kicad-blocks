@@ -146,6 +146,11 @@ def _start_instance_configuration_read(editor, item):
         ])
         return
     item_sheet_path = str(getattr(item, "sheet_path", "") or "")
+    # KUA reports a root-sheet item path as empty, while the active editor
+    # identifies that same instance as "/root". Bridge only this exact root
+    # case; never infer a missing nested-sheet identity.
+    if not item_sheet_path and str(sheet_path or "").casefold() == "/root":
+        item_sheet_path = "/root"
     if not item_sheet_path:
         _ui.configuration_fields([
             ("kicad_blocks_cfg_status", "Configuration", "The selected item is on the root-sheet instance, whose path is unavailable to the IPC worker.", True)

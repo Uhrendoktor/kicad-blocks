@@ -897,3 +897,66 @@ def test_instance_configuration_writer_rejects_missing_fields_before_commit():
         )
 
     schematic.begin_commit.assert_not_called()
+
+
+
+def test_root_sheet_instance_path_is_normalized_for_properties_worker(monkeypatch):
+    editor = Mock()
+    editor.path.return_value = "/tmp/project.kicad_sch"
+    editor.sheet_path.return_value = "/root"
+    editor.document_uuid.return_value = "root-document-uuid"
+    monkeypatch.setitem(
+        sys.modules,
+        "kua",
+        SimpleNamespace(current_editor=editor, EditorKind=SimpleNamespace(schematic="sch", pcb="pcb")),
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    native.launch_worker.return_value = 2468
+    browser["initialize"](native)
+    state = browser["_start_instance_configuration_read"].__globals__
+    ui = Mock()
+    state["_ui"] = ui
+
+    browser["_start_instance_configuration_read"](
+        editor, SimpleNamespace(uuid="root-sheet-symbol", sheet_path="")
+    )
+
+    (args,) = native.launch_worker.call_args.args
+    assert args[:4] == [
+        "read-instance-configuration",
+        "/tmp/project.kicad_sch",
+        "/root",
+        "root-sheet-symbol",
+    ]
+    assert len(args) == 6 and args[4] and args[5].endswith(".json")
+    assert state["_properties_request"]["sheet_path"] == "/root"
+    ui.watch_worker.assert_called_once_with(2468, args[5], args[4])
+    ui.configuration_fields.assert_not_called()
+
+
+def test_missing_nested_sheet_identity_is_not_inferred_for_properties_worker(monkeypatch):
+    editor = Mock()
+    editor.path.return_value = "/tmp/project.kicad_sch"
+    editor.sheet_path.return_value = "/root/child"
+    editor.document_uuid.return_value = "document-uuid"
+    monkeypatch.setitem(
+        sys.modules,
+        "kua",
+        SimpleNamespace(current_editor=editor, EditorKind=SimpleNamespace(schematic="sch", pcb="pcb")),
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    browser["initialize"](native)
+    state = browser["_start_instance_configuration_read"].__globals__
+    ui = Mock()
+    state["_ui"] = ui
+
+    browser["_start_instance_configuration_read"](
+        editor, SimpleNamespace(uuid="nested-symbol", sheet_path="")
+    )
+
+    native.launch_worker.assert_not_called()
+    ui.watch_worker.assert_not_called()
+    ui.configuration_fields.assert_called_once()
+    assert "root-sheet" in ui.configuration_fields.call_args.args[0][0][2]

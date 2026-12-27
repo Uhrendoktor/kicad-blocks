@@ -651,7 +651,9 @@ void probe(const char* path)
     check(properties_values.size() == 10 && properties_read_only.size() == 10,
           "Refreshing an empty selection changed the PropertyGrid row count");
 
-    // Empty sheet paths are valid root-sheet identities, not missing values.
+    // KUA represents a selected root-sheet item with an empty item path.
+    // The active editor's canonical path is /root; the extension bridges only
+    // this case and revalidates the normal worker identity.
     selected_items = {{"root-sheet-symbol", "SCH_SYMBOL", "root-document-uuid", ""}};
     notify_selection_changed();
     check(properties_values["kicad_blocks_selection_count"] == "1" &&
@@ -662,11 +664,29 @@ void probe(const char* path)
               properties_values["kicad_blocks_field_value"] == "Unavailable" &&
               properties_values["kicad_blocks_field_footprint"] == "Unavailable",
           "Native Properties did not fail closed for an unavailable root-sheet field snapshot");
+    const auto root_configuration_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while ((!properties_configuration_category ||
+            properties_values.find("kicad_blocks_cfg_block") == properties_values.end()) &&
+           std::chrono::steady_clock::now() < root_configuration_deadline) {
+        wxYield();
+        wxMilliSleep(10);
+    }
     check(properties_configuration_category &&
-              properties_values["kicad_blocks_cfg_status"].find("root-sheet") != std::string::npos,
-          "Root-sheet selection did not explain why custom configuration was unavailable");
-    check(properties_values.size() == 11 && properties_read_only.size() == 11,
-          "Root-sheet status row or selection summary was duplicated");
+              properties_values["kicad_blocks_cfg_block"] == "Buck Converter" &&
+              properties_values["kicad_blocks_cfg_revision"] == "aaaaaaaaaaaa",
+          "Root-sheet selection did not receive its asynchronous Blocks configuration snapshot");
+    std::size_t root_configuration_rows = 0;
+    for (const auto& [name, value] : properties_values) {
+        if (name.rfind("kicad_blocks_cfg_", 0) != 0)
+            continue;
+        ++root_configuration_rows;
+        if (name.rfind("kicad_blocks_cfg_field_", 0) == 0)
+            check(!properties_read_only[name], "Root-sheet declared configuration field was unexpectedly read-only");
+        else
+            check(properties_read_only[name], "Root-sheet metadata row was unexpectedly editable");
+    }
+    check(root_configuration_rows == 4 && properties_values.size() == 14 && properties_read_only.size() == 14,
+          "Root-sheet configuration rows or selection summary were duplicated");
     auto* menu = bar->GetMenu(0);
     int id = menu->FindItem("Browse and place blocks");
     check(id != wxNOT_FOUND, "Missing browser action");
@@ -742,14 +762,21 @@ void probe(const char* path)
           "Browser panel survived reset");
 
     plugin.editor(plugin.instance, &context);
-    wxYield();
+    const auto recreated_configuration_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while ((!properties_configuration_category ||
+            properties_values.find("kicad_blocks_cfg_block") == properties_values.end()) &&
+           std::chrono::steady_clock::now() < recreated_configuration_deadline) {
+        wxYield();
+        wxMilliSleep(10);
+    }
     check(selection_callback != nullptr, "Selection observer was not restored after editor reset");
     check(properties_changed_callback != nullptr && properties_changing_callback != nullptr,
           "Native Properties event callbacks were not restored after editor reset");
-    check(properties_values.size() == 11 && properties_read_only.size() == 11 && properties_category &&
+    check(properties_values.size() == 14 && properties_read_only.size() == 14 && properties_category &&
               properties_configuration_category &&
-              properties_values["kicad_blocks_cfg_status"].find("root-sheet") != std::string::npos,
-          "KiCad Blocks Properties rows were not recreated after editor reset");
+              properties_values["kicad_blocks_cfg_block"] == "Buck Converter" &&
+              properties_values["kicad_blocks_cfg_revision"] == "aaaaaaaaaaaa",
+          "KiCad Blocks root-sheet Properties rows were not recreated after editor reset");
     check(bar->GetMenuCount() == 1, "Menu was not recreated after editor reset");
     auto* recreated_menu = bar->GetMenu(0);
     const int recreated_id = recreated_menu->FindItem("Browse and place blocks");

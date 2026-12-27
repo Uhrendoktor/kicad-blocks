@@ -91,6 +91,15 @@ with tempfile.TemporaryDirectory() as home:
         "/root", "selected-block-symbol",
     ], configuration
     assert len(configuration) == 8 and configuration[6] and configuration[7].endswith(".json"), configuration
+    root_configuration = next(
+        call for call in calls
+        if call[2] == "read-instance-configuration" and call[5] == "root-sheet-symbol"
+    )
+    assert root_configuration[:6] == [
+        "-E", archive, "read-instance-configuration", "/tmp/Power stage.kicad_sch",
+        "/root", "root-sheet-symbol",
+    ], root_configuration
+    assert len(root_configuration) == 8 and root_configuration[6] and root_configuration[7].endswith(".json"), root_configuration
     writes = [call for call in calls if call[2] == "write-instance-configuration"]
     assert len(writes) == 2, writes
     assert writes[0][3:6] == [
