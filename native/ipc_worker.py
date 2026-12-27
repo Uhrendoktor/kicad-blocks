@@ -6,6 +6,7 @@ and library before acting because either can change while Python starts.
 
 from __future__ import annotations
 
+import json
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -74,6 +75,31 @@ def _scoped_client(path, sheet_path, selected):
         yield client, schematic, items
 
 
+def _properties_request(directory, path, sheet_path, selected):
+    """Read or edit one checked facade. Publish one complete reply, never a worker dialog."""
+    from kicad_blocks import instance
+
+    try:
+        request = json.loads((directory / "request.json").read_text(encoding="utf-8"))
+        with _scoped_client(path, sheet_path, selected) as (client, schematic, items):
+            if len(items) != 1 or not hasattr(items[0], "definition"):
+                raise ValueError("Select exactly one block instance.")
+            result = instance.execute(client, schematic, items[0], request)
+    except plugin.InstanceSaveError as exc:
+        result = {"reload": True, "message": str(exc)}
+    except Exception as exc:  # noqa: BLE001 - return worker errors to the editor.
+        result = {"error": str(exc)}
+
+    # Each request owns a private temporary directory. Reset may remove it
+    # while the worker is finishing. Never recreate it or show a late dialog.
+    try:
+        pending = directory / "reply.tmp"
+        pending.write_text(json.dumps(result), encoding="utf-8")
+        pending.replace(directory / "reply.json")
+    except FileNotFoundError:
+        pass
+
+
 def run(action, filename, sheet_path="", selection="", *choice):
     """Dispatch one worker command after checking its copied editor identity.
 
@@ -88,6 +114,11 @@ def run(action, filename, sheet_path="", selection="", *choice):
         return
 
     selected = sorted(filter(None, selection.casefold().split(",")))
+    if action == "instance":
+        directory = Path(choice[0])
+        if directory.is_absolute() and directory.name.startswith("kicad-blocks-"):
+            _properties_request(directory, path, sheet_path, selected)
+        return
     with _scoped_client(path, sheet_path, selected) as (client, schematic, items):
         if action == "open-implementation":
             # Use the exact occurrence checked above, even if the user clicks
