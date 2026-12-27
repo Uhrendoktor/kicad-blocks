@@ -141,6 +141,7 @@ def _refresh_details(items=None, *, selection_unavailable=False):
 
     variants = []
     layouts = []
+    has_block = _selected is not None
     profile_capable = False
     if _selected is None:
         block_text = "No block selected. Choose a block from the library to inspect it."
@@ -161,7 +162,7 @@ def _refresh_details(items=None, *, selection_unavailable=False):
             or manifest.get("layout_file")
         )
 
-    _ui.details(f"{selection_text}\n\n{block_text}", variants, layouts, profile_capable)
+    _ui.details(f"{selection_text}\n\n{block_text}", variants, layouts, has_block, profile_capable)
 
 def on_editor_reset():
     """Detach native UI and discard this editor's Python-side record snapshot.
