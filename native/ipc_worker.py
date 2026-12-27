@@ -120,7 +120,16 @@ def run(action, filename, sheet_path="", selection="", *choice):
             _properties_request(directory, path, sheet_path, selected)
         return
     with _scoped_client(path, sheet_path, selected) as (client, schematic, items):
-        if action == "open-implementation":
+        if action == "create-block":
+            # Extraction and library registration are domain operations, not
+            # UI. Run them directly so the KUA-native Create Block command does
+            # not route through the legacy Tk task hub.
+            library_root = plugin.default_library_root()
+            library_root.mkdir(parents=True, exist_ok=True)
+            plugin._create_and_place(
+                library_root, schematic, client, plugin.project_directory(schematic), None
+            )
+        elif action == "open-implementation":
             # Use the exact occurrence checked above, even if the user clicks
             # another symbol while this worker resolves the implementation.
             if len(items) != 1 or not hasattr(items[0], "definition"):
@@ -165,10 +174,43 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
         raise ValueError(f"Unknown catalog action {action!r}")
 
 
-if __name__ == "__main__":
+def _write_worker_result(result_file: Path, result: dict) -> None:
+    """Atomically publish a small status payload for the owning native editor."""
+
+    payload = json.dumps(result, ensure_ascii=False)
+    if len(payload.encode("utf-8")) > 16 * 1024:
+        payload = json.dumps({"ok": False, "error": "The worker result exceeded its size limit."})
+    temporary = result_file.with_suffix(result_file.suffix + ".tmp")
     try:
-        run(*sys.argv[1:])
-    except Exception as error:  # noqa: BLE001 - catch at the UI boundary.
-        from kicad_blocks.pcb_action import _show_error
-        _show_error(error, title="KiCad Blocks")
-        sys.exit(1)
+        temporary.write_text(payload, encoding="utf-8")
+        temporary.replace(result_file)
+    except FileNotFoundError:
+        # The editor may have reset and removed its private result directory.
+        pass
+
+
+def main(argv=None) -> int:
+    """Run one worker action and return a bounded result to the native KUA UI."""
+
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    result_file = None
+    if len(arguments) >= 2 and arguments[-2] == "--result-file":
+        result_file = Path(arguments[-1])
+        arguments = arguments[:-2]
+
+    try:
+        run(*arguments)
+    except Exception as error:  # noqa: BLE001 - errors cross back as data, never as a worker-owned dialog.
+        if result_file is not None:
+            _write_worker_result(result_file, {"ok": False, "error": str(error)[:8192]})
+        else:
+            print(f"KiCad Blocks worker failed: {error}", file=sys.stderr)
+        return 1
+
+    if result_file is not None:
+        _write_worker_result(result_file, {"ok": True})
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
