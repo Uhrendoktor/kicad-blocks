@@ -544,7 +544,7 @@ void probe(const char* path)
             if (name.rfind("kicad_blocks_cfg_field_", 0) == 0) {
                 if (value == "variant-default")
                     variant_property = name;
-                if (value == "250 kHz")
+                if (value == "250")
                     parameter_property = name;
                 check(!properties_read_only[name], "Declared instance field was unexpectedly read-only");
             } else {
