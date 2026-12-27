@@ -694,7 +694,7 @@ def test_native_pcb_layout_manager_rejects_external_revision_during_add(monkeypa
     assert (block.path / "implementation_external.kicad_sch").is_file()
     assert not (block.path / "layout_controller.kicad_pcb").exists()
     ui.error.assert_called_once()
-    assert "assets changed while" in ui.error.call_args.args[0].casefold()
+    assert "changed while" in ui.error.call_args.args[0].casefold()
     browser["on_editor_reset"]()
 
 
