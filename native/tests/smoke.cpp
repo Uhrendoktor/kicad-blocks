@@ -532,6 +532,8 @@ void probe(const char* path)
     bool saw_parameter = false;
     bool saw_block_name = false;
     bool saw_revision = false;
+    std::string variant_property;
+    std::string parameter_property;
     for (const auto& [name, value] : properties_values) {
         if (name.rfind("kicad_blocks_cfg_", 0) == 0) {
             ++configuration_row_count;
@@ -539,19 +541,63 @@ void probe(const char* path)
             saw_parameter = saw_parameter || value == "250 kHz";
             saw_block_name = saw_block_name || value == "Buck Converter";
             saw_revision = saw_revision || value == "aaaaaaaaaaaa";
-            check(properties_read_only[name], "Instance configuration field was not read-only");
+            if (name.rfind("kicad_blocks_cfg_field_", 0) == 0) {
+                if (value == "variant-default")
+                    variant_property = name;
+                if (value == "250 kHz")
+                    parameter_property = name;
+                check(!properties_read_only[name], "Declared instance field was unexpectedly read-only");
+            } else {
+                check(properties_read_only[name], "Instance metadata row was unexpectedly editable");
+            }
         }
     }
     check(configuration_row_count == 4 && saw_variant && saw_parameter && saw_block_name && saw_revision,
           "Native Properties did not receive the copied Blocks fields and revision identity");
-    const auto editable_candidate = std::find_if(
-        properties_values.begin(), properties_values.end(),
-        [](const auto& row) { return row.first.rfind("kicad_blocks_cfg_field_", 0) == 0; });
-    check(editable_candidate != properties_values.end(),
-          "Native Properties did not create a declared configuration field row");
-    check(properties_changing_callback(kPropertiesGridHandle, editable_candidate->first.c_str(), "invalid",
+    check(!variant_property.empty() && !parameter_property.empty(),
+          "Native Properties did not create both editable configuration fields");
+    check(properties_changing_callback(kPropertiesGridHandle, variant_property.c_str(), "invalid",
                                        properties_changing_user_data) == 0,
-          "Native PropertyGrid validator did not veto an invalid field value");
+          "Native PropertyGrid validator did not veto an invalid enum value");
+    check(properties_changing_callback(kPropertiesGridHandle, variant_property.c_str(), "variant-high",
+                                       properties_changing_user_data) == 1,
+          "Native PropertyGrid validator did not accept a declared enum value");
+    check(properties_changing_callback(kPropertiesGridHandle, parameter_property.c_str(), "not-an-integer",
+                                       properties_changing_user_data) == 0,
+          "Native PropertyGrid validator did not veto an invalid typed parameter");
+    check(properties_changing_callback(kPropertiesGridHandle, parameter_property.c_str(), "300",
+                                       properties_changing_user_data) == 1,
+          "Native PropertyGrid validator did not accept a valid typed parameter");
+
+    // A changed value is handed to the separate worker. The wx event loop stays
+    // responsive while the worker returns the committed snapshot.
+    properties_values[variant_property] = "variant-high";
+    properties_changed_callback(kPropertiesGridHandle, KUA_UI_PROPERTY_GRID_CHANGED,
+                                variant_property.c_str(), properties_changed_user_data);
+    const auto write_success_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while ((properties_values[variant_property] != "variant-high" || properties_read_only[variant_property]) &&
+           std::chrono::steady_clock::now() < write_success_deadline) {
+        wxYield();
+        wxMilliSleep(10);
+    }
+    check(properties_values[variant_property] == "variant-high" && !properties_read_only[variant_property],
+          "Successful configuration worker result did not refresh the editable row");
+
+    // A second accepted edit simulates an IPC rejection. The worker returns its
+    // restored pre-write snapshot and the UI must restore the prior value.
+    properties_values[variant_property] = "variant-default";
+    properties_changed_callback(kPropertiesGridHandle, KUA_UI_PROPERTY_GRID_CHANGED,
+                                variant_property.c_str(), properties_changed_user_data);
+    const auto write_failure_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while ((properties_values[variant_property] != "variant-high" ||
+            properties_values.find("kicad_blocks_cfg_status") == properties_values.end()) &&
+           std::chrono::steady_clock::now() < write_failure_deadline) {
+        wxYield();
+        wxMilliSleep(10);
+    }
+    check(properties_values[variant_property] == "variant-high" && !properties_read_only[variant_property] &&
+              properties_values["kicad_blocks_cfg_status"] == "Simulated KiCad update rejection",
+          "Failed configuration write did not restore the previous snapshot and report its error");
 
     // A mixed document/sheet selection must update every row in place without
     // appending duplicate category or property entries.
