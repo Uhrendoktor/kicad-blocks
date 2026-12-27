@@ -978,7 +978,10 @@ def on_command(action, value=""):
         elif action == "manage-layout-close":
             _layout_manager_target = None
             _ui.close_layout_manager()
-        elif action in ("libraries", "manage-library"):
+        elif action == "manage-library":
+            _records[:] = plugin._list_library_records()
+            _search(_ui.show_browser())
+        elif action == "libraries":
             _open_library_manager()
         elif action == "library-add":
             _manage_library_add()
