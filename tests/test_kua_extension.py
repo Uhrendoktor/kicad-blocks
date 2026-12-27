@@ -430,3 +430,89 @@ def test_configuration_worker_checks_revision_and_returns_restored_snapshot(monk
     assert stale["ok"] is False
     assert "revision changed" in stale["error"]
     write.assert_not_called()
+
+
+def test_accepted_write_survives_selection_change_and_discards_stale_result(monkeypatch):
+    import json
+
+    items = [
+        SimpleNamespace(uuid="new-symbol-a", item_class="SCH_SYMBOL"),
+        SimpleNamespace(uuid="new-symbol-b", item_class="SCH_SYMBOL"),
+    ]
+    editor = Mock()
+    editor.selection.return_value = items
+    editor.path.return_value = "/tmp/project.kicad_sch"
+    editor.document_uuid.return_value = "document-uuid"
+    editor.sheet_path.return_value = "/root/child"
+    monkeypatch.setitem(
+        sys.modules,
+        "kua",
+        SimpleNamespace(current_editor=editor, EditorKind=SimpleNamespace(schematic="sch", pcb="pcb")),
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    ui = Mock()
+    browser["_ui"] = ui
+    expected = {
+        "kind": "write",
+        "request_id": "0123456789abcdef0123456789abcdef",
+        "document_path": "/tmp/project.kicad_sch",
+        "document_uuid": "document-uuid",
+        "sheet_path": "/root/child",
+        "item_uuid": "old-selected-symbol",
+        "block_id": "block-123",
+        "revision": "revision-456",
+    }
+    browser["_properties_request"] = expected.copy()
+    browser["_properties_context"] = expected.copy()
+    browser["_properties_schema"] = {"field": {"field_name": plugin.VARIANT_FIELD_NAME}}
+    browser["_configuration_write_pending"] = True
+
+    browser["on_selection_changed"]()
+    ui.cancel_workers.assert_not_called()
+    ui.configuration_fields.assert_called_once_with([])
+    assert browser["_configuration_write_pending"] is True
+    assert browser["_properties_request"] == expected
+
+    payload = {
+        "request_id": expected["request_id"],
+        "ok": True,
+        "document_path": expected["document_path"],
+        "sheet_path": expected["sheet_path"],
+        "item_uuid": expected["item_uuid"],
+        "block_id": expected["block_id"],
+        "revision": expected["revision"],
+        "fields": [],
+    }
+    browser["_handle_worker_result"](json.dumps(payload))
+    assert browser["_configuration_write_pending"] is False
+    assert browser["_properties_request"] is None
+    assert browser["_properties_context"] is None
+    ui.cancel_workers.assert_called_once()
+    # The stale result must not restore rows belonging to the previous selection.
+    assert ui.configuration_fields.call_args_list[-1].args == ([],)
+
+
+def test_plugin_startup_removes_only_stale_configuration_result_files(monkeypatch, tmp_path):
+    import os
+    import time
+
+    monkeypatch.setattr(worker.tempfile, "gettempdir", lambda: str(tmp_path))
+    stale = tmp_path / "kicad-blocks-instance-config-old.json"
+    fresh = tmp_path / "kicad-blocks-instance-config-new.json"
+    unrelated = tmp_path / "other-plugin-result.json"
+    for path in (stale, fresh, unrelated):
+        path.write_text("{}")
+    old_time = time.time() - 2 * 24 * 60 * 60
+    os.utime(stale, (old_time, old_time))
+
+    monkeypatch.setitem(
+        sys.modules,
+        "kua",
+        SimpleNamespace(current_editor=Mock(), EditorKind=SimpleNamespace(schematic="sch", pcb="pcb")),
+    )
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser["initialize"](Mock())
+
+    assert not stale.exists()
+    assert fresh.exists()
+    assert unrelated.exists()
