@@ -49,12 +49,19 @@ def on_editor_created():
     kind = kua.current_editor.kind()
     if kind not in (kua.EditorKind.schematic, kua.EditorKind.pcb):
         return
+    # Only expose workflows whose presentation is owned by this KUA extension.
+    # Older IPC-only tasks are deliberately not surfaced here while their
+    # native replacements are being implemented.
+    native_schematic_actions = {
+        "manage-library", "create-block", "open-implementation", "configure-instance"
+    }
     commands = (
         [("place-imported-layout", "Place imported layout", "Move an imported layout at the cursor")]
         if kind == kua.EditorKind.pcb else [
             (action, label, help_text)
             for _, group in plugin.action_groups()
             for label, help_text, action, _ in group
+            if action in native_schematic_actions
         ]
     )
     _ui = _native.Editor(on_command, commands)
@@ -327,6 +334,7 @@ def _poll_workers():
 
     global _workers, _selected
     pending = []
+    queued_launches = []
     for directory, result_file, started, args in _workers:
         action = args[0] if args else "unknown"
         if not result_file.is_file():
@@ -377,7 +385,7 @@ def _poll_workers():
                     [label for _identifier, label in choices],
                 )
                 if selected_index is not None and 0 <= int(selected_index) < len(choices):
-                    _launch([args[0], args[1], choices[int(selected_index)][0]])
+                    queued_launches.append([args[0], args[1], choices[int(selected_index)][0]])
                 # Cancel is a normal outcome, not an error.
                 continue
 
@@ -392,5 +400,7 @@ def _poll_workers():
             directory.cleanup()
 
     _workers = pending
+    for arguments in queued_launches:
+        _launch(arguments)
     if pending and _ui is not None:
         _ui.schedule(80)
