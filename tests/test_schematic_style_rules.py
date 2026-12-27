@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "examples" / "stusb4500"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from generate_reference import generate_reference_schematic
-from kicad_blocks.pcb_layout import _all, _direct, parse_sexpr
+from kicad_blocks.sexpr import _all, _direct, parse_sexpr
 from validate_schematic_style import (
     STYLE_RULES,
     _pin_world_info,

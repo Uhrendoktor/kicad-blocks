@@ -2006,8 +2006,8 @@ def _apply_facade_pin_geometry(
     expected_sha256: str,
 ) -> dict[str, str]:
     """Atomically update only one pin's geometry in a project symbol catalog."""
-    from .pcb_layout import _all, _direct, _dump, _head, parse_sexpr
     from .repository import _named_symbol_node, atomic_write, sha256_file
+    from .sexpr import _all, _direct, _dump, _head, parse_sexpr
 
     target = Path(catalog_path).expanduser().resolve()
     if not target.is_file():
@@ -2097,8 +2097,8 @@ def _edit_facade_symbol(
     pin geometry (position, orientation, and length) is edited here.
     """
     del editor_window_id
-    from .pcb_layout import _all, _direct, _head, parse_sexpr
     from .repository import _named_symbol_node, sha256_file
+    from .sexpr import _all, _direct, _head, parse_sexpr
 
     symbol_name = str(record.manifest.get("symbol_name") or "").strip()
     catalog_path = (

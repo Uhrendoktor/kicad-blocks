@@ -18,7 +18,6 @@ from kicad_blocks.model import (
     parse_pins,
     resolve_variant_implementation,
 )
-from kicad_blocks.pcb_layout import parse_sexpr
 from kicad_blocks.plugin import (
     _attach_tk_window_to_editor,
     _bind_mousewheel,
@@ -57,6 +56,7 @@ from kicad_blocks.repository import (
     read_manifest,
     synchronize_project_symbol_catalog,
 )
+from kicad_blocks.sexpr import parse_sexpr
 
 
 class LibraryBrowserTests(unittest.TestCase):

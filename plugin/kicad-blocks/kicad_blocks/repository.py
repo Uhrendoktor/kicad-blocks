@@ -29,7 +29,7 @@ from .model import (
     sha256_file,
     slugify,
 )
-from .pcb_layout import _all, _direct, _dump, _head, _Quoted, parse_sexpr
+from .sexpr import _all, _direct, _dump, _head, _Quoted, append_child, parse_sexpr
 
 MANIFEST_NAME = "manifest.json"
 SYMBOL_NAME = "block.kicad_sym"
@@ -1051,10 +1051,6 @@ def create_block(
         raise
 
 
-def _sexpr_string(value: str) -> str:
-    return json.dumps(value.replace("\\", "/"), ensure_ascii=False)
-
-
 def register_project_symbol_library(
     project_dir: Path,
     nickname: str,
@@ -1070,50 +1066,37 @@ def register_project_symbol_library(
     if not library_path.is_file():
         raise FileNotFoundError(f"Symbol library file does not exist: {library_path}")
     table_path = project_dir / "sym-lib-table"
-    if table_path.exists():
-        text = table_path.read_text(encoding="utf-8")
-        if not text.lstrip().startswith("(sym_lib_table") or not text.rstrip().endswith(")"):
-            raise ValueError(f"Invalid KiCad symbol library table: {table_path}")
-    else:
-        text = "(sym_lib_table\n)\n"
-    pattern = re.compile(
-        r"\(lib\s+\(name\s+\"" + re.escape(nickname)
-        + r"\"\)(.*?)\)\s*\)",
-        re.DOTALL,
-    )
-    existing = pattern.search(text)
-    if prefer_relative:
+    text = table_path.read_text(encoding="utf-8") if table_path.exists() else "(sym_lib_table\n)\n"
+    try:
+        table = parse_sexpr(text)
+    except ValueError as exc:
+        raise ValueError(f"Invalid KiCad symbol library table: {table_path}") from exc
+    if _head(table) != "sym_lib_table":
+        raise ValueError(f"Invalid KiCad symbol library table: {table_path}")
+
+    if prefer_relative or library_path.is_relative_to(project_dir):
         uri = "${KIPRJMOD}/" + Path(os.path.relpath(library_path, project_dir)).as_posix()
     else:
-        try:
-            relative_path = library_path.relative_to(project_dir)
-            uri = "${KIPRJMOD}/" + relative_path.as_posix()
-        except ValueError:
-            uri = library_path.as_posix()
-    entry = (
-        f"  (lib (name {_sexpr_string(nickname)}) (type \"KiCad\") "
-        f"(uri {_sexpr_string(uri)}) (options \"\") (descr {_sexpr_string(description)}))"
-    )
-    if existing:
-        current_uri = re.search(r'\(uri\s+"([^"]+)"\)', existing.group(0))
-        if current_uri:
-            current_value = current_uri.group(1)
-            if current_value.startswith("${KIPRJMOD}/"):
-                current_path = (
-                    project_dir / current_value[len("${KIPRJMOD}/"):]
-                ).resolve()
-            else:
-                current_path = Path(current_value).expanduser().resolve()
-            if current_path == library_path:
-                return table_path
+        uri = library_path.as_posix()
+    matches = [row for row in _all(table, "lib") if _direct(row, "name") == ["name", nickname]]
+    if len(matches) > 1:
+        raise ValueError(f"Duplicate symbol library nickname {nickname!r} in {table_path}.")
+    if matches:
+        field = _direct(matches[0], "uri")
+        if not field or len(field) != 2 or not isinstance(field[1], _Quoted):
+            raise ValueError(f"Invalid library URI for {nickname!r} in {table_path}.")
+        current = field[1]
+        path = Path(current.replace("${KIPRJMOD}", str(project_dir))).expanduser()
+        if (project_dir / path).resolve() == library_path:
+            return table_path
         if not replace_existing:
-            raise ValueError(
-                f"Symbol library nickname {nickname!r} is already used by another path."
-            )
-        updated = text[:existing.start()] + entry + text[existing.end():]
+            raise ValueError(f"Symbol library nickname {nickname!r} is already used by another path.")
+        updated = text[:current.start] + _dump(_Quoted(uri)) + text[current.end:]
     else:
-        close = text.rfind(")")
-        updated = text[:close].rstrip() + "\n" + entry + "\n)\n"
+        updated = append_child(text, [
+            "lib", ["name", _Quoted(nickname)], ["type", _Quoted("KiCad")],
+            ["uri", _Quoted(uri)], ["options", _Quoted("")], ["descr", _Quoted(description)],
+        ])
     atomic_write(table_path, updated)
     return table_path
 

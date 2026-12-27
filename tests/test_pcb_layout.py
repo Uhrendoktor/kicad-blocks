@@ -22,8 +22,8 @@ from kicad_blocks.pcb_layout import (
     BlockLayoutPlacement,
     merge_block_layout,
     merge_block_layouts,
-    parse_sexpr,
 )
+from kicad_blocks.sexpr import parse_sexpr
 
 
 def _find_cli() -> str:

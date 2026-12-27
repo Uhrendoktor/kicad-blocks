@@ -47,29 +47,7 @@ from kicad_blocks.repository import (
     synchronize_facade_pins_from_implementation,
     synchronize_local_copy,
 )
-
-
-def _balanced_sexpr(text: str) -> bool:
-    depth = 0
-    in_string = False
-    escaped = False
-    for char in text:
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-        elif char == '"':
-            in_string = True
-        elif char == "(":
-            depth += 1
-        elif char == ")":
-            depth -= 1
-            if depth < 0:
-                return False
-    return depth == 0 and not in_string
+from kicad_blocks.sexpr import parse_sexpr
 
 
 class BlockModelTests(unittest.TestCase):
@@ -337,7 +315,7 @@ class BlockModelTests(unittest.TestCase):
     def test_symbol_library_is_balanced_and_maps_pin_types(self):
         pins = parse_pins("VIN:input, GND:passive, VOUT:output, SDA:bidir")
         text = render_symbol_library("buck_converter", "Buck Converter", "block-id", pins)
-        self.assertTrue(_balanced_sexpr(text))
+        self.assertTrue(parse_sexpr(text))
         self.assertIn('(generator "kicad_blocks")', text)
         self.assertIn('(property "Block ID" "block-id"', text)
         self.assertRegex(
@@ -422,7 +400,7 @@ class BlockModelTests(unittest.TestCase):
             "power_block", "Power Block", "block-id", parse_pins("VIN:input, GND"),
             parameters=parameters,
         )
-        self.assertTrue(_balanced_sexpr(content))
+        self.assertTrue(parse_sexpr(content))
         self.assertIn('(property "KB_PARAM_OUTPUT_VOLTAGE" "3.3"', content)
         self.assertIn('(property "KB_PARAM_ENABLE" "true"', content)
         self.assertEqual(content.count('(property "KB_PARAM_'), 2)
@@ -598,6 +576,21 @@ class BlockRepositoryTests(unittest.TestCase):
         self.assertEqual(record.manifest["layout_file"], "layout.kicad_pcb")
         self.assertEqual((record.path / "layout.kicad_pcb").read_text(), "(kicad_pcb)\n")
 
+    def test_retarget_changes_only_the_matching_quoted_uri(self):
+        table = self.project / "sym-lib-table"
+        original = (
+            '(sym_lib_table (version 7)\n'
+            '  (lib (name "KBlocks") (descr "A (nested) )") (uri "old") (options "x=y"))\n'
+            '  (lib (name "Other") (uri "old"))) ; preserve this )\n'
+        )
+        table.write_text(original, encoding="utf-8")
+        new = self.project / "new.kicad_sym"
+        new.touch()
+        register_project_symbol_library(self.project, "KBlocks", new, replace_existing=True)
+        self.assertEqual(table.read_text(encoding="utf-8"), original.replace('"old"', '"${KIPRJMOD}/new.kicad_sym"', 1))
+        register_project_symbol_library(self.project, "Third", new)
+        self.assertTrue(table.read_text(encoding="utf-8").endswith(") ; preserve this )\n"))
+
     def test_project_library_table_registration_is_idempotent(self):
         record = create_block(self.root, "Power Stage", self.pins)
         table = register_project_symbol_library(
@@ -609,7 +602,7 @@ class BlockRepositoryTests(unittest.TestCase):
         )
         self.assertEqual(table.read_text(encoding="utf-8"), first)
         self.assertIn(record.manifest["library_nickname"], first)
-        self.assertTrue(_balanced_sexpr(first))
+        self.assertTrue(parse_sexpr(first))
 
     def test_local_copy_reuses_facade_catalog_and_is_bound_by_instance_kiid(self):
         source = create_block(self.root, "Portable Local", self.pins)
