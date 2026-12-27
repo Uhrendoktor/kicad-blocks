@@ -4,12 +4,12 @@ Turn selected schematic circuit items or a hierarchical sheet into a reusable ci
 
 [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
 
-The native browser shows a block’s pins and implementations. **Preview and manage** opens the full editor for that block.
+The docked native browser is a catalog and placement surface for library search, block details and workflow actions. It does **not** embed an interactive native block-preview canvas. The current **Edit…** action hands off to the separate management workflow; it is not an embedded preview. A complete in-dock preview still requires KiCad-owned GAL-backed factories for facade symbols, hierarchical schematic implementations and PCB layouts. Do not treat screenshots or CLI-exported SVG/PNG images as an interactive preview.
 
 <a href="docs/visual-evidence.md">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark.png">
-    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Native block browser showing the Buck Converter interface, schematic and placement controls" width="810">
+    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Docked native Blocks catalog and placement browser; no embedded GAL preview canvas" width="810">
   </picture>
 </a>
 
