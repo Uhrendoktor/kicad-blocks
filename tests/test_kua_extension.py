@@ -94,6 +94,7 @@ def test_assets_cannot_escape_the_library_block(tmp_path):
         worker._asset(block, "../other.kicad_pcb", ".kicad_pcb")
 
 def test_schematic_canvas_right_click_opens_native_context_menu(monkeypatch, tmp_path):
+    monkeypatch.delenv("KICAD_BLOCKS_PYTHON", raising=False)
     editor = Mock()
     editor.kind.return_value = "sch"
     editor.path.return_value = str(tmp_path / "project.kicad_sch")
