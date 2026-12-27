@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <wx/srchctrl.h>
+#include <wx/stattext.h>
 #include <algorithm>
 #include <iostream>
 #include <string>
@@ -273,6 +274,25 @@ void probe(const char* path)
             search = ctrl;
     }
     check(search && records && records->GetCount() == 2, "Library did not load");
+    auto* blocks_heading =
+        wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.section.blocks", panel), wxStaticText);
+    auto* result_count =
+        wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.result-count", panel), wxStaticText);
+    auto* overview_heading =
+        wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.section.overview", panel), wxStaticText);
+    auto* implementation_heading =
+        wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.section.implementation", panel), wxStaticText);
+    auto* layout_heading =
+        wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.section.pcb-layout", panel), wxStaticText);
+    auto* overview =
+        wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.overview", panel), wxTextCtrl);
+    check(blocks_heading && blocks_heading->GetLabel() == "Blocks" &&
+              result_count && result_count->GetLabel() == "2 blocks" &&
+              overview_heading && implementation_heading && layout_heading,
+          "Browser did not render its labelled sections and live result count");
+    check(overview && (overview->GetWindowStyleFlag() & wxTE_READONLY) != 0 &&
+              panel->GetSize().GetWidth() >= 360,
+          "Browser overview or minimum layout sizing regressed");
     search->SetValue("signal");
     wxYield();
     check(records->GetCount() == 1 && records->GetString(0).StartsWith("Signal Driver"), "Search failed");
@@ -390,7 +410,7 @@ int main(int argc, char** argv)
     wxInitAllImageHandlers();
     frame = new wxFrame(nullptr, wxID_ANY, "Test editor");
     frame->SetMenuBar(new wxMenuBar);
-    frame->SetClientSize(990, 640);
+    frame->SetClientSize(1366, 900);
     dock_manager = new wxAuiManager(frame);
     dock_manager->SetManagedWindow(frame);
     frame->Show();
