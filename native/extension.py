@@ -167,7 +167,7 @@ def _worker_result_rows(payload):
     rows = []
     schema_rows = {}
     fields = payload.get("fields")
-    if not isinstance(fields, list) or len(fields) > 62:
+    if not isinstance(fields, list) or len(fields) > 61:
         raise ValueError("The configuration worker returned an invalid field list.")
 
     allowed = {
@@ -189,6 +189,13 @@ def _worker_result_rows(payload):
             raise ValueError("The configuration worker returned a field outside the supported bounds.")
 
         kind = field.get("kind")
+        expected_kinds = {
+            plugin.VARIANT_FIELD_NAME: "variant",
+            plugin.PROFILE_FIELD_NAME: "profile",
+            plugin.LAYOUT_FIELD_NAME: "layout",
+        }
+        if field_name in expected_kinds and kind != expected_kinds[field_name]:
+            raise ValueError("The configuration worker returned a mismatched field type.")
         editable = field.get("editable") is True
         choices = field.get("choices", [])
         parameter = field.get("parameter")
@@ -293,10 +300,14 @@ def _handle_worker_result(raw_payload):
         _configuration_write_pending = False
         _properties_context = None
         _properties_schema = {}
-        _ui.configuration_fields([
-            ("kicad_blocks_cfg_status", "Configuration",
-             "The worker result did not match the active selection.", True)
-        ])
+        _properties_last_rows = []
+        if expected.get("kind") == "write":
+            on_selection_changed()
+        else:
+            _ui.configuration_fields([
+                ("kicad_blocks_cfg_status", "Configuration",
+                 "The worker result did not match the active selection.", True)
+            ])
         return
 
     kind = expected.get("kind", "read")
@@ -319,7 +330,14 @@ def _handle_worker_result(raw_payload):
             rows.append(("kicad_blocks_cfg_status", "Save failed", error, True))
             _properties_last_rows = list(rows)
             _ui.configuration_fields(rows)
-            _properties_context = expected.copy()
+            _properties_context = {
+                "document_path": expected["document_path"],
+                "document_uuid": expected["document_uuid"],
+                "sheet_path": expected["sheet_path"],
+                "item_uuid": expected["item_uuid"],
+                "block_id": str(payload.get("block_id") or expected.get("block_id") or ""),
+                "revision": str(payload.get("revision") or expected.get("revision") or ""),
+            }
         else:
             _properties_context = None
             _properties_schema = {}
@@ -390,15 +408,6 @@ def _start_instance_configuration_write(property_name, proposed_value):
     except Exception:
         _properties_request = None
         _configuration_write_pending = False
-        rows = list(_properties_last_rows)
-        rows.append((
-            "kicad_blocks_cfg_status",
-            "Save failed",
-            "Could not start the configuration worker.",
-            True,
-        ))
-        _properties_last_rows = rows
-        _ui.configuration_fields(rows)
         raise
 
 
