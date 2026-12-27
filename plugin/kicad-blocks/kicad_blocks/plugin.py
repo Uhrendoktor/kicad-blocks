@@ -3447,6 +3447,7 @@ def _save_block_parameters(
     *,
     expected_revision: str | None = None,
     expected_block_id: str | None = None,
+    expected_version: int | None = None,
 ):
     """Validate and atomically save typed parameter declarations.
 
@@ -3473,17 +3474,29 @@ def _save_block_parameters(
             )
         if expected_revision is not None and current.get("revision") != expected_revision:
             raise RuntimeError(
-                "The block changed while the Parameters manager was open. "
+                "The block assets changed while the Parameters manager was open. "
+                "Close and reopen it before making more changes."
+            )
+        if expected_version is not None and current.get("version") != expected_version:
+            raise RuntimeError(
+                "The block metadata changed while the Parameters manager was open. "
                 "Close and reopen it before making more changes."
             )
 
     verify_expected_identity(manifest)
     normalized = normalize_parameters(parameters)
+    from .model import slugify
+    layouts = [dict(item) for item in _layout_choices(record)]
+    for item in layouts:
+        item["id"] = str(
+            item.get("id")
+            or slugify(str(item.get("name") or Path(str(item.get("file") or "")).stem))
+        ).casefold()
     profiles = normalize_profiles(
         manifest.get("profiles", []),
         normalized,
         manifest.get("variants", []),
-        manifest.get("layouts", []),
+        layouts,
         default_layout=manifest.get("default_layout"),
     )
     verify_expected_identity(read_manifest(block_path))
@@ -3511,6 +3524,7 @@ def _save_block_profiles(
     *,
     expected_revision: str | None = None,
     expected_block_id: str | None = None,
+    expected_version: int | None = None,
 ):
     """Validate and atomically save profile definitions without changing block assets.
 
@@ -3537,16 +3551,28 @@ def _save_block_profiles(
             )
         if expected_revision is not None and current.get("revision") != expected_revision:
             raise RuntimeError(
-                "The block changed while the Profiles manager was open. "
+                "The block assets changed while the Profiles manager was open. "
+                "Close and reopen it before making more changes."
+            )
+        if expected_version is not None and current.get("version") != expected_version:
+            raise RuntimeError(
+                "The block metadata changed while the Profiles manager was open. "
                 "Close and reopen it before making more changes."
             )
 
     verify_expected_identity(manifest)
+    from .model import slugify
+    layouts = [dict(item) for item in _layout_choices(record)]
+    for item in layouts:
+        item["id"] = str(
+            item.get("id")
+            or slugify(str(item.get("name") or Path(str(item.get("file") or "")).stem))
+        ).casefold()
     normalized = normalize_profiles(
         profiles,
         manifest.get("parameters", []),
         manifest.get("variants", []),
-        manifest.get("layouts", []),
+        layouts,
         default_layout=manifest.get("default_layout"),
     )
     verify_expected_identity(read_manifest(block_path))
