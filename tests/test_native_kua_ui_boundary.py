@@ -72,6 +72,7 @@ def test_kua_entrypoint_does_not_import_or_construct_tk_ui():
         name for name in imports
         if name == "tkinter" or name.startswith("tkinter.")
     }
+    assert not (imports & FORBIDDEN_IMPORTS)
     assert not forbidden_imports, f"KUA entrypoint imports Tk: {sorted(forbidden_imports)}"
     forbidden_calls = calls & FORBIDDEN_CALLS
     assert not forbidden_calls, f"KUA entrypoint constructs Tk UI: {sorted(forbidden_calls)}"
