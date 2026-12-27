@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "plugin" / "kicad-blocks"))
 
 from kicad_blocks import instance as instance_service
 from kicad_blocks.properties import Inspector
+
 from native import ipc_worker
 
 
@@ -62,7 +63,7 @@ def _editor_for(key):
 def test_execute_returns_authoritative_snapshot_when_library_revision_changes(monkeypatch, tmp_path):
     record = object()
     live = _model("revision-new")
-    monkeypatch.setattr(instance_service.plugin, "configured_library_roots", lambda: [])
+    monkeypatch.setattr(instance_service.plugin, "configured_library_roots", list)
     monkeypatch.setattr(instance_service.plugin, "project_directory", lambda _schematic: tmp_path)
     monkeypatch.setattr(
         instance_service.plugin,
@@ -83,7 +84,7 @@ def test_execute_returns_authoritative_snapshot_when_library_revision_changes(mo
 
 
 def test_execute_fails_closed_when_live_library_cannot_be_resolved(monkeypatch, tmp_path):
-    monkeypatch.setattr(instance_service.plugin, "configured_library_roots", lambda: [])
+    monkeypatch.setattr(instance_service.plugin, "configured_library_roots", list)
     monkeypatch.setattr(instance_service.plugin, "project_directory", lambda _schematic: tmp_path)
 
     def missing_record(*_args):
