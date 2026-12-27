@@ -4,7 +4,7 @@ Turn selected schematic circuit items or a hierarchical sheet into a reusable ci
 
 [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
 
-The native browser shows a block’s pins and implementations. **Preview and manage** opens the full editor for that block.
+The KUA-native browser shows registered blocks and their implementation choices. Use **Implementations…** to manage a block’s variants; the Python service keeps the existing manifest and revision rules.
 
 <a href="docs/visual-evidence.md">
   <picture>
@@ -13,14 +13,11 @@ The native browser shows a block’s pins and implementations. **Preview and man
   </picture>
 </a>
 
-## Choose an integration
+## Install
 
-| To use | Install | Open in Eeschema |
-| --- | --- | --- |
-| The native **Blocks** menu and browser | [KUA C++ and Python extension](docs/getting-started.md#build-the-kua-extension) built for your exact KiCad and wxWidgets build | **Blocks → Browse and place blocks** |
-| KiCad’s external plugin toolbar | [IPC plugin](docs/getting-started.md#install-the-ipc-plugin) in KiCad’s managed Python environment | **Browse and Place Functional Blocks** |
+Install the **KUA C++ and Python extension** built for your exact KiCad and wxWidgets build. It is the sole supported user-facing integration: **Blocks → Browse and place blocks** opens the native dockable browser. The legacy external IPC plugin is not required and is not the UI fallback; its remaining Tk workflows are being retired as their native equivalents land.
 
-Choose one. Both use the same libraries and require KiCad IPC for editor operations. The [loading guide](docs/getting-started.md#what-kicad-loads) explains the shared library, embedded Python and worker.
+The [loading guide](docs/getting-started.md#what-kicad-loads) explains the native extension, embedded Python and the private headless document-operation worker.
 
 The full IPC integration tests target **KiCad 10.99 nightly on Linux x86_64 with CPython 3.12**. See [compatibility and test coverage](docs/explanation/compatibility.md) for other environments and the limits of schematic placement.
 
