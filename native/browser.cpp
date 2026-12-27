@@ -232,7 +232,7 @@ struct Browser final
 
         auto* actions = new wxBoxSizer(wxHORIZONTAL);
         manage = button(actions, "Edit…",
-                        "Preview this block and edit implementations, profiles and PCB layouts", [send] {
+                        "Open the separate manager to edit implementations, profiles and PCB layouts", [send] {
                             send("manage-block", "");
                         });
         publish = button(actions, "Publish…", "Publish changes and refresh compatible instances", [send] {
