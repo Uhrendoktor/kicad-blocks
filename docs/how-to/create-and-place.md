@@ -34,7 +34,7 @@ The browser searches all registered libraries. A folder that contains no valid `
 2. Choose **Blocks → Browse and place blocks** or the **Browse and Place Functional Blocks** toolbar action.
 3. Type in the search field. Search covers the block name, description, pin names, declared parameters, variants, and layout names.
 4. Select a result to inspect its description, facade, pins, configurable settings, implementations, profiles, and PCB layout options.
-5. Choose **Place block**. For a different configuration, [edit the placed instance](configure.md).
+5. Choose **Place block**. For a different configuration, [edit the placed instance](configure.md).\n\nTo maintain named presets for a library block, select it in the native browser and choose **Profiles…**. Add, edit or remove profiles that link an implementation variant, typed parameter overrides and a PCB layout. Removing a profile does not rewrite fields on instances that already use it.
 
 KiCad Blocks inserts the selected facade at the active sheet's page center, focuses it in Eeschema, selects it, and saves. You can reposition the selected facade using Eeschema's normal Move command. The native cursor-attached placement flow awaits a supported schematic interactive-move API; no keyboard injection or platform-specific window automation is used.
 
