@@ -403,10 +403,10 @@ void probe(const char* path)
           "Native Properties document identity was not populated");
     check(properties_values["kicad_blocks_selection_sheet"] == "/root",
           "Native Properties sheet path was not populated");
-    check(properties_read_only.size() == 10 &&
+    check(properties_values.size() == 10 && properties_read_only.size() == 10 &&
               std::all_of(properties_read_only.begin(), properties_read_only.end(),
                           [](const auto& item) { return item.second; }),
-          "Native Properties selection rows were not made read-only");
+          "Native Properties rows were missing or not made read-only");
     check(properties_values["kicad_blocks_field_reference"] == "U1",
           "Native Properties did not copy the selected symbol reference");
     check(properties_values["kicad_blocks_field_value"] == "Microcontroller",
