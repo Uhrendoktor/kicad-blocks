@@ -108,7 +108,12 @@ def _write_configuration_result(target: Path, payload: dict) -> None:
     temporary = target.with_name(target.name + ".tmp")
     temporary.unlink(missing_ok=True)
     target.unlink(missing_ok=True)
-    with temporary.open("xb") as stream:
+    descriptor = os.open(
+        temporary,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+        0o600,
+    )
+    with os.fdopen(descriptor, "wb") as stream:
         stream.write(encoded)
         stream.flush()
         os.fsync(stream.fileno())
