@@ -236,7 +236,7 @@ def on_selection_changed():
         except Exception as error:  # noqa: BLE001 - report failure in the Properties panel.
             _properties_request = None
             _ui.configuration_fields([
-                ("kicad_blocks_cfg_status", "Configuration", str(error)[:2048])
+                ("kicad_blocks_cfg_status", "Configuration", str(error)[:2048], True)
             ])
 
 
