@@ -439,7 +439,7 @@ def test_native_pcb_layout_manager_adds_board_to_captured_block(monkeypatch, tmp
 
     editor = SimpleNamespace(
         kind=lambda: "pcb",
-        selection=lambda: [],
+        selection=list,
         path=lambda: str(project),
         sheet_path=lambda: "",
     )
@@ -534,7 +534,7 @@ def test_native_pcb_layout_manager_assigns_defaults_and_removes_safely(monkeypat
     monkeypatch.setattr(plugin, "configured_library_roots", lambda: [root])
     editor = SimpleNamespace(
         kind=lambda: "pcb",
-        selection=lambda: [],
+        selection=list,
         path=lambda: str(project),
         sheet_path=lambda: "",
     )
