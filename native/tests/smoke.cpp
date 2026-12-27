@@ -456,6 +456,40 @@ void probe(const char* path)
     layout_close->GetEventHandler()->ProcessEvent(close_layout_manager);
     wxYield();
     check(!layout_dialog->IsShown(), "Native PCB layout manager did not hide on Close");
+
+    auto* library_button = wxWindow::FindWindowByName("kicad.blocks.manage-libraries", panel);
+    check(library_button && library_button->IsEnabled(), "Missing native library manager button");
+    wxCommandEvent open_library_manager(wxEVT_BUTTON, library_button->GetId());
+    library_button->GetEventHandler()->ProcessEvent(open_library_manager);
+    wxYield();
+    auto* library_dialog = wxWindow::FindWindowByName("kicad.blocks.library-manager", frame);
+    auto* library_rows = wxDynamicCast(
+        wxWindow::FindWindowByName("kicad.blocks.library-manager.rows", library_dialog),
+        wxListCtrl
+    );
+    wxListItem library_column;
+    const bool has_four_columns =
+        library_rows &&
+        library_rows->GetColumn(0, library_column) &&
+        library_rows->GetColumn(1, library_column) &&
+        library_rows->GetColumn(2, library_column) &&
+        library_rows->GetColumn(3, library_column);
+    check(library_dialog && library_dialog->IsShown() && has_four_columns &&
+              library_rows->GetItemCount() >= 1,
+          "Native library manager did not display registered folders in a four-column table");
+    check(wxWindow::FindWindowByName("kicad.blocks.library-manager.add", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.create", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.change", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.unregister", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.default", library_dialog),
+          "Native library manager is missing a repository action");
+    auto* library_close = wxWindow::FindWindowByName("kicad.blocks.library-manager.close", library_dialog);
+    check(library_close != nullptr, "Native library manager is missing Close");
+    wxCommandEvent close_library_manager(wxEVT_BUTTON, library_close->GetId());
+    library_close->GetEventHandler()->ProcessEvent(close_library_manager);
+    wxYield();
+    check(!library_dialog->IsShown(), "Native library manager did not hide on Close");
+
     properties_panel = new wxPanel(frame);
     auto* layout = new wxBoxSizer(wxVERTICAL);
     auto* grid = new wxPropertyGrid(properties_panel, wxID_ANY);
