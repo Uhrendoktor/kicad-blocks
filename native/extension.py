@@ -751,6 +751,116 @@ def _manage_layout_assign(value):
     )
 
 
+def _parameter_details(existing=None):
+    """Collect one typed parameter declaration through parented native dialogs."""
+
+    existing = dict(existing or {})
+    accepted, name = _ui.prompt(
+        "Block parameter",
+        "Enter the parameter name:",
+        str(existing.get("name") or ""),
+    )
+    if not accepted:
+        return None
+
+    kinds = ["string", "number", "integer", "boolean"]
+    current_kind = str(existing.get("type") or "string").casefold()
+    ordered_kinds = (
+        ([current_kind] if current_kind in kinds else [])
+        + [kind for kind in kinds if kind != current_kind]
+    )
+    kind_index = _ui.choose(
+        "Parameter type",
+        "Choose the parameter value type:",
+        ordered_kinds,
+    )
+    if not 0 <= kind_index < len(ordered_kinds):
+        return None
+
+    accepted, default = _ui.prompt(
+        "Parameter default",
+        "Enter the default value for this parameter:",
+        str(existing.get("default") or ""),
+    )
+    if not accepted:
+        return None
+
+    accepted, description = _ui.prompt(
+        "Parameter description",
+        "Enter a short description (optional):",
+        str(existing.get("description") or ""),
+    )
+    if not accepted:
+        return None
+
+    return {
+        "name": str(name).strip(),
+        "type": ordered_kinds[kind_index],
+        "default": str(default),
+        "description": str(description).strip(),
+    }
+
+
+def _manage_parameters(record):
+    """Add, edit and remove typed parameter declarations without invalidating profiles."""
+
+    global _selected
+
+    while True:
+        parameters = [dict(item) for item in record.manifest.get("parameters", [])]
+        labels = ["Add parameter…"] + [
+            f"{item['name']}  ·  {item['type']} = {item['default']}"
+            for item in parameters
+        ] + ["Close"]
+        selected = _ui.choose(
+            f"Parameters — {record.name}",
+            "Add a parameter or choose an existing declaration to manage:",
+            labels,
+        )
+        if selected < 0 or selected == len(labels) - 1:
+            return record
+
+        if selected == 0:
+            parameter = _parameter_details()
+            if parameter is None:
+                continue
+            parameters.append(parameter)
+        else:
+            parameter_index = selected - 1
+            if not 0 <= parameter_index < len(parameters):
+                continue
+            parameter = parameters[parameter_index]
+            action = _ui.choose(
+                f"Parameter — {parameter.get('name')}",
+                "Choose an action:",
+                ["Edit parameter", "Remove parameter", "Back"],
+            )
+            if action < 0 or action == 2:
+                continue
+            if action == 0:
+                edited = _parameter_details(parameter)
+                if edited is None:
+                    continue
+                parameters[parameter_index] = edited
+            elif action == 1:
+                if not _ui.confirm(
+                    f"Remove parameter {parameter['name']}? "
+                    "Profiles that still override it prevent removal. "
+                    "Edit those profiles first if you intend to remove this declaration."
+                ):
+                    continue
+                parameters.pop(parameter_index)
+
+        record = plugin._save_block_parameters(
+            record,
+            parameters,
+            expected_revision=record.manifest["revision"],
+            expected_block_id=record.manifest["block_id"],
+        )
+        _selected = record
+        _refresh_details()
+
+
 def _manage_implementations():
     """Manage implementation variants with native wx dialogs and Python domain writes."""
 
@@ -760,7 +870,11 @@ def _manage_implementations():
     record = _selected
     while _ui is not None:
         variants = [dict(item) for item in record.manifest.get("variants", [])]
-        labels = ["Add implementation…", "Set default implementation…"]
+        labels = [
+            "Add implementation…",
+            "Set default implementation…",
+            "Manage parameter declarations…",
+        ]
         labels.extend(
             f"{item['value']}  ·  {item['file']}" for item in variants
         )
@@ -797,6 +911,10 @@ def _manage_implementations():
             record = _save_implementation_variants(record, variants, default_value)
             continue
 
+        if selected == 2:
+            record = _manage_parameters(record)
+            continue
+
         if selected == 1:
             defaults = ["Base implementation", *[item["value"] for item in variants]]
             default_index = _ui.choose(
@@ -809,7 +927,7 @@ def _manage_implementations():
                 record = _save_implementation_variants(record, variants, chosen_default)
             continue
 
-        variant_index = selected - 2
+        variant_index = selected - 3
         if not 0 <= variant_index < len(variants):
             continue
         variant = variants[variant_index]
