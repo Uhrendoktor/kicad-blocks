@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import difflib
+import hashlib
 import json
 import os
 import re
@@ -435,15 +436,20 @@ def main() -> None:
             # startup normalization, but retains all original project sources.
             original_files = {path: path.read_bytes() for path in original_files}
 
-            def assert_source_files_unchanged(stage: str) -> None:
-                """Report the first live IPC operation that edits a source fixture."""
+            def assert_source_files_unchanged(
+                stage: str, baseline_files: dict | None = None
+            ) -> None:
+                """Report byte, digest and line changes to every original source file."""
                 changed = []
-                for source_path, original in original_files.items():
-                    current = source_path.read_bytes()
+                expected_files = original_files if baseline_files is None else baseline_files
+                for source_path, original in expected_files.items():
+                    current = source_path.read_bytes() if source_path.is_file() else b""
                     if current == original:
                         continue
                     original_lines = original.decode("utf-8", errors="replace").splitlines()
                     current_lines = current.decode("utf-8", errors="replace").splitlines()
+                    before_hash = hashlib.sha256(original).hexdigest()
+                    after_hash = hashlib.sha256(current).hexdigest()
                     diff = list(
                         difflib.unified_diff(
                             original_lines,
@@ -455,7 +461,8 @@ def main() -> None:
                     )
                     changed.append(
                         f"{source_path.relative_to(project_dir)} "
-                        f"(baseline={len(original)} bytes, current={len(current)} bytes):\n"
+                        f"(before={len(original)} bytes, after={len(current)} bytes, "
+                        f"before_sha256={before_hash}, after_sha256={after_hash}):\n"
                         + "\n".join(diff[:120])
                     )
                 if changed:
@@ -643,6 +650,10 @@ def main() -> None:
             selected_ids = ",".join(selected_id_values)
             # Exercise the actual native-action worker and its copied
             # document/sheet/selection identity checks, not only the helper.
+            selection_source_baseline = {
+                source_path: source_path.read_bytes()
+                for source_path in original_files
+            }
             with (
                 patch.dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library_root)),
                 patch.object(plugin_actions.messagebox, "showwarning", side_effect=AssertionError),
@@ -651,7 +662,9 @@ def main() -> None:
                 run_extension_action(
                     "create-block", str(parent_path), root_path, selected_ids
                 )
-            assert_source_files_unchanged("selected-circuit extraction")
+            assert_source_files_unchanged(
+                "selected-circuit extraction", baseline_files=selection_source_baseline
+            )
 
             records = list_blocks(library_root)
             if len(records) != 3:
