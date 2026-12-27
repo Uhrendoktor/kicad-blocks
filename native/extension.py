@@ -286,7 +286,7 @@ def _dispatch(action, value):
         args = [action, path]
     else:
         args = [action, path, editor.sheet_path(), ",".join(item.uuid for item in editor.selection())]
-    if action in ("place", "implementation", "layout", "publish", "manage-block"):
+    if action in ("place", "implementation", "layout", "publish"):
         if _selected is None:
             raise ValueError("Choose a block first.")
         if action == "layout":
