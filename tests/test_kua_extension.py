@@ -253,7 +253,10 @@ def test_native_worker_delivers_choices_without_worker_ui(monkeypatch, tmp_path)
     ]
     assert worker_args[3] == "--result-file"
     assert directory.cleaned
-    assert browser["_workers"] == []
+    assert len(browser["_workers"]) == 1
+    assert browser["_workers"][0][3] == [
+        "place-imported-layout", "/tmp/board.kicad_pcb", "X2"
+    ]
 
 
 def test_native_worker_main_returns_structured_choice_data(monkeypatch, tmp_path):
