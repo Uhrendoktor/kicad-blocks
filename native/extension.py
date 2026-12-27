@@ -503,15 +503,15 @@ def _manage_layout_remove(value):
             links = layout_implementations.setdefault(replacement_id, [])
             if "Default" not in links:
                 links.append("Default")
-    for value, linked in list(variant_layouts.items()):
+    for implementation_value, linked in list(variant_layouts.items()):
         if linked == removed_id:
             if replacement_id:
-                variant_layouts[value] = replacement_id
+                variant_layouts[implementation_value] = replacement_id
                 links = layout_implementations.setdefault(replacement_id, [])
-                if value not in links:
-                    links.append(value)
+                if implementation_value not in links:
+                    links.append(implementation_value)
             else:
-                variant_layouts.pop(value)
+                variant_layouts.pop(implementation_value)
     _save_layout_manager_state(
         record, layouts, default_id, variant_layouts,
         layout_implementations, replacement_id,
