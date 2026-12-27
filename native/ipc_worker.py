@@ -6,7 +6,11 @@ and library before acting because either can change while Python starts.
 
 from __future__ import annotations
 
+import json
+import os
+import re
 import sys
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -82,6 +86,62 @@ def _asset(record, filename, suffix):
     return path
 
 
+def _configuration_result_path(request_id: str, output_path: str) -> Path:
+    """Accept only this request's uniquely named JSON file in the system temp directory."""
+    if not re.fullmatch(r"[0-9a-f]{32}", request_id):
+        raise ValueError("Invalid instance-configuration request identifier.")
+    target = Path(output_path).expanduser()
+    if not target.is_absolute():
+        raise ValueError("Instance-configuration result path must be absolute.")
+    temporary = Path(tempfile.gettempdir()).resolve()
+    resolved_parent = target.parent.resolve()
+    if resolved_parent != temporary or target.name != f"kicad-blocks-instance-config-{request_id}.json":
+        raise ValueError("Instance-configuration result path is outside the expected temporary location.")
+    return temporary / target.name
+
+
+def _write_configuration_result(target: Path, payload: dict) -> None:
+    """Atomically publish a bounded JSON result for the native editor watcher."""
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(encoded) > 64 * 1024:
+        raise ValueError("Instance-configuration result exceeds the 64 KiB limit.")
+    temporary = target.with_name(target.name + ".tmp")
+    temporary.unlink(missing_ok=True)
+    target.unlink(missing_ok=True)
+    with temporary.open("xb") as stream:
+        stream.write(encoded)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, target)
+
+
+def _read_instance_configuration(
+    filename: Path, sheet_path: str, selected: list[str], request_id: str, output_path: str
+) -> None:
+    """Read declared Blocks custom fields in the worker and return copied values."""
+    target = _configuration_result_path(request_id, output_path)
+    payload = {
+        "request_id": request_id,
+        "ok": False,
+        "document_path": str(filename.resolve()),
+        "sheet_path": sheet_path,
+        "item_uuid": selected[0] if len(selected) == 1 else "",
+    }
+    try:
+        if len(selected) != 1:
+            raise ValueError("Select exactly one block instance to view its configuration.")
+        with _scoped_client(filename, sheet_path, selected) as (_client, schematic):
+            project_dir = plugin.project_directory(schematic)
+            snapshot = plugin._instance_configuration_snapshot(
+                schematic, project_dir, plugin.configured_library_roots(), selected[0]
+            )
+        payload.update(snapshot)
+        payload["ok"] = True
+    except Exception as error:  # noqa: BLE001 - return a bounded error to the editor UI.
+        payload["error"] = str(error)[:4096]
+    _write_configuration_result(target, payload)
+
+
 def run(action, filename, sheet_path="", selection="", *choice):
     """Dispatch one worker command after checking its copied editor identity.
 
@@ -90,6 +150,12 @@ def run(action, filename, sheet_path="", selection="", *choice):
     ordinary plugin action or resolving a revision-bound library operation.
     """
     path = Path(filename)
+    if action == "read-instance-configuration":
+        if len(choice) != 2:
+            raise ValueError("Configuration snapshot requires a request ID and result path.")
+        request_id, output_path = choice
+        _read_instance_configuration(path, sheet_path, selected, request_id, output_path)
+        return
     if action == "place-imported-layout":
         from kicad_blocks.pcb_action import main
         main(expected_board=path)
