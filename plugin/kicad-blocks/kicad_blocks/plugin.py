@@ -1814,7 +1814,32 @@ def _create_and_place(
     root, schematic, kicad, project_dir, parent,
     editor_window_id: str | None = None,
 ) -> None:
-    """Create a block from selected circuit items, one sheet symbol, or the active sheet."""
+    """Create a reusable block from the current Eeschema source selection.
+
+    Source mode is determined from the active editor selection:
+
+    * One selected hierarchical sheet symbol copies that sheet and its child
+      hierarchy. A serialized-only fallback supports adapters without a typed
+      ``SheetSymbol`` object.
+    * A circuit selection is serialized by KiCad and reduced to a standalone
+      schematic containing only the selected items. It must include at least
+      one component symbol and one named net label; selected labels define the
+      generated facade interface.
+    * An empty selection uses the currently open sheet and its descendants.
+
+    The source project is not edited by extraction. Circuit selections use a
+    temporary schematic that is removed after ``create_block`` returns or
+    raises. The final library name is derived from the source sheet and made
+    unique by adding a numeric suffix when necessary.
+
+    Raises:
+        ValueError: The selection cannot define a supported block source, its
+            interface is invalid, or the selected sheet cannot be resolved.
+        FileNotFoundError: A selected/open sheet or one of its child sheets is
+            missing.
+        RuntimeError: Library creation or project registration fails. Failed
+            registration restores the project catalog and symbol table.
+    """
     selection = _safe_schematic_selection(schematic)
     selection_source_directory = None
     source_kind = "active sheet"
