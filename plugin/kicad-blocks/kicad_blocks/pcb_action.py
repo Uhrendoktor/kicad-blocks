@@ -109,5 +109,11 @@ def run_native_placement(
 
 
 def main(*, expected_board: Path | None = None, placement_id: str | None = None):
-    """Compatibility entrypoint; presentation remains entirely with KUA."""
-    return run_native_placement(expected_board=expected_board, placement_id=placement_id)
+    """Legacy script entrypoint; all multi-choice presentation requires KUA."""
+    result = run_native_placement(expected_board=expected_board, placement_id=placement_id)
+    if result and "choice_request" in result:
+        raise RuntimeError(
+            "Selecting among multiple imported block groups requires the KUA-native "
+            "PCB Editor action. Enable the KiCad Blocks KUA extension."
+        )
+    return result
