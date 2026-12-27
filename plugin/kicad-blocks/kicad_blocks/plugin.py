@@ -3424,6 +3424,16 @@ def _save_block_variants(
     for filename in sorted(added_files):
         if filename not in manifest["files"]:
             manifest["files"].append(filename)
+    if expected_revision is not None or expected_block_id is not None:
+        try:
+            # Modal native prompts may remain open while another editor or
+            # process changes the same block. Recheck after asset copies and
+            # immediately before the atomic manifest replacement.
+            verify_expected_identity(read_manifest(block_path))
+        except Exception:
+            for copied in copied_paths:
+                copied.unlink(missing_ok=True)
+            raise
     atomic_write(
         block_path / MANIFEST_NAME,
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
@@ -3448,6 +3458,8 @@ def _save_block_layouts(
     default_layout_id: str | None,
     variant_layouts: dict[str, str] | None = None,
     layout_implementations: dict[str, list[str]] | None = None,
+    expected_revision: str | None = None,
+    expected_block_id: str | None = None,
 ):
     """Copy PCB assets and atomically save non-empty implementation associations."""
     import shutil
@@ -3463,6 +3475,19 @@ def _save_block_layouts(
 
     block_path = Path(record.path).resolve()
     manifest = read_manifest(block_path)
+
+    def verify_expected_identity(current):
+        if expected_block_id is not None and current.get("block_id") != expected_block_id:
+            raise RuntimeError(
+                "The managed block identity changed. Close and reopen the PCB layout manager."
+            )
+        if expected_revision is not None and current.get("revision") != expected_revision:
+            raise RuntimeError(
+                "The block changed while the PCB layout manager was open. "
+                "Close and reopen it before making more changes."
+            )
+
+    verify_expected_identity(manifest)
     previous = list(manifest.get("layouts", []))
     previous_files = {
         str(name)
