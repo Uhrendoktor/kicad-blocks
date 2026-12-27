@@ -177,6 +177,9 @@ def _write_instance_configuration_request(
                 or str(manifest.get("revision") or "") != expected_revision
             ):
                 raise RuntimeError("The selected block library revision changed. Refresh Properties before editing.")
+            snapshot = plugin._instance_configuration_snapshot(
+                schematic, project_dir, library_roots, selected[0]
+            )
             updates = plugin._configuration_updates_for_field(
                 schematic, instance, block, field_name, proposed_value
             )
