@@ -1034,6 +1034,20 @@ class LibraryEditorWorkflowTests(unittest.TestCase):
         schematic.push_commit.assert_not_called()
         schematic.save.assert_not_called()
 
+    def test_save_failure_after_commit_keeps_the_applied_configuration(self):
+        field = SimpleNamespace(name="KB_VARIANT", text=SimpleNamespace(value="3V3"))
+        instance = SimpleNamespace(user_fields=[field])
+        schematic = Mock()
+        schematic.save.side_effect = OSError("disk full")
+        with (
+            patch.object(plugin_actions, "_update_schematic_item_checked"),
+            self.assertRaisesRegex(RuntimeError, "applied.*disk full"),
+        ):
+            plugin_actions._write_instance_configuration(schematic, instance, {"KB_VARIANT": "1V8"})
+        schematic.push_commit.assert_called_once()
+        schematic.drop_commit.assert_not_called()
+        self.assertEqual(field.text.value, "1V8")
+
     def test_instance_configuration_rejects_fields_missing_from_facade(self):
         instance = SimpleNamespace(reference="X1", user_fields=[])
         schematic = SimpleNamespace(begin_commit=Mock())

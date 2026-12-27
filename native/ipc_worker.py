@@ -71,15 +71,7 @@ def _scoped_client(path, sheet_path, selected):
                 f"observed {len(actual)} UUID(s): {actual!r}; "
                 f"active sheet path: {actual_sheet_path!r}; expected path: {expected!r})."
             )
-        yield client, schematic
-
-
-def _asset(record, filename, suffix):
-    """Resolve a block asset while rejecting traversal, wrong types and missing files."""
-    path = (record.path / filename).resolve()
-    if not path.is_relative_to(record.path.resolve()) or path.suffix != suffix or not path.is_file():
-        raise ValueError("The requested block asset is missing or outside its block.")
-    return path
+        yield client, schematic, items
 
 
 def run(action, filename, sheet_path="", selection="", *choice):
@@ -96,8 +88,17 @@ def run(action, filename, sheet_path="", selection="", *choice):
         return
 
     selected = sorted(filter(None, selection.casefold().split(",")))
-    with _scoped_client(path, sheet_path, selected) as (client, schematic):
-        if choice:
+    with _scoped_client(path, sheet_path, selected) as (client, schematic, items):
+        if action == "open-implementation":
+            # Use the exact occurrence checked above, even if the user clicks
+            # another symbol while this worker resolves the implementation.
+            if len(items) != 1 or not hasattr(items[0], "definition"):
+                raise ValueError("Select exactly one block symbol instance in the schematic.")
+            plugin.open_instance_implementation(
+                plugin.configured_library_roots(), schematic, client,
+                plugin.project_directory(schematic), items[0],
+            )
+        elif choice:
             _catalog_action(client, schematic, action, *choice)
         else:
             plugin.run_action(action, client=client)
@@ -120,14 +121,11 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
         if plugin.place_library_record(record, client, project, roots) is None:
             raise RuntimeError(plugin._LAST_LIBRARY_RELOAD_WARNING or "Eeschema could not reload the library.")
     elif action == "implementation":
-        name = plugin.resolve_variant_implementation(record.manifest, option)
-        asset = _asset(record, name, ".kicad_sch")
-        plugin._register_implementation_catalog(record, roots)
-        plugin._launch_block_asset(client, asset, "implementation schematic")
+        plugin.open_block_implementation(client, record, roots, option)
     elif action == "layout":
         if option not in {layout["file"] for layout in plugin._layout_choices(record)}:
             raise RuntimeError("The chosen PCB layout changed. Refresh the browser and try again.")
-        plugin._launch_block_asset(client, _asset(record, option, ".kicad_pcb"), "PCB layout")
+        plugin._launch_block_asset(client, plugin.block_asset(record, option, ".kicad_pcb"), "PCB layout")
     elif action == "publish":
         result = plugin._publish_record(roots, record, client, project, schematic)
         if result["sync_error"]:

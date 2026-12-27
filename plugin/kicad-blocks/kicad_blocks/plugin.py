@@ -655,7 +655,6 @@ def _write_instance_configuration(schematic, instance, values: dict[str, str]) -
             fields[name].text.value = str(value)
         _update_schematic_item_checked(schematic, instance)
         schematic.push_commit(commit, "Configure KiCad block instance")
-        schematic.save()
     except Exception:
         with contextlib.suppress(Exception):
             schematic.drop_commit(commit)
@@ -663,6 +662,55 @@ def _write_instance_configuration(schematic, instance, values: dict[str, str]) -
             with contextlib.suppress(Exception):
                 fields[name].text.value = value
         raise
+
+    # KiCad already owns the committed edit. A disk failure cannot drop it.
+    try:
+        schematic.save()
+    except Exception as exc:
+        raise RuntimeError(
+            f"Configuration applied in KiCad, but saving failed. Save or undo in the editor. {exc}"
+        ) from exc
+
+
+def instance_configuration_fields(
+    block, schematic, instance, *, variant: str, parameters: dict[str, str],
+    layout_id: str | None, profile_id: str,
+) -> dict[str, str]:
+    """Validate a complete instance draft without accessing widgets or writing to KiCad.
+
+    Selectors are stable IDs. Keep raw KiCad expressions on the facade and
+    compare their resolved values when checking a named profile.
+    """
+    manifest = block.manifest
+    values = resolve_parameter_values(manifest.get("parameters"), parameters)
+    if missing := values.keys() - parameters.keys():
+        raise ValueError(f"Missing instance parameters: {', '.join(sorted(missing))}")
+    fields = {parameter_field_name(name): value for name, value in values.items()}
+    resolved = ""
+    if manifest.get("variants"):
+        resolved = _resolve_variant_text(
+            variant, schematic.get_project(), _sheet_variables_for_symbol(schematic, instance)
+        )
+        resolve_variant_implementation(manifest, resolved)
+        fields[VARIANT_FIELD_NAME] = variant.strip()
+
+    layouts = _layout_choices(block)
+    if layouts:
+        if layout_id is None or layout_id not in {str(item.get("id") or "") for item in layouts}:
+            raise ValueError("Select one of the declared PCB layout alternatives.")
+        fields[LAYOUT_FIELD_NAME] = layout_id
+
+    if manifest.get("profiles"):
+        fields[PROFILE_FIELD_NAME] = ""
+        if profile_id:
+            profile = resolve_profile_configuration(manifest, profile_id)
+            if (
+                (not manifest.get("variants") or resolved.casefold() == profile["variant"].casefold())
+                and values == profile["parameters"]
+                and (not layouts or fields[LAYOUT_FIELD_NAME].casefold() == profile["layout"].casefold())
+            ):
+                fields[PROFILE_FIELD_NAME] = profile["id"]
+    return fields
 
 
 def _show_selected_block_configuration(
@@ -922,53 +970,14 @@ def _show_selected_block_configuration(
 
     def save_configuration() -> None:
         try:
-            updates: dict[str, str] = {}
-            resolved_variant = ""
-            if variant_var is not None:
-                raw_variant = variant_var.get().strip()
-                resolved_variant = _resolve_variant_text(
-                    raw_variant,
-                    schematic.get_project(),
-                    _sheet_variables_for_symbol(schematic, instance),
-                )
-                resolve_variant_implementation(block.manifest, resolved_variant)
-                updates[VARIANT_FIELD_NAME] = raw_variant
-
-            normalized_parameters = current_values
-            if parameter_vars:
-                normalized_parameters = resolve_parameter_values(
-                    parameters,
-                    {name: variable.get() for name, variable in parameter_vars.items()},
-                )
-                updates.update({
-                    parameter_field_name(name): value
-                    for name, value in normalized_parameters.items()
-                })
-
-            selected_layout_id = ""
-            if layout_var is not None:
-                selected_layout = layout_var.get()
-                if selected_layout not in layout_ids:
-                    raise ValueError("Select one of the declared PCB layout alternatives.")
-                selected_layout_id = layout_ids[selected_layout]
-                updates[LAYOUT_FIELD_NAME] = selected_layout_id
-
-            if profile_var is not None:
-                selected_profile = profile_labels.get(profile_var.get())
-                selected_profile_id = ""
-                if selected_profile is not None:
-                    expected = resolve_profile_configuration(
-                        block.manifest, selected_profile["id"]
-                    )
-                    current_matches = (
-                        (variant_var is None or resolved_variant.casefold() == expected["variant"].casefold())
-                        and normalized_parameters == expected["parameters"]
-                        and (layout_var is None or selected_layout_id.casefold() == expected["layout"].casefold())
-                    )
-                    if current_matches:
-                        selected_profile_id = str(selected_profile["id"])
-                updates[PROFILE_FIELD_NAME] = selected_profile_id
-
+            profile = profile_labels.get(profile_var.get()) if profile_var is not None else None
+            updates = instance_configuration_fields(
+                block, schematic, instance,
+                variant=variant_var.get() if variant_var is not None else "",
+                parameters={name: variable.get() for name, variable in parameter_vars.items()},
+                layout_id=layout_ids.get(layout_var.get()) if layout_var is not None else None,
+                profile_id=profile["id"] if profile else "",
+            )
             _write_instance_configuration(schematic, instance, updates)
         except Exception as exc:
             LOG.exception("Could not configure block instance %s", instance.reference)
@@ -3206,6 +3215,14 @@ def _register_implementation_catalog(record, library_roots: list[Path]) -> Path:
         description="KiCad Blocks — registered child facades",
         replace_existing=True,
     )
+
+
+def block_asset(record, filename: str, suffix: str) -> Path:
+    """Resolve a block asset while rejecting traversal, wrong types and missing files."""
+    path = (record.path / filename).resolve()
+    if not path.is_relative_to(record.path.resolve()) or path.suffix != suffix or not path.is_file():
+        raise ValueError("The requested block asset is missing or outside its block.")
+    return path
 
 
 def _launch_block_asset(
@@ -6131,35 +6148,23 @@ def _resolve_variant_text(raw_value: str, project, sheet_variables: dict[str, st
     return value.strip()
 
 
-def _open_selected_block_implementation(root, schematic, kicad, project_dir, parent):
-    """Open the selected facade's exact variant implementation; never guess a fallback."""
-    instance = _selected_symbol(schematic)
-    record = _block_record_for_instance(root, project_dir, instance)
-    raw_variant = _field_value(instance, VARIANT_FIELD_NAME)
-    resolved_variant = _resolve_variant_text(
-        raw_variant, schematic.get_project(), _sheet_variables_for_symbol(schematic, instance)
+def open_block_implementation(kicad, record, library_roots, variant: str):
+    """Open the exact implementation after checking the asset and registering its catalog."""
+    name = resolve_variant_implementation(record.manifest, variant)
+    path = block_asset(record, name, ".kicad_sch")
+    _register_implementation_catalog(record, library_roots)
+    return _launch_block_asset(kicad, path, "implementation schematic")
+
+
+def open_instance_implementation(library_roots, schematic, kicad, project_dir, instance):
+    """Resolve the placed occurrence independently of the library browser selection."""
+    record = _block_record_for_instance(library_roots, project_dir, instance)
+    variant = _resolve_variant_text(
+        _field_value(instance, VARIANT_FIELD_NAME),
+        schematic.get_project(),
+        _sheet_variables_for_symbol(schematic, instance),
     )
-    implementation_name = resolve_variant_implementation(record.manifest, resolved_variant)
-    implementation_path = (record.path / implementation_name).resolve()
-    if not implementation_path.is_file():
-        raise FileNotFoundError(
-            f"The implementation for KB_VARIANT={resolved_variant!r} is missing: {implementation_path}"
-        )
-    _register_implementation_catalog(record, _library_roots_for(root))
-    process = _launch_block_asset(
-        kicad,
-        implementation_path,
-        "implementation schematic",
-        editor_window_id=getattr(parent, "_kicad_blocks_editor_window_id", None),
-    )
-    if parent is not None:
-        detail = (
-            f"Opened {record.name} — variant {resolved_variant}."
-            if record.manifest.get("variants")
-            else f"Opened {record.name} implementation."
-        )
-        LOG.info("%s: %s", "Block Implementation", detail)
-    return process
+    return open_block_implementation(kicad, record, library_roots, variant)
 
 
 def _export_recursive_bom(root: Path | list[Path], parent, schematic=None, project_dir: Path | None = None) -> None:
@@ -7222,8 +7227,8 @@ def run_action(action: str, *, editor_window_id: str | None = None, client=None,
         elif action != "edit-facade":
             root.withdraw()
         if action == "open-implementation":
-            _open_selected_block_implementation(
-                library_paths, schematic, kicad, project_dir, root
+            open_instance_implementation(
+                library_paths, schematic, kicad, project_dir, _selected_symbol(schematic)
             )
         elif action == "configure-instance":
             _show_selected_block_configuration(
