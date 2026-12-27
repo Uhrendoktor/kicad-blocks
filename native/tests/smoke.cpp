@@ -10,6 +10,7 @@
 #include <iostream>
 #include <map>
 #include <string>
+#include <vector>
 
 class TestApp : public wxApp
 {
@@ -33,6 +34,21 @@ wxPanel* browser_panel;
 bool properties_category{};
 std::map<std::string, std::string> properties_values;
 std::map<std::string, bool> properties_read_only;
+
+struct SelectionRecord
+{
+    std::string uuid;
+    std::string item_class;
+    std::string document_uuid;
+    std::string sheet_path;
+};
+
+std::vector<SelectionRecord> selected_items{
+    {"selected-block-symbol", "SCH_SYMBOL", "root-document-uuid", "/root"},
+};
+KUA_UiSelectionEventCallback selection_callback{};
+void* selection_user_data{};
+constexpr uint64_t kSelectionObserverToken = 606;
 
 void check(bool ok, const char* message)
 {
@@ -85,13 +101,40 @@ int32_t selection_identity(uint64_t editor_handle, uint32_t index, char* item_uu
                            char* document_uuid, uint32_t document_uuid_capacity, char* sheet_path,
                            uint32_t sheet_path_capacity)
 {
-    if (editor_handle != kEditorHandle || index != 0)
+    if (editor_handle != kEditorHandle || index >= selected_items.size())
         return -1;
-    document("selected-block-symbol", item_uuid, item_uuid_capacity);
-    document("SCH_SYMBOL", item_class, item_class_capacity);
-    document("root-document-uuid", document_uuid, document_uuid_capacity);
-    document("/root", sheet_path, sheet_path_capacity);
+    const auto& item = selected_items[index];
+    document(item.uuid, item_uuid, item_uuid_capacity);
+    document(item.item_class, item_class, item_class_capacity);
+    document(item.document_uuid, document_uuid, document_uuid_capacity);
+    document(item.sheet_path, sheet_path, sheet_path_capacity);
     return 1;
+}
+
+uint64_t observe_selection(uint64_t editor_handle, KUA_UiSelectionEventCallback callback, void* user_data)
+{
+    if (editor_handle != kEditorHandle || !callback || selection_callback)
+        return 0;
+    selection_callback = callback;
+    selection_user_data = user_data;
+    return kSelectionObserverToken;
+}
+
+int32_t unobserve_selection(uint64_t token)
+{
+    if (token != kSelectionObserverToken || !selection_callback)
+        return -1;
+    selection_callback = nullptr;
+    selection_user_data = nullptr;
+    return 1;
+}
+
+void notify_selection_changed()
+{
+    if (selection_callback) {
+        selection_callback(kEditorHandle, KUA_UI_SELECTION_CHANGED, static_cast<int32_t>(selected_items.size()),
+                           selection_user_data);
+    }
 }
 
 uint64_t properties_panel_for(uint64_t editor_handle)
@@ -246,10 +289,10 @@ void probe(const char* path)
     editor.ui_schematic_get_current_sheet_path = [](uint64_t, char* out, uint32_t n) {
         return document("/root", out, n);
     };
-    editor.ui_selection_get_count = [](uint64_t) { return 1; };
+    editor.ui_selection_get_count = [](uint64_t) { return static_cast<int32_t>(selected_items.size()); };
     editor.ui_selection_get_item_identity = selection_identity;
-    editor.ui_selection_observe = [](uint64_t, KUA_UiSelectionEventCallback, void*) { return uint64_t{1}; };
-    editor.ui_selection_unobserve = [](uint64_t) { return 1; };
+    editor.ui_selection_observe = observe_selection;
+    editor.ui_selection_unobserve = unobserve_selection;
     KUA_DockingApi docking{};
     docking.ui_aui_get_manager = aui_manager_for;
     docking.ui_aui_add_pane = aui_add_pane;
@@ -296,6 +339,51 @@ void probe(const char* path)
               std::all_of(properties_read_only.begin(), properties_read_only.end(),
                           [](const auto& item) { return item.second; }),
           "Native Properties selection rows were not made read-only");
+    check(selection_callback != nullptr, "KUA did not subscribe to native selection changes");
+
+    // A mixed document/sheet selection must update every row in place without
+    // appending duplicate category or property entries.
+    selected_items = {
+        {"selected-block-symbol", "SCH_SYMBOL", "root-document-uuid", "/root"},
+        {"selected-hierarchical-sheet", "SCH_SHEET", "other-document-uuid", ""},
+    };
+    notify_selection_changed();
+    check(properties_values["kicad_blocks_selection_count"] == "2",
+          "Native Properties did not refresh the multi-selection count");
+    check(properties_values["kicad_blocks_selection_types"] == "SCH_SHEET × 1, SCH_SYMBOL × 1",
+          "Native Properties did not summarize mixed item types");
+    check(properties_values["kicad_blocks_selection_ids"] ==
+              "selected-block-symbol, selected-hierarchical-sheet",
+          "Native Properties did not refresh multi-selection identities");
+    check(properties_values["kicad_blocks_selection_document"] == "Multiple documents",
+          "Native Properties did not identify a multi-document selection");
+    check(properties_values["kicad_blocks_selection_sheet"] == "Multiple sheets",
+          "Native Properties did not identify a multi-sheet selection");
+    check(properties_values.size() == 5 && properties_read_only.size() == 5,
+          "Refreshing a multi-selection appended duplicate PropertyGrid rows");
+
+    // Empty selection must clear the summary while preserving its five rows.
+    selected_items.clear();
+    notify_selection_changed();
+    check(properties_values["kicad_blocks_selection_count"] == "0",
+          "Native Properties did not refresh the empty-selection count");
+    check(properties_values["kicad_blocks_selection_types"] == "None" &&
+              properties_values["kicad_blocks_selection_ids"] == "None" &&
+              properties_values["kicad_blocks_selection_document"] == "None" &&
+              properties_values["kicad_blocks_selection_sheet"] == "None",
+          "Native Properties did not clear the empty-selection summary");
+    check(properties_values.size() == 5 && properties_read_only.size() == 5,
+          "Refreshing an empty selection changed the PropertyGrid row count");
+
+    // Empty sheet paths are valid root-sheet identities, not missing values.
+    selected_items = {{"root-sheet-symbol", "SCH_SYMBOL", "root-document-uuid", ""}};
+    notify_selection_changed();
+    check(properties_values["kicad_blocks_selection_count"] == "1" &&
+              properties_values["kicad_blocks_selection_ids"] == "root-sheet-symbol" &&
+              properties_values["kicad_blocks_selection_sheet"] == "(root)",
+          "Native Properties did not refresh a single root-sheet selection");
+    check(properties_values.size() == 5 && properties_read_only.size() == 5,
+          "Repeated selection refresh appended duplicate PropertyGrid rows");
     auto* menu = bar->GetMenu(0);
     int id = menu->FindItem("Browse and place blocks");
     check(id != wxNOT_FOUND, "Missing browser action");
