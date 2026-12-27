@@ -77,7 +77,7 @@ def test_execute_returns_authoritative_snapshot_when_library_revision_changes(mo
         "identity": _model("revision-old")["identity"],
         "values": live["values"],
     }
-    with pytest.raises(instance_service.StaleInstanceError, match="Library changed") as caught:
+    with pytest.raises(instance_service.StaleInstanceError, match="The symbol or source changed") as caught:
         instance_service.execute(None, object(), SimpleNamespace(reference="U1", user_fields=[]), request)
 
     assert caught.value.reason == "Library changed"
@@ -93,7 +93,7 @@ def test_execute_fails_closed_when_live_library_cannot_be_resolved(monkeypatch, 
 
     monkeypatch.setattr(instance_service.plugin, "_block_record_for_instance", missing_record)
     request = {"action": "apply", "identity": _model("revision-old")["identity"], "values": {}}
-    with pytest.raises(instance_service.StaleInstanceError, match="Library changed or unavailable") as caught:
+    with pytest.raises(instance_service.StaleInstanceError, match="The symbol or source changed") as caught:
         instance_service.execute(None, object(), SimpleNamespace(reference="U1", user_fields=[]), request)
 
     assert caught.value.reason == "Library changed or unavailable"
