@@ -38,6 +38,7 @@
 #include <wx/stattext.h>
 #include <wx/font.h>
 #include <wx/srchctrl.h>
+#include <wx/scrolwin.h>
 #include <wx/settings.h>
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
@@ -98,6 +99,7 @@ struct Browser final
     wxWeakRef<wxPanel> panel;
     wxWeakRef<wxSearchCtrl> search;
     wxWeakRef<wxListBox> records;
+    wxWeakRef<wxScrolledWindow> summary_view;
     wxWeakRef<wxStaticText> summary;
     wxWeakRef<wxStaticText> result_count;
     wxWeakRef<wxChoice> variants;
@@ -173,14 +175,28 @@ struct Browser final
         heading(overview_heading, "Overview", "kicad.blocks.section.overview");
         body->Add(overview_heading, 0, wxEXPAND, 0);
 
-        summary = new wxStaticText(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE);
+        summary_view = new wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                             wxVSCROLL | wxBORDER_NONE);
+        summary_view->SetName("kicad.blocks.overview-scroll");
+        summary_view->SetBackgroundColour(parent->GetBackgroundColour());
+        summary_view->SetScrollRate(0, parent->FromDIP(12));
+        summary = new wxStaticText(summary_view.get(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                   wxST_NO_AUTORESIZE);
         summary->SetName("kicad.blocks.overview");
-        summary->SetMinSize(parent->FromDIP(wxSize(120, 76)));
-        body->Add(summary.get(), 1, wxEXPAND | wxLEFT | wxRIGHT, inset);
+        auto* overview_sizer = new wxBoxSizer(wxVERTICAL);
+        overview_sizer->Add(summary.get(), 0, wxEXPAND | wxLEFT | wxRIGHT, inset);
+        summary_view->SetSizer(overview_sizer);
+        summary_view->SetMinSize(parent->FromDIP(wxSize(120, 76)));
+        body->Add(summary_view.get(), 1, wxEXPAND | wxLEFT | wxRIGHT, 0);
         const wxWeakRef<wxStaticText> overview = summary;
-        parent->Bind(wxEVT_SIZE, [overview, parent, inset](wxSizeEvent& event) {
-            if (auto* control = overview.get())
-                control->Wrap(std::max(80, parent->GetClientSize().GetWidth() - 2 * inset));
+        const wxWeakRef<wxScrolledWindow> overview_view = summary_view;
+        summary_view->Bind(wxEVT_SIZE, [overview, overview_view, inset](wxSizeEvent& event) {
+            if (auto* control = overview.get()) {
+                if (auto* view = overview_view.get()) {
+                    control->Wrap(std::max(80, view->GetClientSize().GetWidth() - 2 * inset));
+                    view->FitInside();
+                }
+            }
             event.Skip();
         });
 
@@ -273,8 +289,11 @@ struct Browser final
     {
         if (auto* control = summary.get()) {
             control->SetLabel(wxString::FromUTF8(text));
-            if (auto* owner = control->GetParent())
-                control->Wrap(std::max(80, owner->GetClientSize().GetWidth() - 2 * owner->FromDIP(12)));
+            if (auto* view = summary_view.get()) {
+                control->Wrap(std::max(80, view->GetClientSize().GetWidth() - 2 * view->FromDIP(12)));
+                view->FitInside();
+                view->Scroll(0, 0);
+            }
         }
         if (auto* control = variants.get())
             fill(*control, implementations);
