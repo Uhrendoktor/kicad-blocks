@@ -19,6 +19,7 @@ from pathlib import Path
 
 import kua
 from kicad_blocks import plugin
+from kicad_blocks.model import normalize_parameters
 from kicad_blocks.repository import add_library_root
 
 _ui = None
@@ -244,7 +245,7 @@ def _worker_result_rows(payload):
             if not isinstance(parameter, dict):
                 raise ValueError("The configuration worker returned an invalid parameter schema.")
             try:
-                parameter = plugin.normalize_parameters([parameter])[0]
+                parameter = normalize_parameters([parameter])[0]
             except (TypeError, ValueError) as error:
                 raise ValueError("The configuration worker returned an invalid typed parameter schema.") from error
             parameter_name = parameter["name"]
@@ -342,29 +343,29 @@ def _handle_worker_result(raw_payload):
         return
 
     kind = expected.get("kind", "read")
+    revision_changed = False
     if kind == "write":
         _configuration_write_pending = False
-        if (
+        revision_changed = (
             payload.get("block_id") is not None
             and payload.get("block_id") != expected.get("block_id")
         ) or (
             payload.get("revision") is not None
             and payload.get("revision") != expected.get("revision")
-        ):
-            _properties_context = None
-            _properties_schema = {}
-            _properties_last_rows = [
-                ("kicad_blocks_cfg_status", "Save failed",
-                 "The block library revision changed. Refresh Properties before editing.", True)
-            ]
-            _ui.configuration_fields(_properties_last_rows)
-            return
+        )
+        if revision_changed:
+            payload["ok"] = False
+            payload["error"] = (
+                "The block library revision changed while the edit was pending. "
+                "The current configuration was reloaded; review it before editing again."
+            )
         if not isinstance(payload.get("fields"), list):
             error = str(payload.get("error") or "The worker did not return a restorable configuration snapshot.")[:2048]
+            status = "Library changed" if revision_changed else "Save failed"
             _properties_context = None
             _properties_schema = {}
             _properties_last_rows = [
-                ("kicad_blocks_cfg_status", "Save failed", error, True)
+                ("kicad_blocks_cfg_status", status, error, True)
             ]
             _ui.configuration_fields(_properties_last_rows)
             return
@@ -376,7 +377,8 @@ def _handle_worker_result(raw_payload):
                 rows = _worker_result_rows(payload)
             except Exception:  # noqa: BLE001 - malformed worker row metadata must fail closed.
                 rows = list(_properties_last_rows)
-            rows.append(("kicad_blocks_cfg_status", "Save failed", error, True))
+            status = "Library changed" if revision_changed else "Save failed"
+            rows.append(("kicad_blocks_cfg_status", status, error, True))
             _properties_last_rows = list(rows)
             _ui.configuration_fields(rows)
             _properties_context = {
@@ -384,8 +386,8 @@ def _handle_worker_result(raw_payload):
                 "document_uuid": expected["document_uuid"],
                 "sheet_path": expected["sheet_path"],
                 "item_uuid": expected["item_uuid"],
-                "block_id": expected["block_id"],
-                "revision": expected["revision"],
+                "block_id": str(payload.get("block_id") or expected["block_id"]),
+                "revision": str(payload.get("revision") or expected["revision"]),
             }
         else:
             _properties_context = None
