@@ -16,7 +16,7 @@ from pathlib import Path
 
 import kua
 from kicad_blocks import plugin, properties
-from kicad_blocks.repository import add_library_root, remove_library_root
+from kicad_blocks.repository import add_library_root, remove_library_root, set_library_root
 
 _ui = None
 _inspector = None
@@ -25,6 +25,7 @@ _visible = []
 _selected = None
 _workers = []
 _layout_manager_target = None
+_library_search_query = ""
 _WORKER_RESULT_LIMIT = 64 * 1024
 _WORKER_TIMEOUT_SECONDS = 120
 
@@ -165,8 +166,9 @@ def on_editor_reset():
     binding detaches and destroys its AUI pane before the host reclaims the
     editor's child-window tree.
     """
-    global _ui, _selected, _inspector, _layout_manager_target
+    global _ui, _selected, _inspector, _layout_manager_target, _library_search_query
     _layout_manager_target = None
+    _library_search_query = ""
     if _inspector:
         _inspector.close()
         _inspector = None
@@ -202,7 +204,9 @@ def _search(query):
     record using its path and stable block ID, or chooses the first visible
     record when the previous selection is filtered out.
     """
-    _visible[:] = plugin._filter_library_records(_records, query)
+    global _library_search_query
+    _library_search_query = str(query)
+    _visible[:] = plugin._filter_library_records(_records, _library_search_query)
     selected = plugin._preferred_library_selection(_visible, _selected)
     _ui.results([f"{r.name}  ·  {r.path.parent.name}" for r in _visible],
                 _visible.index(selected) if selected else -1)
@@ -708,6 +712,120 @@ def _manage_implementations():
             record = _save_implementation_variants(record, variants, new_default)
 
 
+def _library_manager_rows():
+    """Build copied display rows for the native library-root manager."""
+    environment_value = os.environ.get("KICAD_BLOCKS_LIBRARY")
+    environment_root = (
+        Path(environment_value).expanduser().resolve() if environment_value else None
+    )
+    default_root = plugin.default_library_root()
+    result = []
+    for root in plugin.configured_library_roots():
+        locked = environment_root is not None and root == environment_root
+        role = (
+            "Environment override" if locked
+            else "Default" if root == default_root
+            else "Registered"
+        )
+        try:
+            block_count = str(len(plugin.list_blocks(root)))
+        except (OSError, ValueError):
+            block_count = "Unavailable"
+        result.append((
+            str(root),
+            root.name or str(root),
+            block_count,
+            role,
+            locked,
+            environment_root is None,
+        ))
+    return result
+
+
+def _refresh_library_manager(selected_path=None):
+    """Refresh the shared record snapshot and the open native library manager."""
+    _records[:] = plugin._list_library_records()
+    _search(_library_search_query)
+    if _ui is not None:
+        _ui.library_manager_rows(
+            _library_manager_rows(),
+            str(selected_path) if selected_path is not None else "",
+        )
+
+
+def _create_library_root(value):
+    """Create one new empty library folder and register it transactionally."""
+    target = Path(value).expanduser().resolve()
+    if not target.name or target.name in {".", ".."} or target.exists():
+        raise FileExistsError(f"The library folder already exists: {target}")
+    parent = target.parent
+    if not parent.is_dir():
+        raise NotADirectoryError(f"The parent folder does not exist: {parent}")
+    target.mkdir(parents=False, exist_ok=False)
+    try:
+        add_library_root(target)
+    except Exception:
+        # Only remove the folder created by this command, and only while empty.
+        # The repository helper may already have installed its managed .gitignore.
+        ignore_file = target / ".gitignore"
+        if ignore_file.is_file():
+            try:
+                content = ignore_file.read_text(encoding="utf-8")
+                if "kicad-blocks" in content.casefold():
+                    ignore_file.unlink()
+            except OSError:
+                pass
+        try:
+            target.rmdir()
+        except OSError:
+            pass
+        raise
+    _refresh_library_manager(target)
+
+
+def _change_library_root(value):
+    """Replace one registered folder while preserving default and rollback semantics."""
+    paths = json.loads(value)
+    if not isinstance(paths, list) or len(paths) != 2 or not all(isinstance(item, str) for item in paths):
+        raise ValueError("The replacement command must contain the old and new folder paths.")
+    old_path, new_path = (Path(item).expanduser().resolve() for item in paths)
+    if old_path == new_path:
+        return
+    environment_value = os.environ.get("KICAD_BLOCKS_LIBRARY")
+    environment_root = (
+        Path(environment_value).expanduser().resolve() if environment_value else None
+    )
+    if old_path == environment_root:
+        raise ValueError("The active KICAD_BLOCKS_LIBRARY override cannot be changed here.")
+    if old_path not in plugin.configured_library_roots():
+        raise ValueError(f"This functional-block library is no longer registered: {old_path}")
+    if not new_path.is_dir():
+        raise NotADirectoryError(f"The replacement folder does not exist: {new_path}")
+
+    registered_before = set(plugin.configured_library_roots())
+    was_default = environment_root is None and old_path == plugin.default_library_root()
+    default_changed = False
+    try:
+        add_library_root(new_path)
+        if was_default:
+            set_library_root(new_path)
+            default_changed = True
+        remove_library_root(old_path)
+    except Exception:
+        if default_changed:
+            try:
+                set_library_root(old_path)
+            except (OSError, ValueError):
+                pass
+        if new_path not in registered_before:
+            try:
+                remove_library_root(new_path)
+            except (OSError, ValueError):
+                pass
+        raise
+    _refresh_library_manager(new_path)
+
+
 def on_command(action, value=""):
     """Handle a native menu, search, list or button event on the owning GUI thread.
 
@@ -759,15 +877,35 @@ def on_command(action, value=""):
         elif action == "manage-layout-close":
             _layout_manager_target = None
             _ui.close_layout_manager()
-        elif action == "libraries":
-            _ui.libraries([str(path) for path in plugin.configured_library_roots()])
-        elif action in ("manage-library", "refresh", "add-library", "remove-library", "default-library"):
+        elif action in ("libraries", "manage-library"):
+            _ui.show_library_manager(_library_manager_rows())
+        elif action == "manage-library-add":
+            path = Path(value).expanduser().resolve()
+            add_library_root(path)
+            _refresh_library_manager(path)
+        elif action == "manage-library-create":
+            _create_library_root(value)
+        elif action == "manage-library-change":
+            _change_library_root(value)
+        elif action == "manage-library-unregister":
+            path = Path(value).expanduser().resolve()
+            remove_library_root(path)
+            _refresh_library_manager()
+        elif action == "manage-library-default":
+            path = Path(value).expanduser().resolve()
+            set_library_root(path)
+            _refresh_library_manager(path)
+        elif action == "manage-library-close":
+            _ui.close_library_manager()
+        elif action in ("refresh", "add-library", "remove-library", "default-library"):
             if action == "remove-library":
                 remove_library_root(Path(value))
             elif action in ("add-library", "default-library"):
                 add_library_root(Path(value), make_default=action == "default-library")
             _records[:] = plugin._list_library_records()
-            _search(_ui.show_browser())
+            _search(_library_search_query)
+            if action != "refresh":
+                _refresh_library_manager()
         elif action == "search":
             _search(value)
         elif action == "select":
