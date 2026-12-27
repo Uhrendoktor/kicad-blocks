@@ -54,7 +54,7 @@ def on_editor_created():
     # Older IPC-only tasks are deliberately not surfaced here while their
     # native replacements are being implemented.
     native_schematic_actions = {
-        "manage-library", "create-block", "open-implementation", "configure-instance"
+        "manage-library", "create-block", "open-implementation", "configure-instance", "edit-facade"
     }
     commands = (
         [("place-imported-layout", "Place imported layout", "Move an imported layout at the cursor")]
@@ -768,6 +768,98 @@ def _manage_layout_assign(value):
     )
 
 
+def _manage_facade_geometry():
+    """Edit project-local facade pin geometry using native dialogs only."""
+
+    global _selected
+
+    if _selected is None:
+        _ui.show_browser()
+        raise ValueError("Select a block in the native library browser first.")
+
+    editor = kua.current_editor
+    project_file = editor.path()
+    if not project_file:
+        raise RuntimeError("The active Eeschema project has no saved schematic path.")
+    project_file = str(Path(project_file).expanduser().resolve())
+    project_dir = Path(project_file).parent
+    catalog_path = (
+        project_dir / ".kicad_blocks" / plugin.LIBRARY_CATALOG_NAME
+    )
+    if not catalog_path.is_file():
+        raise FileNotFoundError(
+            "This project has no registered KiCad Blocks facade catalog. "
+            "Place the selected block in this project first, then edit its facade."
+        )
+
+    symbol_name = str(_selected.manifest.get("symbol_name") or "")
+    rows, expected_hash = plugin._facade_pin_geometry_rows(
+        catalog_path, symbol_name
+    )
+    choices = [
+        f"{row['name']}  ·  pin {row['number']}  ·  {row['electrical_type']}"
+        for row in rows
+    ]
+    choices.append("Close")
+
+    while True:
+        index = _ui.choose(
+            f"Facade pins — {_selected.name}",
+            "Choose a pin to edit its position, angle and length:",
+            choices,
+        )
+        if index < 0 or index == len(rows):
+            return
+        if not 0 <= index < len(rows):
+            raise ValueError("Choose a current facade pin from the list.")
+
+        row = rows[index]
+        initial = ", ".join((
+            row["x"], row["y"], row["angle"], row["length"],
+        ))
+        accepted, values = _ui.prompt(
+            f"Pin geometry — {row['name']} ({row['number']})",
+            "Enter X (mm), Y (mm), angle (degrees), and length (mm), "
+            "separated by commas:",
+            initial,
+        )
+        if not accepted:
+            continue
+        parts = [part.strip() for part in str(values).split(",")]
+        if len(parts) != 4:
+            raise ValueError(
+                "Enter exactly four comma-separated numbers: X, Y, angle, length."
+            )
+        try:
+            x_mm, y_mm, angle_degrees, length_mm = (float(part) for part in parts)
+        except ValueError as exc:
+            raise ValueError(
+                "Enter valid numeric values for X, Y, angle and length."
+            ) from exc
+
+        updated = plugin._apply_facade_pin_geometry(
+            catalog_path,
+            symbol_name,
+            row["unit"],
+            row["name"],
+            row["number"],
+            x_mm=x_mm,
+            y_mm=y_mm,
+            angle_degrees=angle_degrees,
+            length_mm=length_mm,
+            expected_sha256=expected_hash,
+        )
+        row["x"] = updated["x"]
+        row["y"] = updated["y"]
+        row["angle"] = updated["angle"]
+        row["length"] = updated["length"]
+        expected_hash = updated["sha256"]
+
+        # KiCad owns the loaded project library cache. Reload it in the bounded
+        # worker rather than making an IPC round-trip from the editor GUI thread.
+        _launch(["reload-facade-library", project_file])
+
+
 def _parameter_details(existing=None):
     """Collect one typed parameter declaration through parented native dialogs."""
 
@@ -1040,6 +1132,8 @@ def on_command(action, value=""):
             _inspector.command(action, value)
         elif action == "manage-implementations":
             _manage_implementations()
+        elif action == "edit-facade":
+            _manage_facade_geometry()
         elif action == "manage-profiles":
             _manage_profiles()
         elif action == "manage-layouts":
