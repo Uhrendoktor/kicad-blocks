@@ -469,13 +469,13 @@ def main() -> None:
                     )
                     changed.append(
                         f"{source_path.relative_to(project_dir)} "
-                        f"(baseline={len(original)} bytes, current={len(current)} bytes):\\n"
-                        + "\\n".join(diff[:100])
+                        f"(baseline={len(original)} bytes, current={len(current)} bytes):\n"
+                        + "\n".join(diff[:100])
                     )
                 if changed:
                     raise AssertionError(
-                        f"Create Block changed original project source files after {stage}:\\n"
-                        + "\\n\\n".join(changed)
+                        f"Create Block changed original project source files after {stage}:\n"
+                        + "\n\n".join(changed)
                     )
 
             # Exercise the native menu's worker, including a second IPC connection
