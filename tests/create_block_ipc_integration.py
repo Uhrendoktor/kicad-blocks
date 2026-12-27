@@ -535,6 +535,9 @@ def main() -> None:
             )
             if component is None:
                 raise AssertionError("KiCad did not persist the Device:R fixture symbol.")
+            # for_sheet() scopes IPC queries but does not navigate the active
+            # canvas. FocusOnItems switches Eeschema to this component's sheet.
+            open_sheet.focus_on_items([component])
             labels = list(open_sheet.get_labels())
             if not labels:
                 raise AssertionError("The live selection fixture has no named labels.")
