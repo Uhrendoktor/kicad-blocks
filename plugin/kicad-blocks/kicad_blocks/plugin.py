@@ -482,8 +482,8 @@ def _selection_fragment(schematic) -> str:
         if _is_empty_selection_error(exc):
             return ""
         raise RuntimeError(
-            "KiCad could not read the selected hierarchical sheet. "
-            "Clear the selection and try again, or select exactly one sheet symbol."
+            "KiCad could not serialize the current schematic selection. "
+            "Save the document and retry, or clear the selection to use the open sheet."
         ) from exc
 
 
