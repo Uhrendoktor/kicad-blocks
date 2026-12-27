@@ -68,6 +68,34 @@ def on_selection_changed():
     _ui.selection(len(items), symbols, len(items) == 1 and items[0].item_class == "SCH_SHEET")
 
 
+def on_canvas_input(event):
+    """Open the native Blocks context menu on schematic right-click.
+
+    The menu operates on the editor's current selection or current sheet. It
+    deliberately does not infer a clicked object from geometric GAL candidates:
+    KUA does not yet expose KiCad's authoritative visible/topmost hit-test.
+    Other events and PCB input continue through KiCad's normal canvas handling.
+    """
+    if _ui is None or kua.current_editor.kind() != kua.EditorKind.schematic:
+        return False
+    if event.event_kind != kua.CanvasEventKind.right_up:
+        return False
+
+    commands = [
+        (
+            "create-block",
+            "Create block from selection or sheet",
+            "Create a library block from the current circuit selection or open sheet.",
+        ),
+        (
+            "manage-library",
+            "Browse and place blocks",
+            "Open the Functional Block Library browser.",
+        ),
+    ]
+    return bool(_ui.popup_context_menu(commands, event.screen_x, event.screen_y))
+
+
 def on_editor_reset():
     """Detach native UI and discard this editor's Python-side record snapshot.
 
