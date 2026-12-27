@@ -376,6 +376,35 @@ void refresh_selection_properties(const KUA_HostApi* host, kua::editor_frame_han
 }
 
 /**
+ * @brief Remove only the Properties rows owned by the Blocks selection summary.
+ *
+ * @details The Properties panel belongs to KiCad and outlives the extension
+ * pane. Remove the extension's unique rows/category before editor reset or
+ * shutdown so a stale selection snapshot is not left visible in the host UI.
+ */
+void clear_selection_properties(const KUA_HostApi* host, kua::editor_frame_handle frame) noexcept
+{
+    kua::properties_client properties(host);
+    const auto panel = properties.panel_for(frame);
+    if (!panel)
+        return;
+    const auto grid = properties.grid_for(*panel);
+    if (!grid)
+        return;
+
+    constexpr const char* rows[] = {
+        "kicad_blocks_selection_count",
+        "kicad_blocks_selection_types",
+        "kicad_blocks_selection_ids",
+        "kicad_blocks_selection_document",
+        "kicad_blocks_selection_sheet",
+    };
+    for (const char* name : rows)
+        (void)properties.remove(*grid, name);
+    (void)properties.remove(*grid, "kicad_blocks_selection");
+}
+
+/**
  * @brief Own one editor's Blocks menu and dockable Functional Block Library pane.
  *
  * @details The editor frame, AUI manager and panel are host-owned resources.
@@ -515,6 +544,7 @@ class Editor final
      */
     void close()
     {
+        clear_selection_properties(host, editor_frame);
         browser.reset();
         if (browser_panel_handle) {
             const kua::aui_client docking(host);
