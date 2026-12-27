@@ -30,7 +30,9 @@ constexpr uint64_t kManagerHandle = 303;
 wxFrame* frame;
 wxAuiManager* dock_manager;
 wxPanel* browser_panel;
+wxPanel* canvas_panel;
 KUA_UiCanvasInputCallback canvas_input_callback{};
+std::int32_t canvas_event_callback_result{-2};
 void* canvas_input_user_data{};
 std::uint64_t canvas_subscription_count{};
 std::uint64_t canvas_unsubscription_count{};
@@ -65,6 +67,26 @@ class PopupDismissTimer final : public wxTimer
     int m_attempts{};
     bool m_fired{};
 };
+
+void on_canvas_right_up(wxMouseEvent& event)
+{
+    if (!canvas_panel || !canvas_input_callback) {
+        event.Skip();
+        return;
+    }
+
+    const wxPoint canvas_position = event.GetPosition();
+    const wxPoint screen_position = canvas_panel->ClientToScreen(canvas_position);
+    KUA_UiCanvasInputEvent snapshot{};
+    snapshot.event_kind = KUA_UI_CANVAS_RIGHT_UP;
+    snapshot.screen_x = screen_position.x;
+    snapshot.screen_y = screen_position.y;
+    snapshot.canvas_x = canvas_position.x;
+    snapshot.canvas_y = canvas_position.y;
+    canvas_event_callback_result = canvas_input_callback(kEditorHandle, &snapshot, canvas_input_user_data);
+    if (canvas_event_callback_result != 1)
+        event.Skip();
+}
 
 std::uint64_t subscribe_canvas_input(std::uint64_t editor_frame, KUA_UiCanvasInputCallback callback, void* user_data)
 {
@@ -254,19 +276,19 @@ void probe(const char* path)
     // Exercise the real wxPopupMenu nested event loop through the KUA callback,
     // embedded Python hook and pybind11 Editor binding. Escape dismisses the
     // popup without dispatching a document-changing command.
-    const wxPoint popup_screen_position = frame->ClientToScreen(wxPoint(160, 120));
-    KUA_UiCanvasInputEvent popup_event{};
-    popup_event.event_kind = KUA_UI_CANVAS_RIGHT_UP;
-    popup_event.screen_x = popup_screen_position.x;
-    popup_event.screen_y = popup_screen_position.y;
-    popup_event.canvas_x = 160;
-    popup_event.canvas_y = 120;
+    // Route a real wx mouse event through the child window's event table. The
+    // test event handler creates the same short-lived KUA input snapshot that
+    // the native canvas host supplies, then calls the packaged Python hook.
+    canvas_event_callback_result = -2;
     PopupDismissTimer popup_dismissal;
     check(popup_dismissal.start(), "Could not schedule native popup dismissal");
-    const std::int32_t popup_consumed =
-        canvas_input_callback(kEditorHandle, &popup_event, canvas_input_user_data);
+    wxMouseEvent popup_event(wxEVT_RIGHT_UP);
+    popup_event.SetEventObject(canvas_panel);
+    popup_event.SetPosition(wxPoint(160, 120));
+    canvas_panel->ProcessWindowEvent(popup_event);
     popup_dismissal.stop();
-    check(popup_consumed == 1, "Blocks did not consume the schematic right-click after opening its popup");
+    check(canvas_event_callback_result == 1,
+          "Blocks did not consume the wx right-up event after opening its popup");
     check(popup_dismissal.fired(), "The native Blocks wxPopupMenu was not opened and dismissed");
 
     check(bar->GetMenuCount() == 1, "Missing menu");
@@ -372,7 +394,11 @@ int main(int argc, char** argv)
     check(argc == 2 && wxEntryStart(argc, argv) && wxTheApp->CallOnInit(), "Cannot start wxWidgets");
     wxInitAllImageHandlers();
     frame = new wxFrame(nullptr, wxID_ANY, "Test editor");
+    frame->SetSize(wxSize(900, 600));
     frame->SetMenuBar(new wxMenuBar);
+    canvas_panel = new wxPanel(frame, wxID_ANY);
+    canvas_panel->SetSize(frame->GetClientSize());
+    canvas_panel->Bind(wxEVT_RIGHT_UP, on_canvas_right_up);
     dock_manager = new wxAuiManager(frame);
     dock_manager->SetManagedWindow(frame);
     frame->Show();
