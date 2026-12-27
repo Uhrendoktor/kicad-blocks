@@ -49,12 +49,14 @@ Do not infer that the full KiCad integration matrix has been run on CPython 3.13
 
 The current KiCad add-on API documentation states that KiCad 9 and 10 support IPC add-ons in PCB Editor only, while KiCad 11 adds IPC add-ons in Schematic Editor. KiCad Blocks needs the Schematic Editor plugin surface, so stable KiCad 10.x is not a usable target for the schematic workflows.
 
-As of **2026-11-14**, the latest stable release announcement is [KiCad 10.0.8, published 2026-10-30](https://www.kicad.org/blog/2026/10/KiCad-10.0.8-Release/). The validated 10.99.0 build is a development nightly, not a stable release. Although the installer accepts KiCad 11.0 or newer version directories, stable KiCad 11 has not yet been validated by this repository's full integration matrix.
+As of **2026-12-27**, the latest stable release is [KiCad 10.0.9, published 2026-12-12](https://www.kicad.org/blog/2026/12/KiCad-10.0.9-Release/). [KiCad 11.0.0 Release Candidate 1](https://www.kicad.org/blog/2026/12/KiCad-Version-11.0.0-Release-Candidate-1-Available/) was published on 2026-12-16 for pre-release testing; the KiCad development team says the stable 11.0 release is planned for early 2027. The validated 10.99.0 build in this repository's full integration suite is a development nightly, not a stable release or evidence of KiCad 11 compatibility. The installer accepting a KiCad 11 version directory does not mean that the release candidate has passed this repository's integration matrix.
 
 Primary references:
 
 - [KiCad IPC API status for add-on developers](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/)
-- [KiCad 10.0.8 release announcement](https://www.kicad.org/blog/2026/10/KiCad-10.0.8-Release/)
+- [KiCad 10.0.9 stable release announcement](https://www.kicad.org/blog/2026/12/KiCad-10.0.9-Release/)
+- [KiCad 11.0.0 Release Candidate 1 announcement](https://www.kicad.org/blog/2026/12/KiCad-Version-11.0.0-Release-Candidate-1-Available/)
+- [KiCad development team's early-2027 release plan](https://www.kicad.org/blog/2026/12/2026-End-of-Year-Fund-Drive-The-Year-Our-Contributors-Doubled/)
 
 ## Platform coverage
 
