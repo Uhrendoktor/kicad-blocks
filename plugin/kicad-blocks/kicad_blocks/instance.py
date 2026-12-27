@@ -133,12 +133,13 @@ def _review_update(client, schematic, item):
     return replacement, digest, changes
 
 
-class StaleInstanceError(RuntimeError):
-    """A worker request no longer matches a resolvable live instance."""
+class StaleInstanceError(ValueError):
+    """A stale worker request, retaining the direct-call ValueError contract."""
 
-    def __init__(self, message, *, snapshot=None):
+    def __init__(self, message, *, snapshot=None, reason="Library changed"):
         super().__init__(message)
         self.snapshot = snapshot
+        self.reason = reason
 
 
 def execute(client, schematic, item, request):
@@ -153,7 +154,8 @@ def execute(client, schematic, item, request):
         # Never leave an old editable schema on screen when the live library
         # entry or its fields can no longer be resolved.
         raise StaleInstanceError(
-            "Library changed or unavailable. Refresh the selected block before editing.",
+            "The symbol or source changed. Refresh before continuing.",
+            reason="Library changed or unavailable",
         ) from exc
 
     expected_identity = request.get("identity")
@@ -165,8 +167,12 @@ def execute(client, schematic, item, request):
         )
         live_identity = current["identity"]
         live_source = live_identity[:3] if isinstance(live_identity, (list, tuple)) else None
-        message = "Library changed" if expected_source != live_source else "Instance changed"
-        raise StaleInstanceError(message, snapshot=current)
+        reason = "Library changed" if expected_source != live_source else "Instance changed"
+        raise StaleInstanceError(
+            "The symbol or source changed. Refresh before continuing.",
+            snapshot=current,
+            reason=reason,
+        )
     if action == "apply":
         if current["missing"] or current["values"].keys() != request["values"].keys():
             raise ValueError("The facade fields no longer match the source. Refresh and check its version.")
