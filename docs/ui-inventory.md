@@ -29,7 +29,7 @@ Legacy compatibility screen. Action buttons track the live Eeschema selection an
   - Open block implementation (`task-hub.action.open-implementation`; behavior asserted)
 - **Edit & maintain**
   - Configure selected instance (`task-hub.action.configure-instance`; behavior asserted)
-  - Edit facade symbol (`task-hub.action.edit-facade`; behavior asserted)
+  - Edit facade pin geometry (`task-hub.action.edit-facade`; behavior asserted)
   - Publish implementation (`task-hub.action.publish-block`; behavior asserted)
   - Make selected instance local (`task-hub.action.make-local-copy`; behavior asserted)
   - Synchronize local copy (`task-hub.action.synchronize-local-copy`; behavior asserted)
