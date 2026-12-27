@@ -13,57 +13,57 @@ Source: plugin/kicad-blocks/kicad_blocks/plugin.py — 49 call sites.
 
 ## Call sites
 
-| Source line | Owning operation | Dialog API | Coverage | Automated evidence |
-|---:|---|---|---|---|
-| 969 | _show_selected_block_configuration.save_configuration | messagebox.showerror | tested | tests/test_instance_configuration_contracts.py |
-| 1501 | _choose_block_layout | simpledialog.askstring | tested | tests/test_dialog_callsite_contracts.py |
-| 1556 | _collect_block_profiles | messagebox.askyesno | tested | tests/test_dialog_callsite_contracts.py |
-| 1566 | _collect_block_profiles | simpledialog.askstring | tested | tests/test_dialog_callsite_contracts.py |
-| 1574 | _collect_block_profiles | messagebox.showwarning | tested | tests/test_dialog_callsite_contracts.py |
-| 1581 | _collect_block_profiles | simpledialog.askstring | tested | tests/test_dialog_callsite_contracts.py |
-| 1593 | _collect_block_profiles | simpledialog.askstring | tested | tests/test_dialog_callsite_contracts.py |
-| 1613 | _collect_block_profiles | simpledialog.askstring | tested | tests/test_dialog_callsite_contracts.py |
-| 1633 | _collect_block_profiles | simpledialog.askstring | tested | tests/test_dialog_callsite_contracts.py |
-| 1661 | _collect_block_profiles | messagebox.askyesno | tested | tests/test_dialog_callsite_contracts.py |
-| 3688 | _ask_layout_details.accept | messagebox.showerror | tested | tests/test_add_pcb_layout_contracts.py |
-| 3696 | _ask_layout_details.accept | messagebox.showerror | tested | tests/test_add_pcb_layout_contracts.py |
-| 3852 | _show_block_layout_editor.add_layout | messagebox.showerror | tested | tests/test_library_and_pcb_manager_contracts.py |
-| 3889 | _show_block_layout_editor.remove_layout | messagebox.askyesno | tested | tests/test_library_and_pcb_manager_contracts.py |
-| 4041 | _show_block_layout_editor.persist_layout_changes | messagebox.showerror | tested | tests/test_library_and_pcb_manager_contracts.py |
-| 4274 | _ask_implementation_details.accept | messagebox.showerror | tested | tests/test_implementation_details_contracts.py |
-| 4287 | _ask_implementation_details.accept | messagebox.showerror | tested | tests/test_implementation_details_contracts.py |
-| 4300 | _ask_implementation_details.accept | messagebox.showerror | tested | tests/test_implementation_details_contracts.py |
-| 4483 | _show_block_variant_editor.add_variant | messagebox.showerror | tested | tests/test_implementation_manager_contracts.py |
-| 4514 | _show_block_variant_editor.edit_variant | messagebox.showerror | tested | tests/test_implementation_manager_contracts.py |
-| 4548 | _show_block_variant_editor.remove_variant | messagebox.askyesno | tested | tests/test_implementation_manager_contracts.py |
-| 4606 | _show_block_variant_editor.persist_variant_changes | messagebox.showerror | tested | tests/test_implementation_manager_contracts.py |
-| 4790 | _show_library_roots_dialog.add_library | messagebox.showerror | tested | tests/test_library_and_pcb_manager_contracts.py |
-| 4798 | _show_library_roots_dialog.create_library | simpledialog.askstring | tested | tests/test_library_and_pcb_manager_contracts.py |
-| 4813 | _show_library_roots_dialog.create_library | messagebox.showerror | tested | tests/test_library_and_pcb_manager_contracts.py |
-| 4830 | _show_library_roots_dialog.create_library | messagebox.showerror | tested | tests/test_library_and_pcb_manager_contracts.py |
-| 4866 | _show_library_roots_dialog.change_library_folder | messagebox.showerror | tested | tests/test_library_and_pcb_manager_contracts.py |
-| 4872 | _show_library_roots_dialog.remove_library | messagebox.askyesno | tested | tests/test_library_and_pcb_manager_contracts.py |
-| 4883 | _show_library_roots_dialog.remove_library | messagebox.showerror | tested | tests/test_library_and_pcb_manager_contracts.py |
-| 4894 | _show_library_roots_dialog.make_default | messagebox.showerror | tested | tests/test_library_and_pcb_manager_contracts.py |
-| 5580 | _show_library_browser.open_implementation | messagebox.showerror | tested | tests/test_library_browser_contracts.py |
-| 5601 | _show_library_browser.open_implementation | messagebox.showerror | tested | tests/test_library_browser_contracts.py |
-| 5639 | _show_library_browser.open_implementation.launch_variant | messagebox.showerror | tested | tests/test_library_browser_contracts.py |
-| 5674 | _show_library_browser.edit_facade | messagebox.showerror | tested | tests/test_library_browser_contracts.py |
-| 5719 | _show_library_browser.manage_layouts | messagebox.showerror | tested | tests/test_library_browser_contracts.py |
-| 5742 | _show_library_browser.edit_variants | messagebox.showerror | tested | tests/test_library_browser_contracts.py |
-| 5804 | _show_library_browser.open_layout.launch_layout | messagebox.showerror | tested | tests/test_library_browser_contracts.py |
-| 6165 | _validate_shared_library | messagebox.showwarning | tested | tests/test_dialog_callsite_contracts.py |
-| 6167 | _validate_shared_library | messagebox.showwarning | tested | tests/test_dialog_callsite_contracts.py |
-| 6491 | _apply_block_pcb_layout | simpledialog.askstring | tested | tests/test_uncovered_dialog_contracts.py |
-| 6507 | _apply_block_pcb_layout | simpledialog.askstring | tested | tests/test_uncovered_dialog_contracts.py |
-| 6523 | _apply_block_pcb_layout | simpledialog.askstring | tested | tests/test_uncovered_dialog_contracts.py |
-| 6569 | _apply_block_pcb_layout | messagebox.askyesno | tested | tests/test_uncovered_dialog_contracts.py |
-| 6630 | _apply_selected_block_pcb_layouts | simpledialog.askstring | tested | tests/test_uncovered_dialog_contracts.py |
-| 6645 | _apply_selected_block_pcb_layouts | simpledialog.askstring | tested | tests/test_uncovered_dialog_contracts.py |
-| 6661 | _apply_selected_block_pcb_layouts | simpledialog.askstring | tested | tests/test_uncovered_dialog_contracts.py |
-| 6715 | _apply_selected_block_pcb_layouts | messagebox.askyesno | tested | tests/test_uncovered_dialog_contracts.py |
-| 7204 | run_action | messagebox.showwarning | tested | tests/test_uncovered_dialog_contracts.py |
-| 7211 | run_action | messagebox.showerror | tested | tests/test_uncovered_dialog_contracts.py |
+| Call site | Coverage | Automated evidence |
+|---|---|---|
+| `_show_selected_block_configuration.save_configuration::messagebox.showerror#1` | tested | tests/test_instance_configuration_contracts.py |
+| `_choose_block_layout::simpledialog.askstring#1` | tested | tests/test_dialog_callsite_contracts.py |
+| `_collect_block_profiles::messagebox.askyesno#1` | tested | tests/test_dialog_callsite_contracts.py |
+| `_collect_block_profiles::simpledialog.askstring#1` | tested | tests/test_dialog_callsite_contracts.py |
+| `_collect_block_profiles::messagebox.showwarning#1` | tested | tests/test_dialog_callsite_contracts.py |
+| `_collect_block_profiles::simpledialog.askstring#2` | tested | tests/test_dialog_callsite_contracts.py |
+| `_collect_block_profiles::simpledialog.askstring#3` | tested | tests/test_dialog_callsite_contracts.py |
+| `_collect_block_profiles::simpledialog.askstring#4` | tested | tests/test_dialog_callsite_contracts.py |
+| `_collect_block_profiles::simpledialog.askstring#5` | tested | tests/test_dialog_callsite_contracts.py |
+| `_collect_block_profiles::messagebox.askyesno#2` | tested | tests/test_dialog_callsite_contracts.py |
+| `_ask_layout_details.accept::messagebox.showerror#1` | tested | tests/test_add_pcb_layout_contracts.py |
+| `_ask_layout_details.accept::messagebox.showerror#2` | tested | tests/test_add_pcb_layout_contracts.py |
+| `_show_block_layout_editor.add_layout::messagebox.showerror#1` | tested | tests/test_library_and_pcb_manager_contracts.py |
+| `_show_block_layout_editor.remove_layout::messagebox.askyesno#1` | tested | tests/test_library_and_pcb_manager_contracts.py |
+| `_show_block_layout_editor.persist_layout_changes::messagebox.showerror#1` | tested | tests/test_library_and_pcb_manager_contracts.py |
+| `_ask_implementation_details.accept::messagebox.showerror#1` | tested | tests/test_implementation_details_contracts.py |
+| `_ask_implementation_details.accept::messagebox.showerror#2` | tested | tests/test_implementation_details_contracts.py |
+| `_ask_implementation_details.accept::messagebox.showerror#3` | tested | tests/test_implementation_details_contracts.py |
+| `_show_block_variant_editor.add_variant::messagebox.showerror#1` | tested | tests/test_implementation_manager_contracts.py |
+| `_show_block_variant_editor.edit_variant::messagebox.showerror#1` | tested | tests/test_implementation_manager_contracts.py |
+| `_show_block_variant_editor.remove_variant::messagebox.askyesno#1` | tested | tests/test_implementation_manager_contracts.py |
+| `_show_block_variant_editor.persist_variant_changes::messagebox.showerror#1` | tested | tests/test_implementation_manager_contracts.py |
+| `_show_library_roots_dialog.add_library::messagebox.showerror#1` | tested | tests/test_library_and_pcb_manager_contracts.py |
+| `_show_library_roots_dialog.create_library::simpledialog.askstring#1` | tested | tests/test_library_and_pcb_manager_contracts.py |
+| `_show_library_roots_dialog.create_library::messagebox.showerror#1` | tested | tests/test_library_and_pcb_manager_contracts.py |
+| `_show_library_roots_dialog.create_library::messagebox.showerror#2` | tested | tests/test_library_and_pcb_manager_contracts.py |
+| `_show_library_roots_dialog.change_library_folder::messagebox.showerror#1` | tested | tests/test_library_and_pcb_manager_contracts.py |
+| `_show_library_roots_dialog.remove_library::messagebox.askyesno#1` | tested | tests/test_library_and_pcb_manager_contracts.py |
+| `_show_library_roots_dialog.remove_library::messagebox.showerror#1` | tested | tests/test_library_and_pcb_manager_contracts.py |
+| `_show_library_roots_dialog.make_default::messagebox.showerror#1` | tested | tests/test_library_and_pcb_manager_contracts.py |
+| `_show_library_browser.open_implementation::messagebox.showerror#1` | tested | tests/test_library_browser_contracts.py |
+| `_show_library_browser.open_implementation::messagebox.showerror#2` | tested | tests/test_library_browser_contracts.py |
+| `_show_library_browser.open_implementation.launch_variant::messagebox.showerror#1` | tested | tests/test_library_browser_contracts.py |
+| `_show_library_browser.edit_facade::messagebox.showerror#1` | tested | tests/test_library_browser_contracts.py |
+| `_show_library_browser.manage_layouts::messagebox.showerror#1` | tested | tests/test_library_browser_contracts.py |
+| `_show_library_browser.edit_variants::messagebox.showerror#1` | tested | tests/test_library_browser_contracts.py |
+| `_show_library_browser.open_layout.launch_layout::messagebox.showerror#1` | tested | tests/test_library_browser_contracts.py |
+| `_validate_shared_library::messagebox.showwarning#1` | tested | tests/test_dialog_callsite_contracts.py |
+| `_validate_shared_library::messagebox.showwarning#2` | tested | tests/test_dialog_callsite_contracts.py |
+| `_apply_block_pcb_layout::simpledialog.askstring#1` | tested | tests/test_uncovered_dialog_contracts.py |
+| `_apply_block_pcb_layout::simpledialog.askstring#2` | tested | tests/test_uncovered_dialog_contracts.py |
+| `_apply_block_pcb_layout::simpledialog.askstring#3` | tested | tests/test_uncovered_dialog_contracts.py |
+| `_apply_block_pcb_layout::messagebox.askyesno#1` | tested | tests/test_uncovered_dialog_contracts.py |
+| `_apply_selected_block_pcb_layouts::simpledialog.askstring#1` | tested | tests/test_uncovered_dialog_contracts.py |
+| `_apply_selected_block_pcb_layouts::simpledialog.askstring#2` | tested | tests/test_uncovered_dialog_contracts.py |
+| `_apply_selected_block_pcb_layouts::simpledialog.askstring#3` | tested | tests/test_uncovered_dialog_contracts.py |
+| `_apply_selected_block_pcb_layouts::messagebox.askyesno#1` | tested | tests/test_uncovered_dialog_contracts.py |
+| `run_action::messagebox.showwarning#1` | tested | tests/test_uncovered_dialog_contracts.py |
+| `run_action::messagebox.showerror#1` | tested | tests/test_uncovered_dialog_contracts.py |
 
 ## Coverage boundaries
 
@@ -125,4 +125,4 @@ Source: plugin/kicad-blocks/kicad_blocks/plugin.py — 49 call sites.
 - Partial means the owning action has tests, but the specific error/confirmation/prompt path is not directly exercised.
 - Uncovered means no direct call-site behavior contract exists yet.
 
-All 49 native message-dialog call sites now have direct result/effect assertions. These in-process tests do not replace native desktop accessibility, OS-specific dialog ownership, or cross-platform rendering checks.
+Desktop accessibility, window ownership and cross-platform rendering require separate checks.

@@ -33,7 +33,9 @@ This page describes exact action names, files, instance fields, parameter syntax
 
 ## Action map
 
-The common Eeschema entry points are separate toolbar actions:
+In the [KUA extension](getting-started.md#what-kicad-loads), the **Blocks** menu exposes the schematic commands. **Browse and place blocks** opens the wxWidgets browser. Choose **Preview and manage** to open the full editor for the selected block. **Open schematic** and **Open PCB** use the adjacent selectors. **Place block** inserts the facade. Configure the placed instance separately.
+
+The IPC integration registers these Eeschema toolbar actions.
 
 | Entry point | Action | Context |
 | --- | --- | --- |
@@ -41,7 +43,7 @@ The common Eeschema entry points are separate toolbar actions:
 | Eeschema toolbar | **Create Block from Sheet** | Select a hierarchical sheet symbol in its parent, or run with no selection from the open sheet. |
 | Eeschema toolbar | **Open Block Implementation** | Select one placed block instance. |
 
-The grouped Task Hub remains available as a legacy compatibility entry point, but it is not the intended workflow. The primary create/place/publish path is available directly from the Eeschema toolbar and the Functional Block Library browser. Other context-sensitive maintenance actions remain available through their existing KiCad action entry points.
+The **KiCad Blocks Tasks** panel groups the remaining IPC commands by workflow. Its actions depend on the active document and selection.
 
 The PCB Editor provides a separate **Place Imported Block Layout** action for a merged board copy that contains imported block groups and a placement sidecar.
 
@@ -215,9 +217,9 @@ Broken manifests are reported as validation errors rather than silently skipped.
 | Default shared library folder | `~/Documents/KiCad/Blocks` |
 | Override for new blocks | `KICAD_BLOCKS_LIBRARY=/path/to/library` |
 | Persisted library preferences | `platformdirs` user config path: Linux `~/.config/kicad-blocks/settings.json`, macOS `~/Library/Application Support/kicad-blocks/settings.json`, Windows `%LOCALAPPDATA%\kicad-blocks\settings.json` |
-| Theme override | `KICAD_BLOCKS_THEME=system`, `light`, or `dark` |
+| Tk dialog appearance | `KICAD_BLOCKS_THEME=system` uses KUA’s wxWidgets appearance when available and light otherwise. Set `light` or `dark` to override it. |
+| IPC worker interpreter | `KICAD_BLOCKS_PYTHON` overrides the build interpreter for worker commands only. |
 | Project-local assets | `<project>/.kicad_blocks/` |
-| Native Place Symbol handoff | KiCad IPC opens the native chooser; choose the generated `KBlocks:<symbol>` entry there |
 
 ## Compatibility
 

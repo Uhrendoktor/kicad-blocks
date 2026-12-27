@@ -129,8 +129,7 @@ def load_catalog(path: Path = CATALOG_PATH) -> dict[str, Any]:
 
 def render_inventory(catalog: dict[str, Any] | None = None) -> str:
     catalog = catalog or load_catalog()
-    calls = discover_dialog_calls()
-    by_id = {item["id"]: item for item in catalog["call_sites"]}
+    calls = catalog["call_sites"]
     counts = {
         status: sum(item["coverage"] == status for item in catalog["call_sites"])
         for status in COVERAGE_LABELS
@@ -151,16 +150,12 @@ def render_inventory(catalog: dict[str, Any] | None = None) -> str:
         "",
         "## Call sites",
         "",
-        "| Source line | Owning operation | Dialog API | Coverage | Automated evidence |",
-        "|---:|---|---|---|---|",
+        "| Call site | Coverage | Automated evidence |",
+        "|---|---|---|",
     ]
-    for call in calls:
-        record = by_id[call["id"]]
+    for record in calls:
         evidence = ", ".join(record.get("evidence", [])) or "—"
-        lines.append(
-            f"| {call['line']} | {call['owner']} | {call['method']} | "
-            f"{record['coverage']} | {evidence} |"
-        )
+        lines.append(f"| `{record['id']}` | {record['coverage']} | {evidence} |")
     lines.extend(["", "## Coverage boundaries", ""])
     for status in ("tested", "partial", "uncovered"):
         selected = [
@@ -181,7 +176,7 @@ def render_inventory(catalog: dict[str, Any] | None = None) -> str:
             "- Partial means the owning action has tests, but the specific error/confirmation/prompt path is not directly exercised.",
             "- Uncovered means no direct call-site behavior contract exists yet.",
             "",
-            f"All {len(calls)} native message-dialog call sites now have direct result/effect assertions. These in-process tests do not replace native desktop accessibility, OS-specific dialog ownership, or cross-platform rendering checks.",
+            "Desktop accessibility, window ownership and cross-platform rendering require separate checks.",
             "",
         ]
     )

@@ -26,7 +26,7 @@ The plugin copies the selected or open sheet and its child schematic files into 
 
 ## 3. Inspect the generated block
 
-Open **Browse and Place Functional Blocks** and select the new entry.
+In KUA, open **Blocks → Browse and place blocks**, select the new entry and choose **Preview and manage**. With the IPC toolbar, open **Browse and Place Functional Blocks** and select the entry.
 
 Review:
 
@@ -43,18 +43,14 @@ The default implementation is the schematic copied from the selected sheet. Open
 1. Open the project that will consume the block.
 2. In Eeschema, choose **Browse and Place Functional Blocks**.
 3. Search for the block name or one of its pin, parameter, or implementation names.
-4. Select the block and choose its variant or profile, if one is defined.
-5. Choose **Place block** or double-click the result.
-6. Confirm the facade in KiCad's native **Choose Symbol** dialog.
-7. Move the symbol to the required location and place it.
-
-The browser minimizes while the native placement tool is active so the Eeschema canvas is visible. After you cancel or complete placement, restore the browser from the taskbar if you want to continue browsing.
+4. Select the block and choose **Place block**. On the tested nightly, Eeschema inserts and selects the facade at the active sheet’s center.
+5. Use Eeschema’s **Move** command to position it.
 
 The project receives or updates a combined `KBlocks` symbol catalog under `.kicad_blocks/`. The shared library remains in its registered location. The implementation schematic is not copied into the parent project.
 
 ## 5. Configure one instance
 
-Select the placed facade and open **KiCad Blocks Tasks → Configure selected instance**.
+Select the placed facade and choose **Configure selected instance** from the **Blocks** menu or **KiCad Blocks Tasks**.
 
 Choose a named profile or set its implementation variant, typed parameter values, and PCB layout. Save the settings. They are written to that placed symbol instance; other instances and the shared library are unchanged.
 

@@ -37,20 +37,12 @@ class VerifyVisualBundleTests(unittest.TestCase):
         manifest = verify_bundle(self.root, self.source_sha)
         self.assertEqual(set(manifest["assets"]), ASSET_NAMES)
 
-    def test_inventory_covers_all_primary_documented_ui_surfaces(self) -> None:
-        expected = {
-            "native-browser-light.png",
-            "native-browser-dark.png",
-            "task-hub-light.png",
-            "task-hub-edit-maintain-light.png",
-            "task-hub-checks-pcb-light.png",
-            "instance-configuration-light.png",
-            "library-browser-light.png",
-            "library-folders-light.png",
-            "implementation-variants-light.png",
-            "facade-editor-light.png",
-        }
-        self.assertTrue(expected.issubset(ASSET_NAMES))
+    def test_gallery_links_every_published_asset(self) -> None:
+        gallery = Path(__file__).resolve().parents[1] / "docs" / "visual-evidence.md"
+        text = gallery.read_text(encoding="utf-8")
+        for name in ASSET_NAMES:
+            with self.subTest(asset=name):
+                self.assertIn(f"/previews/{name}", text)
 
     def test_rejects_stale_source_commit(self) -> None:
         with self.assertRaisesRegex(ValueError, "not checked-out source"):

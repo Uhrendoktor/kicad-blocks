@@ -321,6 +321,9 @@ def _capture_modal(
                 )
             if prepare is not None:
                 prepare(dialog)
+            # Keyboard focus also opens tooltips. Focus the dialog itself so
+            # the exported form is readable without disabling its event handlers.
+            dialog.focus_force()
             dialog.update_idletasks()
             dialog.update()
             _capture_visible_window(
