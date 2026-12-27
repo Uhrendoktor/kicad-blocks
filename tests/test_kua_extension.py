@@ -425,3 +425,136 @@ def test_native_implementation_manager_adds_variant_with_native_dialogs(monkeypa
     )
     ui.error.assert_not_called()
     browser["on_editor_reset"]()
+
+
+def test_native_pcb_layout_manager_adds_existing_board_for_variant(monkeypatch, tmp_path):
+    root = tmp_path / "Power stages"
+    implementation = tmp_path / "low_power.kicad_sch"
+    implementation.write_text("(kicad_sch)", encoding="utf-8")
+    board = tmp_path / "Compact.kicad_pcb"
+    board.write_text("(kicad_pcb)", encoding="utf-8")
+    block = create_block(
+        root,
+        "Buck",
+        parse_pins("VIN:input, VOUT:output"),
+        variant_files=[{"value": "low_power", "path": implementation}],
+    )
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [root])
+    editor = SimpleNamespace(kind=lambda: "pcb", selection=list)
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    ui.choose.side_effect = [0, 1, 1, 5]
+    ui.prompt.return_value = (True, "Compact")
+    ui.file_dialog.return_value = str(board)
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+    browser["_select"](block)
+    command, _menu = native.Editor.call_args.args
+    command("manage-layouts")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert manifest["default_layout"] == "compact"
+    assert manifest["layouts"] == [{
+        "id": "compact",
+        "name": "Compact",
+        "file": "layout_compact.kicad_pcb",
+        "project_file": None,
+        "implementations": ["low_power"],
+    }]
+    assert manifest["variants"][0]["layout_id"] == "compact"
+    assert (block.path / "layout_compact.kicad_pcb").read_bytes() == board.read_bytes()
+    assert board.read_text(encoding="utf-8") == "(kicad_pcb)"
+    ui.file_dialog.assert_called_once_with(
+        "Choose PCB layout",
+        "KiCad PCB files (*.kicad_pcb)|*.kicad_pcb",
+        "",
+    )
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+def test_native_pcb_layout_manager_reassigns_and_removes_layout_safely(monkeypatch, tmp_path):
+    root = tmp_path / "Power stages"
+    implementation = tmp_path / "alternate.kicad_sch"
+    implementation.write_text("(kicad_sch)", encoding="utf-8")
+    compact = tmp_path / "Compact.kicad_pcb"
+    dense = tmp_path / "Dense.kicad_pcb"
+    compact.write_text("(kicad_pcb (general (thickness 1.6)))", encoding="utf-8")
+    dense.write_text("(kicad_pcb (general (thickness 1.6)))", encoding="utf-8")
+    block = create_block(
+        root,
+        "Buck",
+        parse_pins("VIN:input, VOUT:output"),
+        variant_files=[{"value": "alternate", "path": implementation}],
+        layout_files=[
+            {"id": "compact", "name": "Compact", "path": compact},
+            {"id": "dense", "name": "Dense", "path": dense},
+        ],
+    )
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [root])
+    editor = SimpleNamespace(kind=lambda: "pcb", selection=list)
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    ui.choose.side_effect = [2, 0, 1, 4, 0, 5]
+    ui.confirm.return_value = True
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+    browser["_select"](block)
+    command, _menu = native.Editor.call_args.args
+    command("manage-layouts")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert [item["id"] for item in manifest["layouts"]] == ["dense"]
+    assert manifest["default_layout"] == "dense"
+    assert manifest["variants"][0]["layout_id"] == "dense"
+    assert (block.path / "layout_dense.kicad_pcb").is_file()
+    assert not (block.path / "layout_compact.kicad_pcb").exists()
+    ui.confirm.assert_called_once()
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+def test_native_pcb_layout_manager_cancel_leaves_manifest_unchanged(monkeypatch, tmp_path):
+    root = tmp_path / "Power stages"
+    block = create_block(root, "Buck", parse_pins("VIN:input, VOUT:output"))
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [root])
+    editor = SimpleNamespace(kind=lambda: "pcb", selection=list)
+    kinds = SimpleNamespace(schematic="sch", pcb="pcb")
+    monkeypatch.setitem(
+        sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
+    )
+
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    ui.choose.side_effect = [0, -1, -1]
+    browser["initialize"](native)
+    browser["on_editor_created"]()
+    browser["_select"](block)
+    command, _menu = native.Editor.call_args.args
+    command("manage-layouts")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert manifest["layouts"] == []
+    assert manifest["default_layout"] is None
+    assert manifest["revision"] == block.manifest["revision"]
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()

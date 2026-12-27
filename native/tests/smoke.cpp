@@ -425,6 +425,8 @@ void probe(const char* path)
     auto* implementations = wxWindow::FindWindowByName("kicad.blocks.manage-implementations", panel);
     check(implementations && implementations->IsEnabled(),
           "Missing native implementation manager button");
+    auto* pcb_layouts = wxWindow::FindWindowByName("kicad.blocks.manage-layouts", panel);
+    check(pcb_layouts && pcb_layouts->IsEnabled(), "Missing native PCB layout manager button");
     properties_panel = new wxPanel(frame);
     auto* layout = new wxBoxSizer(wxVERTICAL);
     auto* grid = new wxPropertyGrid(properties_panel, wxID_ANY);

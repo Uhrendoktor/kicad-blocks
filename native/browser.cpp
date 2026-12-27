@@ -103,6 +103,7 @@ struct Browser final
     wxWeakRef<wxButton> open;
     wxWeakRef<wxButton> board;
     wxWeakRef<wxButton> manage;
+    wxWeakRef<wxButton> manage_layouts;
     wxWeakRef<wxButton> publish;
     wxWeakRef<wxButton> place;
 
@@ -176,6 +177,11 @@ struct Browser final
                             send("manage-implementations", "");
                         });
         manage->SetName("kicad.blocks.manage-implementations");
+        manage_layouts = button(management, "PCB Layouts…",
+                                "Add, assign, open or remove stored PCB layouts", [send] {
+                                    send("manage-layouts", "");
+                                });
+        manage_layouts->SetName("kicad.blocks.manage-layouts");
 
         auto* actions = row();
         publish = button(actions, "Publish…", "Publish changes and refresh compatible instances", [send] {
@@ -242,6 +248,8 @@ struct Browser final
         if (auto* control = board.get())
             control->Enable(has_boards);
         if (auto* control = manage.get())
+            control->Enable(has_implementations);
+        if (auto* control = manage_layouts.get())
             control->Enable(has_implementations);
         if (auto* control = place.get())
             control->Enable(has_implementations);
