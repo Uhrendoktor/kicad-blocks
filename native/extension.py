@@ -18,11 +18,22 @@ _selected = None
 
 
 def initialize(native):
+    """Retain this interpreter's plugin-specific native binding module.
+
+    KUA calls initialize before publishing an editor context. Do not retain an
+    Editor instance here: that object belongs to a particular editor lifecycle.
+    """
     global _native
     _native = native
 
 
 def on_editor_created():
+    """Create the native menu for one supported Eeschema/PCB editor session.
+
+    KUA calls this on the editor GUI thread after the current editor context is
+    published. Menu labels and action IDs come from the existing Python action
+    catalog; the native binding owns the wxWidgets controls.
+    """
     global _ui
     kind = kua.current_editor.kind()
     if kind not in (kua.EditorKind.schematic, kua.EditorKind.pcb):
@@ -40,6 +51,12 @@ def on_editor_created():
 
 
 def on_selection_changed():
+    """Refresh menu enablement from the current copied selection snapshot.
+
+    KUA coalesces native selection notifications. The counts passed to C++ are
+    presentation hints only; the worker independently verifies item UUIDs
+    against the live document before performing an operation.
+    """
     if _ui is None:
         return
     editor = kua.current_editor
@@ -49,6 +66,11 @@ def on_selection_changed():
 
 
 def on_editor_reset():
+    """Close editor-owned UI and discard record references before context reset.
+
+    This hook must remain safe after partial on_editor_created execution; the
+    KUA runtime also invokes it as rollback when editor creation fails.
+    """
     global _ui, _selected
     if _ui is not None:
         _ui.close()
@@ -62,6 +84,11 @@ shutdown = on_editor_reset
 
 
 def _select(record):
+    """Select a Python-owned catalog record and send only copied display data.
+
+    The record remains owned by the repository layer. The native browser never
+    receives a manifest object, filesystem handle or KiCad object pointer.
+    """
     global _selected
     _selected = record
     if record is None:
@@ -79,6 +106,7 @@ def _select(record):
 
 
 def _search(query):
+    """Filter cached library records and preserve the preferred selection."""
     _visible[:] = plugin._filter_library_records(_records, query)
     selected = plugin._preferred_library_selection(_visible, _selected)
     _ui.results([f"{r.name}  ·  {r.path.parent.name}" for r in _visible],
@@ -87,7 +115,12 @@ def _search(query):
 
 
 def on_command(action, value=""):
-    """Handle a native menu, search, list or button event on the owning GUI thread."""
+    """Handle a native menu, search, list or button event on the owning GUI thread.
+
+    The native layer sends semantic action IDs and copied strings. Synchronous
+    errors are shown at this UI boundary; longer editor operations are handed
+    to the one-shot worker rather than blocking the event loop.
+    """
     if _ui is None:
         return
     try:
@@ -109,6 +142,12 @@ def on_command(action, value=""):
 
 
 def _dispatch(action, value):
+    """Snapshot document, sheet, selection and block identity for one worker.
+
+    Only absolute paths, copied UUIDs and the selected block's folder, ID and
+    revision cross the process boundary. ipc_worker reopens the official KiCad
+    IPC client and verifies those values again before changing data.
+    """
     editor = kua.current_editor
     path = editor.path()
     if not path or not Path(path).is_absolute():
