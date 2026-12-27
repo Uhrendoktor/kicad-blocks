@@ -639,6 +639,12 @@ def _parse_netclass_bus_group(pattern: str) -> list[str] | None:
                 token.append(char)
                 index += 1
             continue
+        # CTX_NETNAME encodes literal path separators as {slash}. Keep
+        # that token opaque; it is not a nested bus-group delimiter.
+        if pattern.startswith("{slash}", index):
+            token.extend("{slash}")
+            index += len("{slash}")
+            continue
         if char == "{":
             if index > 0 and pattern[index - 1] in "_^~":
                 brace_nesting += 1
@@ -686,6 +692,11 @@ def _expand_netclass_bus_pattern(pattern: str, *, _depth: int = 0) -> list[str] 
                 return None
             expanded.extend(expansion)
         return expanded
+
+    # KiCad's CTX_NETNAME slash token is literal net-name text, not a
+    # bus-group delimiter when encountered during recursive expansion.
+    if "{slash}" in pattern:
+        return [pattern]
 
     if not any(char in pattern for char in "[]{}"):
         return [pattern.replace(r"\ ", " ")]

@@ -349,6 +349,10 @@ class PCBNetRewriteTests(unittest.TestCase):
             _expand_netclass_bus_pattern("BUS{NET/A,NET/B}"),
             ["NET{slash}A", "NET{slash}B"],
         )
+        self.assertEqual(
+            _expand_netclass_bus_pattern("NET{slash}A"),
+            ["NET{slash}A"],
+        )
 
     def test_bus_vector_preserves_kicad_formatting(self):
         self.assertEqual(
