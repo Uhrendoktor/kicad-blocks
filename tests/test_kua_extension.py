@@ -758,7 +758,7 @@ def test_native_library_manager_add_create_change_default_and_unregister(monkeyp
     monkeypatch.setattr(plugin, "configured_library_roots", lambda: list(roots))
     monkeypatch.setattr(plugin, "default_library_root", lambda: default[0])
     monkeypatch.setattr(plugin, "list_blocks", lambda _path: [])
-    monkeypatch.setattr(plugin, "_list_library_records", lambda: [])
+    monkeypatch.setattr(plugin, "_list_library_records", list)
     added = []
     removed = []
 
@@ -889,7 +889,7 @@ def test_native_library_manager_create_validation_and_registration_rollback(monk
     monkeypatch.setattr(plugin, "configured_library_roots", lambda: [root])
     monkeypatch.setattr(plugin, "default_library_root", lambda: root)
     monkeypatch.setattr(plugin, "list_blocks", lambda _path: [])
-    monkeypatch.setattr(plugin, "_list_library_records", lambda: [])
+    monkeypatch.setattr(plugin, "_list_library_records", list)
     editor = SimpleNamespace(kind=lambda: "sch", selection=list)
     kinds = SimpleNamespace(schematic="sch", pcb="pcb")
     monkeypatch.setitem(
@@ -940,7 +940,7 @@ def test_native_library_manager_change_folder_rolls_back_partial_default_update(
     monkeypatch.setattr(plugin, "configured_library_roots", lambda: list(roots))
     monkeypatch.setattr(plugin, "default_library_root", lambda: default[0])
     monkeypatch.setattr(plugin, "list_blocks", lambda _path: [])
-    monkeypatch.setattr(plugin, "_list_library_records", lambda: [])
+    monkeypatch.setattr(plugin, "_list_library_records", list)
     removed = []
 
     def add_root(path, *, make_default=False):
