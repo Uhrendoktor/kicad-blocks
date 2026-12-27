@@ -326,20 +326,21 @@ void refresh_selection_properties(const KUA_HostApi* host, kua::editor_frame_han
             item_ids.reserve(selection->size());
             std::string first_document;
             std::string first_sheet;
+            bool first_item = true;
             bool multiple_documents = false;
             bool multiple_sheets = false;
             for (const auto& item : *selection) {
                 ++type_counts[item.class_name.empty() ? "Unknown" : item.class_name];
                 if (item_ids.size() < 8)
                     item_ids.push_back(item.item.uuid);
-                if (first_document.empty())
+                if (first_item) {
                     first_document = item.item.scope.document_uuid;
-                else if (first_document != item.item.scope.document_uuid)
-                    multiple_documents = true;
-                if (first_sheet.empty())
                     first_sheet = item.item.scope.sheet_path;
-                else if (first_sheet != item.item.scope.sheet_path)
-                    multiple_sheets = true;
+                    first_item = false;
+                } else {
+                    multiple_documents = multiple_documents || first_document != item.item.scope.document_uuid;
+                    multiple_sheets = multiple_sheets || first_sheet != item.item.scope.sheet_path;
+                }
             }
 
             if (!selection->empty()) {
