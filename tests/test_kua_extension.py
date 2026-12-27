@@ -281,6 +281,14 @@ def test_property_grid_worker_rows_cache_only_declared_edit_schema(monkeypatch):
                 "editable": True,
             },
             {
+                "field_name": plugin.LAYOUT_FIELD_NAME,
+                "label": "PCB layout",
+                "value": "compact",
+                "kind": "layout",
+                "choices": ["compact", "dense"],
+                "editable": True,
+            },
+            {
                 "field_name": plugin.parameter_field_name("frequency"),
                 "label": "Parameter · Frequency",
                 "value": "250",
@@ -298,19 +306,20 @@ def test_property_grid_worker_rows_cache_only_declared_edit_schema(monkeypatch):
     payload["fields"].pop()
 
     rows = browser["_worker_result_rows"](payload)
-    assert len(rows) == 4
+    assert len(rows) == 5
     schema = browser["_properties_schema"]
-    variant_row = next(name for name, *_ in rows if name.startswith("kicad_blocks_cfg_field_"))
-    parameter_row = next(
-        name for name, *_ in rows
-        if name.startswith("kicad_blocks_cfg_field_") and name != variant_row
-    )
+    variant_row = next(name for name, *_ in rows if schema.get(name, {}).get("kind") == "variant")
+    layout_row = next(name for name, *_ in rows if schema.get(name, {}).get("kind") == "layout")
+    parameter_row = next(name for name, *_ in rows if schema.get(name, {}).get("kind") == "parameter")
     assert browser["_validate_property_change"](variant_row, "high") is True
+    assert browser["_validate_property_change"](variant_row, "") is True
     assert browser["_validate_property_change"](variant_row, "missing") is False
+    assert browser["_validate_property_change"](layout_row, "dense") is True
+    assert browser["_validate_property_change"](layout_row, "") is False
     assert browser["_validate_property_change"](parameter_row, "300") is True
     assert browser["_validate_property_change"](parameter_row, "not-an-integer") is False
     assert browser["_validate_property_change"](parameter_row, "1\\n2") is False
-    assert set(schema) == {variant_row, parameter_row}
+    assert set(schema) == {variant_row, layout_row, parameter_row}
 
 
 def test_instance_configuration_worker_result_is_bounded_and_request_scoped(monkeypatch, tmp_path):

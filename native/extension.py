@@ -95,7 +95,7 @@ def _validate_property_change(property_name, proposed_value):
     choices = schema.get("choices", [])
     if kind in {"variant", "profile", "layout"}:
         if value == "":
-            return True
+            return kind in {"variant", "profile"}
         return isinstance(choices, list) and value.casefold() in {
             item.casefold() for item in choices if isinstance(item, str)
         }
