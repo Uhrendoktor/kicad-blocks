@@ -15,8 +15,10 @@
  * @see native/ipc_worker.py
  */
 
+#include <kicad_unstable_api/aui_client.hpp>
 #include <kicad_unstable_api/kua.hpp>
 #include <kicad_unstable_api/native_editor.hpp>
+#include <kicad_unstable_api/window_client.hpp>
 #include <pybind11/stl.h>
 
 #include <wx/artprov.h>
@@ -139,8 +141,9 @@ struct Browser final
         variants = new wxChoice(parent, wxID_ANY);
         variants->SetToolTip("Circuit implementation to open");
         assets->Add(variants.get(), 1, wxALIGN_CENTER_VERTICAL);
-        open = button(assets, "Open schematic", "Open the selected implementation", [this, send] {
-            auto* choice = variants.get();
+        const wxWeakRef<wxChoice> implementation_choice = variants;
+        open = button(assets, "Open schematic", "Open the selected implementation", [implementation_choice, send] {
+            auto* choice = implementation_choice.get();
             if (!choice)
                 return;
             send("implementation",
@@ -149,9 +152,9 @@ struct Browser final
         layouts = new wxChoice(parent, wxID_ANY);
         layouts->SetToolTip("Stored PCB layout to open");
         assets->Add(layouts.get(), 1, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
-        board = button(assets, "Open PCB", "Open the selected stored layout", [this, send] {
-            auto* choice = layouts.get();
-            if (choice)
+        const wxWeakRef<wxChoice> layout_choice = layouts;
+        board = button(assets, "Open PCB", "Open the selected stored layout", [layout_choice, send] {
+            if (auto* choice = layout_choice.get())
                 send("layout", std::to_string(choice->GetSelection()));
         });
 
@@ -240,6 +243,45 @@ struct Browser final
  * browser pane has a stable AUI name so KiCad can retain its docking state.
  * Python callbacks are resolved by module/name into the owning subinterpreter.
  */
+/**
+ * @brief Check whether a live AUI manager still contains a window pane.
+ *
+ * @details Pane indices are transient. Enumerate the current manager snapshot
+ * and compare opaque KUA window handles rather than retaining a pane index.
+ */
+bool aui_contains_window(const kua::aui_client& docking, kua::aui_manager_handle manager,
+                         kua::window_handle window)
+{
+    const auto count = docking.pane_count(manager);
+    if (!count)
+        return false;
+    for (std::uint32_t index = 0; index < *count; ++index) {
+        const auto pane = docking.pane_window(manager, index);
+        if (pane && *pane == window)
+            return true;
+    }
+    return false;
+}
+
+/**
+ * @brief Detach a panel before destroying its KUA-tracked native window.
+ *
+ * @details If a failed detach still leaves the window in a live AUI manager,
+ * keep the child alive rather than leave the manager with a dangling pointer.
+ * The editor frame remains the final owner and will reclaim its child tree.
+ */
+void detach_and_destroy_panel(const kua::aui_client& docking, const kua::window_client& windows,
+                              kua::aui_manager_handle manager, kua::window_handle window)
+{
+    const auto detached = docking.detach_pane(manager, window);
+    if (detached == kua::aui_operation_result::applied)
+        (void)docking.update(manager);
+    else if (detached == kua::aui_operation_result::error && aui_contains_window(docking, manager, window))
+        return;
+
+    (void)windows.destroy(window);
+}
+
 class Editor final
 {
     wxWeakRef<wxFrame> frame;
@@ -307,9 +349,7 @@ class Editor final
         }
 
         auto cleanup = [&] {
-            (void)docking.detach_pane(*manager, *panel_handle);
-            (void)docking.update(*manager);
-            (void)windows.destroy(*panel_handle);
+            detach_and_destroy_panel(docking, windows, *manager, *panel_handle);
         };
         if (docking.update(*manager) != kua::aui_operation_result::applied) {
             cleanup();
@@ -376,12 +416,12 @@ class Editor final
     {
         browser.reset();
         if (browser_panel_handle) {
-            kua::aui_client docking(host);
-            if (browser_manager &&
-                docking.detach_pane(browser_manager, browser_panel_handle) == kua::aui_operation_result::applied)
-                (void)docking.update(browser_manager);
-            kua::window_client windows(host);
-            (void)windows.destroy(browser_panel_handle);
+            const kua::aui_client docking(host);
+            const kua::window_client windows(host);
+            if (browser_manager)
+                detach_and_destroy_panel(docking, windows, browser_manager, browser_panel_handle);
+            else
+                (void)windows.destroy(browser_panel_handle);
         }
         browser_panel_handle = {};
         browser_manager = {};

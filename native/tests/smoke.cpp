@@ -26,6 +26,7 @@ constexpr uint64_t kManagerHandle = 303;
 
 wxFrame* frame;
 wxPanel* browser_panel;
+int pane_add_count;
 
 void check(bool ok, const char* message)
 {
@@ -84,7 +85,10 @@ int32_t aui_add_pane(uint64_t manager, uint64_t window, const KUA_AuiPaneOptions
         !options->name || std::string(options->name) != "kicad_blocks.functional_block_library" ||
         options->direction != KUA_AUI_LEFT || (options->flags & KUA_AUI_DOCKABLE) == 0)
         return -1;
+    if (pane_add_count != 0)
+        return -1;
     frame->GetSizer()->Add(browser_panel, 1, wxEXPAND);
+    ++pane_add_count;
     return 1;
 }
 
@@ -92,7 +96,10 @@ int32_t aui_detach_pane(uint64_t manager, uint64_t window)
 {
     if (manager != kManagerHandle || window != kPanelHandle || !browser_panel)
         return -1;
-    return frame->GetSizer()->Detach(browser_panel) ? 1 : 0;
+    if (!frame->GetSizer()->Detach(browser_panel))
+        return 0;
+    --pane_add_count;
+    return 1;
 }
 
 int32_t aui_show_pane(uint64_t manager, uint64_t window, int32_t shown)
@@ -166,6 +173,15 @@ void probe(const char* path)
     auto* panel = wxWindow::FindWindowByName("kicad.blocks.library", frame);
     check(panel && panel == browser_panel && panel->IsShown(), "Missing dockable browser panel");
     check(frame->GetSizer()->GetItem(panel) != nullptr, "Browser panel was not attached to the editor layout");
+    check(pane_add_count == 1, "Browser pane was not added exactly once");
+
+    check(aui_show_pane(kManagerHandle, kPanelHandle, 0) == 1 && !panel->IsShown(),
+          "Browser pane did not hide");
+    wxCommandEvent restoreClick(wxEVT_MENU, id);
+    menu->GetEventHandler()->ProcessEvent(restoreClick);
+    wxYield();
+    check(browser_panel == panel && panel->IsShown(), "Blocks menu did not restore the same hidden browser pane");
+    check(pane_add_count == 1, "Restoring the browser created a duplicate AUI pane");
 
     const KUA_EditorContext symbol{KUA_EDITOR_SYMBOL_EDITOR, 303};
     plugin.editor(plugin.instance, &symbol);
@@ -224,6 +240,7 @@ int main(int argc, char** argv)
     check(argc == 2 && wxEntryStart(argc, argv) && wxTheApp->CallOnInit(), "Cannot start wxWidgets");
     wxInitAllImageHandlers();
     frame = new wxFrame(nullptr, wxID_ANY, "Test editor");
+    pane_add_count = 0;
     frame->SetMenuBar(new wxMenuBar);
     frame->SetSizer(new wxBoxSizer(wxVERTICAL));
     frame->Show();
