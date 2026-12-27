@@ -24,6 +24,10 @@ _records = []
 _visible = []
 _selected = None
 _properties_request = None
+_properties_context = None
+_properties_schema = {}
+_properties_last_rows = []
+_configuration_write_pending = False
 
 
 def initialize(native):
@@ -59,9 +63,43 @@ def on_editor_created():
     on_selection_changed()
 
 
-def on_property_changing(property_name, proposed_value):
-    """Fail closed until the validated asynchronous write path is enabled."""
+def _validate_property_change(property_name, proposed_value):
+    """Validate a proposed PropertyGrid value using only the cached block schema."""
+    if _configuration_write_pending or _properties_context is None:
+        return False
+    schema = _properties_schema.get(property_name)
+    if not schema or not isinstance(proposed_value, str):
+        return False
+    value = proposed_value.strip()
+    if len(value.encode("utf-8")) > 512 or "\n" in value or "\r" in value:
+        return False
+
+    kind = schema.get("kind")
+    choices = schema.get("choices", [])
+    if kind in {"variant", "profile", "layout"}:
+        if value == "":
+            return True
+        return isinstance(choices, list) and value.casefold() in {
+            item.casefold() for item in choices if isinstance(item, str)
+        }
+    if kind == "parameter":
+        parameter = schema.get("parameter")
+        if not isinstance(parameter, dict) or parameter.get("name") != schema.get("parameter_name"):
+            return False
+        try:
+            plugin.resolve_parameter_values([parameter], {parameter["name"]: value})
+        except (TypeError, ValueError):
+            return False
+        return True
     return False
+
+
+def on_property_changing(property_name, proposed_value):
+    """Synchronously veto values that do not match the cached manifest schema."""
+    try:
+        return _validate_property_change(property_name, proposed_value)
+    except Exception:  # noqa: BLE001 - malformed PropertyGrid input must fail closed.
+        return False
 
 
 def _start_instance_configuration_read(editor, item):
@@ -104,6 +142,7 @@ def _start_instance_configuration_read(editor, item):
         str(output_path),
     ]
     _properties_request = {
+        "kind": "read",
         "request_id": request_id,
         "document_path": str(Path(path).resolve()),
         "document_uuid": str(document_uuid),
@@ -123,8 +162,10 @@ def _start_instance_configuration_read(editor, item):
 
 
 def _worker_result_rows(payload):
-    """Validate a copied worker snapshot and turn it into safe PropertyGrid rows."""
+    """Validate copied field metadata and build bounded PropertyGrid rows."""
+    global _properties_schema, _properties_last_rows
     rows = []
+    schema_rows = {}
     fields = payload.get("fields")
     if not isinstance(fields, list) or len(fields) > 62:
         raise ValueError("The configuration worker returned an invalid field list.")
@@ -146,8 +187,45 @@ def _worker_result_rows(payload):
             raise ValueError("The configuration worker returned an undeclared Blocks field.")
         if len(field_name) > 96 or not label or len(label) > 256 or len(value.encode("utf-8")) > 8192:
             raise ValueError("The configuration worker returned a field outside the supported bounds.")
+
+        kind = field.get("kind")
+        editable = field.get("editable") is True
+        choices = field.get("choices", [])
+        parameter = field.get("parameter")
+        parameter_name = ""
+        if kind in {"variant", "profile", "layout"}:
+            if not isinstance(choices, list) or len(choices) > 128 or any(
+                not isinstance(item, str) or not item or len(item) > 256 for item in choices
+            ):
+                raise ValueError("The configuration worker returned invalid enum choices.")
+            editable = editable and bool(choices)
+        elif kind == "parameter":
+            if not isinstance(parameter, dict):
+                raise ValueError("The configuration worker returned an invalid parameter schema.")
+            parameter_name = str(parameter.get("name", ""))
+            parameter_type = str(parameter.get("type", "string"))
+            if (
+                not parameter_name
+                or field_name != plugin.parameter_field_name(parameter_name)
+                or parameter_type not in {"string", "number", "integer", "boolean"}
+            ):
+                raise ValueError("The configuration worker returned an invalid typed parameter schema.")
+            if len(str(parameter.get("default", ""))) > 512:
+                raise ValueError("The configuration worker returned an oversized parameter default.")
+        else:
+            editable = False
+
         digest = hashlib.sha256(field_name.encode("utf-8")).hexdigest()[:20]
-        rows.append((f"kicad_blocks_cfg_field_{digest}", label, value, True))
+        property_name = f"kicad_blocks_cfg_field_{digest}"
+        rows.append((property_name, label, value, not editable))
+        if editable:
+            schema_rows[property_name] = {
+                "field_name": field_name,
+                "kind": kind,
+                "choices": list(choices) if isinstance(choices, list) else [],
+                "parameter": dict(parameter) if isinstance(parameter, dict) else None,
+                "parameter_name": parameter_name,
+            }
 
     block_name = payload.get("block_name")
     block_id = payload.get("block_id")
@@ -164,6 +242,9 @@ def _worker_result_rows(payload):
             "This block has no declared variant, profile, layout or parameter fields.",
             True,
         ))
+
+    _properties_schema = schema_rows
+    _properties_last_rows = list(rows)
     return rows
 
 
