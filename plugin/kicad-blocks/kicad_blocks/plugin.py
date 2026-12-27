@@ -1911,30 +1911,30 @@ def _create_and_place(
     base_name = " ".join(
         base_name_stem.replace("_", " ").replace("-", " ").split()
     ).title() or "Functional Block"
-    existing_names = {
-        str(item.name).casefold()
-        for item in _list_library_records([Path(root)])
-    }
-    name = base_name
-    suffix = 2
-    while name.casefold() in existing_names:
-        name = f"{base_name} ({suffix})"
-        suffix += 1
-    description = ""
-
-    # Registration can fail after the block has been written (for example, if
-    # the existing project's sym-lib-table is malformed). Snapshot the two
-    # project-side registration files before creation so the operation can be
-    # rolled back without leaving a block folder or dangling catalog entry.
-    project_registration_files = (
-        Path(project_dir) / ".kicad_blocks" / LIBRARY_CATALOG_NAME,
-        Path(project_dir) / "sym-lib-table",
-    )
-    previous_registration_files = {
-        path: path.read_bytes() if path.is_file() else None
-        for path in project_registration_files
-    }
     try:
+        existing_names = {
+            str(item.name).casefold()
+            for item in _list_library_records([Path(root)])
+        }
+        name = base_name
+        suffix = 2
+        while name.casefold() in existing_names:
+            name = f"{base_name} ({suffix})"
+            suffix += 1
+        description = ""
+
+        # Registration can fail after the block has been written (for example, if
+        # the existing project's sym-lib-table is malformed). Snapshot the two
+        # project-side registration files before creation so the operation can be
+        # rolled back without leaving a block folder or dangling catalog entry.
+        project_registration_files = (
+            Path(project_dir) / ".kicad_blocks" / LIBRARY_CATALOG_NAME,
+            Path(project_dir) / "sym-lib-table",
+        )
+        previous_registration_files = {
+            path: path.read_bytes() if path.is_file() else None
+            for path in project_registration_files
+        }
         record = create_block(
             root,
             name,
