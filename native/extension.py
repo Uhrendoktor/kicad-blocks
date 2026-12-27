@@ -24,6 +24,7 @@ _records = []
 _visible = []
 _selected = None
 _workers = []
+_layout_manager_target = None
 _WORKER_RESULT_LIMIT = 64 * 1024
 _WORKER_TIMEOUT_SECONDS = 120
 
@@ -164,7 +165,8 @@ def on_editor_reset():
     binding detaches and destroys its AUI pane before the host reclaims the
     editor's child-window tree.
     """
-    global _ui, _selected, _inspector
+    global _ui, _selected, _inspector, _layout_manager_target
+    _layout_manager_target = None
     if _inspector:
         _inspector.close()
         _inspector = None
@@ -225,6 +227,340 @@ def _save_implementation_variants(record, variants, default_variant):
     path = record.path
     plugin._save_block_variants(record, variants, default_variant=default_variant)
     return _refresh_selected_record(path)
+
+
+def _layout_manager_state(record):
+    """Build the existing layout/implementation mapping used by the legacy manager."""
+
+    from kicad_blocks.model import slugify
+
+    layouts = [dict(item) for item in plugin._layout_choices(record)]
+    for item in layouts:
+        item["id"] = str(
+            item.get("id")
+            or slugify(str(item.get("name") or Path(item["file"]).stem))
+        ).casefold()
+
+    default_layout_id = str(record.manifest.get("default_layout") or "").casefold()
+    if not default_layout_id and layouts:
+        default_layout_id = layouts[0]["id"]
+
+    variant_layouts = {
+        str(item["value"]): str(item.get("layout_id") or default_layout_id).casefold()
+        for item in record.manifest.get("variants", [])
+        if layouts
+    }
+    layout_implementations = {}
+    for item in layouts:
+        links = list(item.get("implementations") or [])
+        if not links and item["id"] == default_layout_id:
+            links = ["Default"]
+        if not links:
+            links = [
+                str(value)
+                for value, linked in variant_layouts.items()
+                if linked == item["id"]
+            ]
+        if not links:
+            links = ["Default"]
+        layout_implementations[item["id"]] = list(dict.fromkeys(links))
+
+    implementation_values = ["Default"] + [
+        str(item["value"]) for item in record.manifest.get("variants", [])
+    ]
+    return (
+        layouts,
+        default_layout_id,
+        variant_layouts,
+        layout_implementations,
+        implementation_values,
+    )
+
+
+def _layout_manager_record():
+    """Re-resolve the dialog's captured block path and reject stale revisions."""
+
+    target = _layout_manager_target
+    if target is None:
+        raise RuntimeError("The PCB layout manager is no longer attached to a block.")
+
+    record = next(
+        (
+            item for item in plugin._list_library_records()
+            if str(item.path) == target["path"]
+        ),
+        None,
+    )
+    if record is None:
+        raise RuntimeError("The managed block is no longer present in a registered library.")
+    if record.manifest.get("block_id") != target["block_id"]:
+        raise RuntimeError("The managed block identity changed. Close and reopen the layout manager.")
+    if record.manifest.get("revision") != target["revision"]:
+        raise RuntimeError(
+            "The block changed outside this layout manager. Close and reopen it before making more changes."
+        )
+    return record
+
+
+def _refresh_layout_manager(selected_id=None):
+    """Refresh the modeless native list from the captured block, not browser selection."""
+
+    record = _layout_manager_record()
+    layouts, default_id, _variant_layouts, layout_implementations, implementations = (
+        _layout_manager_state(record)
+    )
+    rows = [
+        (
+            str(item.get("name") or item["id"]),
+            ", ".join(layout_implementations.get(item["id"], ["Default"])),
+            str(item.get("file") or Path(str(item.get("source") or "")).name or "Pending save"),
+            item["id"] == default_id,
+        )
+        for item in layouts
+    ]
+    selected = next(
+        (index for index, item in enumerate(layouts) if item["id"] == selected_id),
+        -1,
+    )
+    _ui.layout_manager_rows(rows, implementations, selected)
+    return record, layouts, default_id, layout_implementations, implementations
+
+
+def _save_layout_manager_state(
+    record, layouts, default_id, variant_layouts, layout_implementations, selected_id=None
+):
+    """Persist through the established manifest transaction and advance only this dialog's revision."""
+
+    global _selected
+
+    updated = plugin._save_block_layouts(
+        record,
+        layouts,
+        default_layout_id=default_id,
+        variant_layouts=variant_layouts,
+        layout_implementations=layout_implementations,
+    )
+    if _layout_manager_target is None:
+        raise RuntimeError("The PCB layout manager was closed before the save completed.")
+    if (
+        str(updated.path) != _layout_manager_target["path"]
+        or updated.manifest.get("block_id") != _layout_manager_target["block_id"]
+    ):
+        raise RuntimeError("The layout transaction returned an unexpected block identity.")
+    _layout_manager_target["revision"] = updated.manifest["revision"]
+    if _selected is not None and str(_selected.path) == _layout_manager_target["path"]:
+        _selected = updated
+        _refresh_details()
+    _refresh_layout_manager(selected_id)
+    return updated
+
+
+def _open_layout_manager():
+    """Open a modeless native manager bound to the exact selected block revision."""
+
+    global _layout_manager_target
+
+    if _selected is None:
+        raise ValueError("Choose a block in the native library browser first.")
+    _layout_manager_target = {
+        "path": str(_selected.path),
+        "block_id": _selected.manifest["block_id"],
+        "revision": _selected.manifest["revision"],
+    }
+    _ui.show_layout_manager()
+    _refresh_layout_manager()
+
+
+def _manage_layout_add():
+    """Add and optionally open a new stored board using parented native dialogs."""
+
+    record, layouts, default_id, variant_layouts, layout_implementations, implementations = (
+        (*_refresh_layout_manager(),)
+    )
+    accepted, name = _ui.prompt(
+        "Add PCB layout",
+        "Enter a unique name for this PCB layout:",
+        "",
+    )
+    if not accepted:
+        return
+    name = name.strip()
+    if not name or len(name) > 80:
+        raise ValueError("Enter a PCB layout name of 1 to 80 characters.")
+    from kicad_blocks.model import slugify
+
+    layout_id = slugify(name).casefold()
+    if any(
+        item["id"] == layout_id or str(item["name"]).casefold() == name.casefold()
+        for item in layouts
+    ):
+        raise ValueError(f"A layout named {name!r} already exists.")
+
+    mode = _ui.choose(
+        "Add PCB layout",
+        "Choose a starting point for this layout:",
+        ["Create a new empty board", "Use an existing KiCad PCB file"],
+    )
+    if mode < 0:
+        return
+
+    temporary_source = None
+    try:
+        if mode == 0:
+            temporary_source = plugin._new_blank_pcb_source()
+            source = str(temporary_source)
+        elif mode == 1:
+            source = _ui.file_dialog(
+                "Choose PCB layout",
+                "KiCad PCB files (*.kicad_pcb)|*.kicad_pcb",
+                "",
+            )
+            if not source:
+                return
+        else:
+            raise ValueError("Choose a supported PCB starting point.")
+
+        implementation_index = _ui.choose(
+            "Use for implementation",
+            "Choose the implementation that can use this PCB layout:",
+            implementations,
+        )
+        if implementation_index < 0:
+            return
+        if implementation_index >= len(implementations):
+            raise ValueError("The selected implementation is no longer available.")
+        linked_implementation = implementations[implementation_index]
+
+        item = {
+            "id": layout_id,
+            "name": name,
+            "source": source,
+            "project_file": None,
+            "implementations": [linked_implementation],
+        }
+        layouts.append(item)
+        layout_implementations[layout_id] = [linked_implementation]
+        if linked_implementation == "Default":
+            default_id = layout_id
+        else:
+            variant_layouts[linked_implementation] = layout_id
+
+        updated = _save_layout_manager_state(
+            record, layouts, default_id, variant_layouts,
+            layout_implementations, layout_id,
+        )
+    finally:
+        if temporary_source is not None:
+            temporary_source.unlink(missing_ok=True)
+
+    # Match the legacy manager: open a newly stored board after its manifest save.
+    choices = plugin._layout_choices(updated)
+    selected_index = next(
+        (
+            index for index, layout in enumerate(choices)
+            if str(layout.get("id") or "").casefold() == layout_id
+            or str(layout.get("name") or "").casefold() == name.casefold()
+        ),
+        -1,
+    )
+    if selected_index >= 0:
+        _dispatch("layout", str(selected_index))
+
+
+def _manage_layout_remove(value):
+    """Remove one row and reassign its implementation links to the first remaining board."""
+
+    index = int(value)
+    record, layouts, default_id, variant_layouts, layout_implementations, _implementations = (
+        _refresh_layout_manager()
+    )
+    if not 0 <= index < len(layouts):
+        raise ValueError("Select a current PCB layout before removing it.")
+
+    item = layouts[index]
+    replacement_id = next(
+        (candidate["id"] for candidate in layouts if candidate["id"] != item["id"]),
+        None,
+    )
+    replacement_name = next(
+        (candidate["name"] for candidate in layouts if candidate["id"] == replacement_id),
+        "the remaining layout",
+    )
+    consequence = (
+        f" Variants linked to it will use {replacement_name} instead."
+        if replacement_id
+        else " No PCB layouts will remain; variant layout assignments will be cleared."
+    )
+    if not _ui.confirm(f"Remove {item['name']}?{consequence}"):
+        return
+
+    removed_id = item["id"]
+    layouts.remove(item)
+    layout_implementations.pop(removed_id, None)
+    if default_id == removed_id:
+        default_id = replacement_id
+        if replacement_id:
+            links = layout_implementations.setdefault(replacement_id, [])
+            if "Default" not in links:
+                links.append("Default")
+    for value, linked in list(variant_layouts.items()):
+        if linked == removed_id:
+            if replacement_id:
+                variant_layouts[value] = replacement_id
+                links = layout_implementations.setdefault(replacement_id, [])
+                if value not in links:
+                    links.append(value)
+            else:
+                variant_layouts.pop(value)
+    _save_layout_manager_state(
+        record, layouts, default_id, variant_layouts,
+        layout_implementations, replacement_id,
+    )
+
+
+def _manage_layout_default(value):
+    """Set one stored board as the default without changing unrelated assignments."""
+
+    index = int(value)
+    record, layouts, _default_id, variant_layouts, layout_implementations, _implementations = (
+        _refresh_layout_manager()
+    )
+    if not 0 <= index < len(layouts):
+        raise ValueError("Select a current PCB layout before setting the default.")
+    item = layouts[index]
+    links = layout_implementations.setdefault(item["id"], [])
+    if "Default" not in links:
+        links.append("Default")
+    _save_layout_manager_state(
+        record, layouts, item["id"], variant_layouts,
+        layout_implementations, item["id"],
+    )
+
+
+def _manage_layout_assign(value):
+    """Make one stored board available to the implementation selected in the native dialog."""
+
+    index = int(value)
+    record, layouts, default_id, variant_layouts, layout_implementations, implementations = (
+        _refresh_layout_manager()
+    )
+    if not 0 <= index < len(layouts):
+        raise ValueError("Select a current PCB layout before assigning it.")
+    implementation = _ui.layout_manager_implementation()
+    if implementation not in implementations:
+        raise ValueError("Choose a current implementation in the PCB layout manager.")
+    item = layouts[index]
+    links = layout_implementations.setdefault(item["id"], [])
+    if implementation not in links:
+        links.append(implementation)
+    if implementation == "Default":
+        default_id = item["id"]
+    else:
+        variant_layouts[implementation] = item["id"]
+    _save_layout_manager_state(
+        record, layouts, default_id, variant_layouts,
+        layout_implementations, item["id"],
+    )
 
 
 def _manage_implementations():
@@ -380,6 +716,19 @@ def on_command(action, value=""):
             _inspector.command(action, value)
         elif action == "manage-implementations":
             _manage_implementations()
+        elif action == "manage-layouts":
+            _open_layout_manager()
+        elif action == "manage-layout-add":
+            _manage_layout_add()
+        elif action == "manage-layout-remove":
+            _manage_layout_remove(value)
+        elif action == "manage-layout-default":
+            _manage_layout_default(value)
+        elif action == "manage-layout-assign":
+            _manage_layout_assign(value)
+        elif action == "manage-layout-close":
+            _layout_manager_target = None
+            _ui.close_layout_manager()
         elif action == "libraries":
             _ui.libraries([str(path) for path in plugin.configured_library_roots()])
         elif action in ("manage-library", "refresh", "add-library", "remove-library", "default-library"):
