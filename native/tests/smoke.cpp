@@ -285,14 +285,14 @@ void probe(const char* path)
     auto* layout_heading =
         wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.section.pcb-layout", panel), wxStaticText);
     auto* overview =
-        wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.overview", panel), wxTextCtrl);
+        wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.overview", panel), wxStaticText);
     check(blocks_heading && blocks_heading->GetLabel() == "Blocks" &&
               result_count && result_count->GetLabel() == "2 blocks" &&
               overview_heading && implementation_heading && layout_heading,
           "Browser did not render its labelled sections and live result count");
-    check(overview && (overview->GetWindowStyleFlag() & wxTE_READONLY) != 0 &&
+    check(overview && overview->GetLabel().find("Current KiCad selection") != wxString::npos &&
               panel->GetSize().GetWidth() >= 360,
-          "Browser overview or minimum layout sizing regressed");
+          "Borderless browser overview or minimum layout sizing regressed");
     search->SetValue("signal");
     wxYield();
     check(records->GetCount() == 1 && records->GetString(0).StartsWith("Signal Driver"), "Search failed");
