@@ -65,7 +65,7 @@ Keep the build interpreter and its base Python installation available. The priva
 
 For a standalone GUI test, configure a separate build directory with `-DBLOCKS_TEST_HOST=ON` in place of the wxWidgets metadata argument. This requires CMake 3.27 or newer and wxWidgets development libraries. Use that build only for the [native browser tests and image export](visual-evidence.md#regenerate-the-visual-evidence-locally).
 
-## Legacy external IPC integration
+## Install the IPC plugin (legacy external integration)
 
 The older `plugin/kicad-blocks/plugin.json` package is retained temporarily for compatibility and migration testing. It registers a second set of Python actions and some old code paths still contain Tk dialogs. It is **not** the recommended installation, does not satisfy the native UI target, and must not be used as a fallback for missing KUA workflows. The migration is tracked in [issue #72](https://github.com/Uhrendoktor/kicad-blocks/issues/72); the package will be retired after native feature parity and exact-build acceptance.
 
