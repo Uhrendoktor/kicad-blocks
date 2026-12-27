@@ -736,7 +736,7 @@ def test_native_library_manager_renders_registered_roots_and_permissions(monkeyp
     assert selected == ""
     assert rows == [
         ("Environment", "1", "Environment override", str(override), False, False, False),
-        ("Primary", "1", "Default", str(primary), True, True, False),
+        ("Primary", "1", "Registered", str(primary), True, True, False),
         ("Alternate", "2", "Registered", str(alternate), True, True, False),
     ]
     ui.error.assert_not_called()
