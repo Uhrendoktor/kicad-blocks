@@ -71,6 +71,6 @@ with tempfile.TemporaryDirectory() as home:
     configuration = next(call for call in calls if call[2] == "read-instance-configuration")
     assert configuration[:6] == [
         "-E", archive, "read-instance-configuration", "/tmp/Power stage.kicad_sch",
-        "/root", "root-sheet-symbol",
+        "/root", "selected-block-symbol",
     ], configuration
     assert len(configuration) == 8 and configuration[6] and configuration[7].endswith(".json"), configuration
