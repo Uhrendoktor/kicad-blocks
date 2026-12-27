@@ -15,6 +15,13 @@ from kicad_blocks import plugin
 
 @contextmanager
 def _scoped_client(path, sheet_path, selected):
+    """Yield an IPC client only after revalidating the requested live schematic.
+
+    The document path, hierarchy instance path and sorted selected UUIDs are
+    compared with the values copied by the native editor callback. The context
+    keeps the client open for the duration of one action and closes it on every
+    success or exception path.
+    """
     from kipy import KiCad
     from kipy.kicad import DocumentType
 
@@ -55,6 +62,7 @@ def _scoped_client(path, sheet_path, selected):
 
 
 def _asset(record, filename, suffix):
+    """Resolve a block asset while rejecting traversal, wrong types and missing files."""
     path = (record.path / filename).resolve()
     if not path.is_relative_to(record.path.resolve()) or path.suffix != suffix or not path.is_file():
         raise ValueError("The requested block asset is missing or outside its block.")
@@ -62,6 +70,12 @@ def _asset(record, filename, suffix):
 
 
 def run(action, filename, sheet_path="", selection="", *choice):
+    """Dispatch one worker command after checking its copied editor identity.
+
+    Imported PCB layout placement uses the PCB workflow directly. Schematic
+    commands verify the current sheet and selection before either invoking an
+    ordinary plugin action or resolving a revision-bound library operation.
+    """
     path = Path(filename)
     if action == "place-imported-layout":
         from kicad_blocks.pcb_action import main
@@ -77,6 +91,11 @@ def run(action, filename, sheet_path="", selection="", *choice):
 
 
 def _catalog_action(client, schematic, action, folder, block_id, revision, option):
+    """Apply one browser action only to the same library revision the user chose.
+
+    The worker resolves the folder again and compares the stable block ID and
+    revision before opening assets, placing a facade or publishing changes.
+    """
     roots = plugin.configured_library_roots()
     record = next((r for r in plugin._list_library_records(roots) if str(r.path) == folder), None)
     if record is None or (record.manifest["block_id"], record.manifest["revision"]) != (block_id, revision):

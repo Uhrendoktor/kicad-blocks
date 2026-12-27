@@ -552,8 +552,11 @@ def main() -> None:
             ].read_bytes()
 
             open_sheet.clear_selection()
-            open_sheet.add_to_selection([component])
-            component_selection = list(open_sheet.get_selection())
+            # A path-scoped IPC view does not navigate the actual Eeschema canvas.
+            # Focus through KiCad's editor API before asking its selection handler
+            # to accept an item from this child sheet.
+            open_sheet.focus_on_items([component])
+            component_selection = list(open_sheet.add_to_selection([component]))
             if len(component_selection) != 1:
                 raise AssertionError(
                     "KiCad did not preserve the component-only selection; "
@@ -569,8 +572,8 @@ def main() -> None:
                 )
 
             open_sheet.clear_selection()
-            open_sheet.add_to_selection([component, selected_label])
-            circuit_selection = list(open_sheet.get_selection())
+            open_sheet.focus_on_items([component, selected_label])
+            circuit_selection = list(open_sheet.add_to_selection([component, selected_label]))
             if len(circuit_selection) != 2:
                 raise AssertionError(
                     "KiCad IPC did not preserve the component and label as a two-item selection; "
