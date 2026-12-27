@@ -22,6 +22,7 @@ filedialog = None
 messagebox = None
 simpledialog = None
 
+from . import model as _model
 from .auto_dependencies import synchronize_block_dependencies
 from .extraction import (
     selected_sheet_file,
@@ -35,7 +36,6 @@ from .model import (
     PROFILE_FIELD_NAME,
     VARIANT_FIELD_NAME,
     parameter_field_name,
-    normalize_parameters,
     resolve_parameter_values,
     resolve_profile_configuration,
     resolve_variant_implementation,
@@ -70,6 +70,12 @@ from .repository import (
     synchronize_project_symbol_catalog,
 )
 from .repository import library_roots as configured_library_roots
+
+
+def normalize_parameters(parameters):
+    """Expose the shared manifest normalizer to the native extension schema validator."""
+    return _model.normalize_parameters(parameters)
+
 
 LOG = logging.getLogger("kicad_blocks")
 
@@ -734,12 +740,14 @@ def _configuration_updates_for_field(
     elif field_name == LAYOUT_FIELD_NAME:
         value = value.strip()
         choices = {
-            str(item.get("id") or item.get("name") or "").casefold()
+            str(item.get("id") or item.get("name") or "").casefold():
+            str(item.get("id") or item.get("name") or "")
             for item in layouts
         }
-        if not value or value.casefold() not in choices:
+        selected_layout = choices.get(value.casefold())
+        if not selected_layout:
             raise ValueError("Select one of the declared PCB layout alternatives.")
-        updates = {LAYOUT_FIELD_NAME: value}
+        updates = {LAYOUT_FIELD_NAME: selected_layout}
     elif field_name.startswith(PARAMETER_FIELD_PREFIX):
         parameter_name = field_name[len(PARAMETER_FIELD_PREFIX):]
         definitions = {str(item.get("name", "")): item for item in parameters}
