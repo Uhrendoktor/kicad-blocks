@@ -784,10 +784,11 @@ class Editor final
             throw std::runtime_error("Invalid Blocks worker identity");
 
         const auto path = std::filesystem::u8path(output_path);
-        std::error_code error;
-        const auto absolute = std::filesystem::absolute(path, error).lexically_normal();
-        const auto temporary = std::filesystem::temp_directory_path(error).lexically_normal();
-        if (error || !absolute.is_absolute() || absolute.parent_path() != temporary ||
+        std::error_code path_error;
+        std::error_code temporary_error;
+        const auto absolute = std::filesystem::absolute(path, path_error).lexically_normal();
+        const auto temporary = std::filesystem::temp_directory_path(temporary_error).lexically_normal();
+        if (path_error || temporary_error || !absolute.is_absolute() || absolute.parent_path() != temporary ||
             absolute.filename().string().rfind("kicad-blocks-instance-config-", 0) != 0 ||
             absolute.extension() != ".json")
             throw std::runtime_error("Blocks worker result path is outside the expected temporary location");
