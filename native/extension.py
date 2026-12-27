@@ -375,7 +375,7 @@ def _manage_layout_add():
     """Add and optionally open a new stored board using parented native dialogs."""
 
     record, layouts, default_id, variant_layouts, layout_implementations, implementations = (
-        (*_refresh_layout_manager(),)
+        _refresh_layout_manager()
     )
     accepted, name = _ui.prompt(
         "Add PCB layout",
