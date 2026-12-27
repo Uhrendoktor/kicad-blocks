@@ -736,7 +736,7 @@ def _native_profile_browser(monkeypatch, tmp_path, block):
     browser["initialize"](native)
     browser["on_editor_created"]()
     browser["_select"](block)
-    command, menu = native.Editor.call_args.args
+    command, _menu = native.Editor.call_args.args
     return browser, native, ui, command
 
 
