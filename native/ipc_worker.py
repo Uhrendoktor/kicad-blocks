@@ -1,7 +1,13 @@
 """One-shot IPC worker packaged by KUA as the archive's __main__.py.
 
-This process has its own interpreter and no KUA host. Verify the live editor
-and library before acting because either can change while Python starts.
+This process has its own interpreter and no KUA host. It receives a semantic
+action plus copied document path, sheet path, selection UUIDs and (for catalog
+actions) block folder/ID/revision/choice values. No KUA handle, wxWidgets
+pointer, KiCad C++ object or Python record crosses the process boundary.
+
+Re-open the official KiCad IPC client and verify both the live editor state
+and the selected library revision before any side effect. Keep domain rules in
+the existing kicad_blocks package; this module is only the process boundary.
 """
 
 from __future__ import annotations
@@ -15,6 +21,13 @@ from kicad_blocks import plugin
 
 @contextmanager
 def _scoped_client(path, sheet_path, selected):
+    """Connect to KiCad and reject stale document, sheet or selection snapshots.
+
+    The schematic must resolve to one open IPC document and exactly one
+    hierarchy instance matching the copied path. Repeated instances of a
+    shared screen remain distinct. The file path and sorted selected UUIDs
+    are checked again after the worker process has started.
+    """
     from kipy import KiCad
     from kipy.kicad import DocumentType
 
@@ -55,6 +68,7 @@ def _scoped_client(path, sheet_path, selected):
 
 
 def _asset(record, filename, suffix):
+    """Resolve a block asset while enforcing folder containment and file type."""
     path = (record.path / filename).resolve()
     if not path.is_relative_to(record.path.resolve()) or path.suffix != suffix or not path.is_file():
         raise ValueError("The requested block asset is missing or outside its block.")
@@ -62,6 +76,12 @@ def _asset(record, filename, suffix):
 
 
 def run(action, filename, sheet_path="", selection="", *choice):
+    """Execute one serialized native UI action in this isolated worker process.
+
+    The imported-layout path is a PCB-specific action. All other actions use
+    _scoped_client() to revalidate the active schematic and current selection
+    before handing control to the existing Blocks service.
+    """
     path = Path(filename)
     if action == "place-imported-layout":
         from kicad_blocks.pcb_action import main
@@ -77,6 +97,12 @@ def run(action, filename, sheet_path="", selection="", *choice):
 
 
 def _catalog_action(client, schematic, action, folder, block_id, revision, option):
+    """Perform a catalog operation only against the exact selected revision.
+
+    Resolve the block again from configured roots, compare its immutable
+    identity/version tuple, then delegate placement, opening, publication or
+    management to the established Python domain layer.
+    """
     roots = plugin.configured_library_roots()
     record = next((r for r in plugin._list_library_records(roots) if str(r.path) == folder), None)
     if record is None or (record.manifest["block_id"], record.manifest["revision"]) != (block_id, revision):
