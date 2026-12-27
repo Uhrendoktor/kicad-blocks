@@ -694,7 +694,7 @@ def test_native_pcb_layout_manager_rejects_external_revision_during_add(monkeypa
     assert (block.path / "implementation_external.kicad_sch").is_file()
     assert not (block.path / "layout_controller.kicad_pcb").exists()
     ui.error.assert_called_once()
-    assert "block changed while" in ui.error.call_args.args[0].casefold()
+    assert "assets changed while" in ui.error.call_args.args[0].casefold()
     browser["on_editor_reset"]()
 
 
@@ -837,7 +837,7 @@ def test_native_profiles_manager_rejects_external_revision_during_edit(monkeypat
     assert manifest["profiles"] == []
     assert [item["value"] for item in manifest["variants"]] == ["Fast", "External"]
     ui.error.assert_called_once()
-    assert "block changed while" in ui.error.call_args.args[0].casefold()
+    assert "assets changed while" in ui.error.call_args.args[0].casefold()
     browser["on_editor_reset"]()
 
 
@@ -930,7 +930,7 @@ def test_native_parameter_manager_rejects_stale_revision_during_prompt(monkeypat
     assert [item["name"] for item in manifest["parameters"]] == ["GAIN", "ENABLE"]
     assert [item["value"] for item in manifest["variants"]] == ["Fast", "External"]
     ui.error.assert_called_once()
-    assert "block changed while" in ui.error.call_args.args[0].casefold()
+    assert "assets changed while" in ui.error.call_args.args[0].casefold()
     browser["on_editor_reset"]()
 
 
