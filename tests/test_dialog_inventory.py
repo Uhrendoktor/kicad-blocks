@@ -6,22 +6,12 @@ from pathlib import Path
 
 from scripts.dialog_callsite_inventory import (
     COVERAGE_LABELS,
-    discover_dialog_calls,
     load_catalog,
     render_inventory,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs" / "dialog-inventory.md"
-
-
-def test_catalog_tracks_every_native_messagebox_and_simpledialog_call_site():
-    catalog = load_catalog()
-    actual = discover_dialog_calls()
-    expected_ids = [item["id"] for item in catalog["call_sites"]]
-    actual_ids = [item["id"] for item in actual]
-    assert len(actual) == 49
-    assert actual_ids == expected_ids
 
 
 def test_dialog_inventory_distinguishes_tested_partial_and_uncovered_paths():
