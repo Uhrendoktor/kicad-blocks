@@ -137,6 +137,51 @@ void notify_selection_changed()
     }
 }
 
+int32_t builtin_field_value(uint64_t editor_handle, const char* document_uuid, const char* sheet_path,
+                            const char* item_uuid, uint32_t field_kind, int32_t* field_found, char* buffer,
+                            uint32_t capacity)
+{
+    if (editor_handle != kEditorHandle || !document_uuid || !sheet_path || !item_uuid || !field_found ||
+        std::string(document_uuid) != "root-document-uuid" || std::string(sheet_path).empty())
+        return -1;
+    const auto item = std::find_if(selected_items.begin(), selected_items.end(),
+                                   [&](const SelectionRecord& current) { return current.uuid == item_uuid; });
+    if (item == selected_items.end() || item->item_class != "SCH_SYMBOL") {
+        *field_found = 0;
+        return 0;
+    }
+
+    std::string value;
+    switch (field_kind) {
+    case KUA_UI_DOCUMENT_FIELD_REFERENCE:
+        value = "U1";
+        break;
+    case KUA_UI_DOCUMENT_FIELD_VALUE:
+        value = "Microcontroller";
+        break;
+    case KUA_UI_DOCUMENT_FIELD_FOOTPRINT:
+        value = "Package_SO:SOIC-8";
+        break;
+    case KUA_UI_DOCUMENT_FIELD_DATASHEET:
+        value = "https://example.test/datasheet.pdf";
+        break;
+    case KUA_UI_DOCUMENT_FIELD_DESCRIPTION:
+        value = "Functional block controller";
+        break;
+    default:
+        return -1;
+    }
+
+    *field_found = 1;
+    if (buffer) {
+        if (capacity == 0)
+            return -1;
+        document(value, buffer, capacity);
+    }
+    return static_cast<int32_t>(value.size());
+}
+
+
 uint64_t properties_panel_for(uint64_t editor_handle)
 {
     return editor_handle == kEditorHandle ? kPropertiesPanelHandle : 0;
@@ -314,6 +359,7 @@ void probe(const char* path)
     editor.ui_selection_get_item_identity = selection_identity;
     editor.ui_selection_observe = observe_selection;
     editor.ui_selection_unobserve = unobserve_selection;
+    editor.ui_document_get_builtin_field_value = builtin_field_value;
     KUA_DockingApi docking{};
     docking.ui_aui_get_manager = aui_manager_for;
     docking.ui_aui_add_pane = aui_add_pane;
@@ -357,10 +403,20 @@ void probe(const char* path)
           "Native Properties document identity was not populated");
     check(properties_values["kicad_blocks_selection_sheet"] == "/root",
           "Native Properties sheet path was not populated");
-    check(properties_read_only.size() == 5 &&
+    check(properties_read_only.size() == 10 &&
               std::all_of(properties_read_only.begin(), properties_read_only.end(),
                           [](const auto& item) { return item.second; }),
           "Native Properties selection rows were not made read-only");
+    check(properties_values["kicad_blocks_field_reference"] == "U1",
+          "Native Properties did not copy the selected symbol reference");
+    check(properties_values["kicad_blocks_field_value"] == "Microcontroller",
+          "Native Properties did not copy the selected symbol value");
+    check(properties_values["kicad_blocks_field_footprint"] == "Package_SO:SOIC-8",
+          "Native Properties did not copy the selected symbol footprint");
+    check(properties_values["kicad_blocks_field_datasheet"] == "https://example.test/datasheet.pdf",
+          "Native Properties did not copy the selected symbol datasheet");
+    check(properties_values["kicad_blocks_field_description"] == "Functional block controller",
+          "Native Properties did not copy the selected symbol description");
     check(selection_callback != nullptr, "KUA did not subscribe to native selection changes");
 
     // A mixed document/sheet selection must update every row in place without
@@ -381,10 +437,16 @@ void probe(const char* path)
           "Native Properties did not identify a multi-document selection");
     check(properties_values["kicad_blocks_selection_sheet"] == "Multiple sheets",
           "Native Properties did not identify a multi-sheet selection");
-    check(properties_values.size() == 5 && properties_read_only.size() == 5,
+    check(properties_values["kicad_blocks_field_reference"] == "Multiple selection" &&
+              properties_values["kicad_blocks_field_value"] == "Multiple selection" &&
+              properties_values["kicad_blocks_field_footprint"] == "Multiple selection" &&
+              properties_values["kicad_blocks_field_datasheet"] == "Multiple selection" &&
+              properties_values["kicad_blocks_field_description"] == "Multiple selection",
+          "Native Properties did not summarize built-in fields for a multi-selection");
+    check(properties_values.size() == 10 && properties_read_only.size() == 10,
           "Refreshing a multi-selection appended duplicate PropertyGrid rows");
 
-    // Empty selection must clear the summary while preserving its five rows.
+    // Empty selection must clear the summary while preserving all ten rows.
     selected_items.clear();
     notify_selection_changed();
     check(properties_values["kicad_blocks_selection_count"] == "0",
@@ -394,7 +456,13 @@ void probe(const char* path)
               properties_values["kicad_blocks_selection_document"] == "None" &&
               properties_values["kicad_blocks_selection_sheet"] == "None",
           "Native Properties did not clear the empty-selection summary");
-    check(properties_values.size() == 5 && properties_read_only.size() == 5,
+    check(properties_values["kicad_blocks_field_reference"] == "None" &&
+              properties_values["kicad_blocks_field_value"] == "None" &&
+              properties_values["kicad_blocks_field_footprint"] == "None" &&
+              properties_values["kicad_blocks_field_datasheet"] == "None" &&
+              properties_values["kicad_blocks_field_description"] == "None",
+          "Native Properties did not clear the empty-selection field summary");
+    check(properties_values.size() == 10 && properties_read_only.size() == 10,
           "Refreshing an empty selection changed the PropertyGrid row count");
 
     // Empty sheet paths are valid root-sheet identities, not missing values.
@@ -404,7 +472,11 @@ void probe(const char* path)
               properties_values["kicad_blocks_selection_ids"] == "root-sheet-symbol" &&
               properties_values["kicad_blocks_selection_sheet"] == "(root)",
           "Native Properties did not refresh a single root-sheet selection");
-    check(properties_values.size() == 5 && properties_read_only.size() == 5,
+    check(properties_values["kicad_blocks_field_reference"] == "Unavailable" &&
+              properties_values["kicad_blocks_field_value"] == "Unavailable" &&
+              properties_values["kicad_blocks_field_footprint"] == "Unavailable",
+          "Native Properties did not fail closed for an unavailable root-sheet field snapshot");
+    check(properties_values.size() == 10 && properties_read_only.size() == 10,
           "Repeated selection refresh appended duplicate PropertyGrid rows");
     auto* menu = bar->GetMenu(0);
     int id = menu->FindItem("Browse and place blocks");
@@ -480,7 +552,7 @@ void probe(const char* path)
     plugin.editor(plugin.instance, &context);
     wxYield();
     check(selection_callback != nullptr, "Selection observer was not restored after editor reset");
-    check(properties_values.size() == 5 && properties_read_only.size() == 5 && properties_category,
+    check(properties_values.size() == 10 && properties_read_only.size() == 10 && properties_category,
           "KiCad Blocks Properties rows were not recreated after editor reset");
     check(bar->GetMenuCount() == 1, "Menu was not recreated after editor reset");
     auto* recreated_menu = bar->GetMenu(0);
