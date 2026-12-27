@@ -1,5 +1,5 @@
 // Exercise the packaged extension through KUA's production loader. Only the
-// editor frame and the empty selection come from this standalone wx app.
+// editor frame and one copied schematic-item identity come from this standalone wx app.
 // This host maps KUA's AUI calls to a frame sizer; live KiCad owns the real manager.
 #include "python_bridge.hpp"
 #include <wx/wx.h>
