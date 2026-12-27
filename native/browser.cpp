@@ -38,12 +38,14 @@
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
 
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <functional>
 #include <map>
 #include <memory>
@@ -60,6 +62,8 @@ namespace
 using Strings = std::vector<std::string>;
 using Command = std::tuple<std::string, std::string, std::string>;
 using Send = std::function<void(const std::string&, const std::string&)>;
+using PropertyValidate = std::function<bool(const std::string&, const std::string&)>;
+
 
 struct WorkerResultJob
 {
@@ -510,14 +514,106 @@ class Editor final
     wxWeakRef<wxFrame> frame;
     std::map<std::string, wxMenuItem*> items;
     Send send;
+    PropertyValidate validate_property_change;
     const KUA_HostApi* host{};
     kua::editor_frame_handle editor_frame;
+    std::optional<kua::property_grid_handle> properties_grid;
+    std::optional<kua::property_grid_event_binding_token> properties_changed_binding;
+    std::optional<kua::property_grid_event_binding_token> properties_changing_binding;
     kua::aui_manager_handle browser_manager;
     kua::window_handle browser_panel_handle;
     wxWeakRef<wxMenu> menu;
     std::unique_ptr<Browser> browser;
     wxTimer worker_timer;
     std::vector<WorkerResultJob> worker_jobs;
+
+    static void property_grid_event(std::uint64_t grid_handle, std::uint32_t event_kind,
+                                    const char* property_name, void* user_data) noexcept
+    {
+        auto* self = static_cast<Editor*>(user_data);
+        if (!self || !property_name || event_kind != KUA_UI_PROPERTY_GRID_CHANGED ||
+            std::string_view(property_name).rfind("kicad_blocks_cfg_field_", 0) != 0)
+            return;
+
+        try {
+            kua::properties_client properties(self->host);
+            if (!self->properties_grid || self->properties_grid->value() != grid_handle)
+                return;
+            std::array<char, 8193> value{};
+            if (properties.get_string(*self->properties_grid, property_name, value.data(),
+                                      static_cast<std::uint32_t>(value.size())) !=
+                kua::property_operation_result::applied)
+                return;
+            self->send("property-changed", std::string(property_name) + "\t" + value.data());
+        } catch (const std::exception& exception) {
+            if (self->host && self->host->core && self->host->core->log)
+                self->host->core->log(2, exception.what());
+        } catch (...) {
+            if (self->host && self->host->core && self->host->core->log)
+                self->host->core->log(2, "KiCad Blocks could not read the edited configuration value");
+        }
+    }
+
+    static std::int32_t property_grid_changing(std::uint64_t grid_handle, const char* property_name,
+                                               const char* proposed_value, void* user_data) noexcept
+    {
+        auto* self = static_cast<Editor*>(user_data);
+        if (!self || !property_name || !proposed_value ||
+            std::string_view(property_name).rfind("kicad_blocks_cfg_field_", 0) != 0 ||
+            !self->properties_grid || self->properties_grid->value() != grid_handle ||
+            !self->validate_property_change)
+            return 0;
+
+        try {
+            return self->validate_property_change(property_name, proposed_value) ? 1 : 0;
+        } catch (...) {
+            return 0;
+        }
+    }
+
+    void unbind_property_events() noexcept
+    {
+        if (!properties_grid)
+            return;
+        kua::properties_client properties(host);
+        if (properties_changing_binding) {
+            (void)properties.unbind_event(*properties_changing_binding);
+            properties_changing_binding.reset();
+        }
+        if (properties_changed_binding) {
+            (void)properties.unbind_event(*properties_changed_binding);
+            properties_changed_binding.reset();
+        }
+        properties_grid.reset();
+    }
+
+    void ensure_property_events()
+    {
+        kua::properties_client properties(host);
+        const auto panel = properties.panel_for(editor_frame);
+        if (!panel)
+            return;
+        const auto grid = properties.grid_for(*panel);
+        if (!grid)
+            return;
+        if (properties_grid && properties_grid->value() == grid->value())
+            return;
+
+        unbind_property_events();
+        const auto changed =
+            properties.bind_event(*grid, KUA_UI_PROPERTY_GRID_CHANGED, property_grid_event, this);
+        const auto changing = properties.bind_changing_event(*grid, property_grid_changing, this);
+        if (!changed || !changing) {
+            if (changed)
+                (void)properties.unbind_event(*changed);
+            if (changing)
+                (void)properties.unbind_event(*changing);
+            return;
+        }
+        properties_grid = *grid;
+        properties_changed_binding = *changed;
+        properties_changing_binding = *changing;
+    }
 
     void poll_worker_results(wxTimerEvent&)
     {
@@ -655,9 +751,18 @@ class Editor final
      * @param commands UTF-8 action identifiers, labels and accessible help text.
      * @details Must be called from the owning editor's GUI thread during on_editor_created.
      */
-    Editor(const py::function& callback, const std::vector<Command>& commands)
+    Editor(const py::function& callback, const py::function& property_validator,
+           const std::vector<Command>& commands)
         : send(native_editor::callback(callback))
     {
+        auto interpreter = std::make_shared<py::subinterpreter>(py::subinterpreter::current());
+        validate_property_change = [validator = property_validator, interpreter](const std::string& name,
+                                                                                const std::string& value) {
+            py::subinterpreter_scoped_activate activate(*interpreter);
+            const py::object accepted = validator(name, value);
+            return accepted.is(py::bool_(true));
+        };
+
         const auto current = native_editor::current();
         host = current.host;
         editor_frame = current.frame;
@@ -697,6 +802,7 @@ class Editor final
         stop_worker_results();
         if (frame)
             frame->Unbind(wxEVT_TIMER, &Editor::poll_worker_results, this, worker_timer.GetId());
+        unbind_property_events();
         clear_selection_properties(host, editor_frame);
         browser.reset();
         if (browser_panel_handle) {
@@ -766,6 +872,7 @@ class Editor final
                 item->Enable(count == 1 && symbols == 1);
         }
         refresh_selection_properties(host, editor_frame);
+        ensure_property_events();
     }
 
     /**
@@ -802,7 +909,8 @@ class Editor final
     }
 
     /** @brief Replace the extension-owned custom instance-field snapshot. */
-    void configuration_fields(const std::vector<std::tuple<std::string, std::string, std::string>>& rows)
+    void configuration_fields(
+        const std::vector<std::tuple<std::string, std::string, std::string, bool>>& rows)
     {
         kua::properties_client properties(host);
         const auto panel = properties.panel_for(editor_frame);
@@ -821,7 +929,7 @@ class Editor final
             throw std::runtime_error("KiCad could not create the Blocks configuration category");
 
         std::size_t count = 0;
-        for (const auto& [name, label, value] : rows) {
+        for (const auto& [name, label, value, read_only] : rows) {
             if (++count > 64 || name.rfind("kicad_blocks_cfg_", 0) != 0 || name.size() > 96 ||
                 label.empty() || label.size() > 256 || value.size() > 8192)
                 throw std::runtime_error("Blocks configuration snapshot contains an invalid PropertyGrid row");
@@ -829,7 +937,7 @@ class Editor final
             if (properties.append_string_in_category(*grid, category, label.c_str(), name.c_str(), value.c_str()) !=
                 kua::property_operation_result::applied)
                 throw std::runtime_error("KiCad could not add a Blocks configuration field");
-            if (properties.set_read_only(*grid, name.c_str(), true) != kua::property_operation_result::applied)
+            if (properties.set_read_only(*grid, name.c_str(), read_only) != kua::property_operation_result::applied)
                 throw std::runtime_error("KiCad could not make a Blocks configuration field read-only");
         }
     }
@@ -870,7 +978,7 @@ class Editor final
 void kua_bind_plugin(py::module_& module)
 {
     py::class_<Editor>(module, "Editor")
-        .def(py::init<const py::function&, const std::vector<Command>&>())
+        .def(py::init<const py::function&, const py::function&, const std::vector<Command>&>())
         .def("show_browser", &Editor::show_browser)
         .def("selection", &Editor::selection)
         .def("watch_worker", &Editor::watch_worker)
