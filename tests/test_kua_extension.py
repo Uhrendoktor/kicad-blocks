@@ -39,7 +39,9 @@ def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkey
     browser["initialize"](native)
     browser["on_editor_created"]()
     command, menu = native.Editor.call_args.args
-    assert {row[0] for row in menu} == {item[2] for _, group in plugin.action_groups() for item in group}
+    assert {row[0] for row in menu} == {
+        "manage-library", "create-block", "open-implementation", "configure-instance"
+    }
     command("manage-library")
     command("place")
     ui.error.assert_not_called()
@@ -347,3 +349,17 @@ def test_pcb_native_placement_returns_choice_model_without_tk(monkeypatch, tmp_p
         }
     }
     assert "tkinter" not in pcb_action.__dict__
+
+
+
+def test_kua_production_worker_path_has_no_tk_or_legacy_dispatch():
+    worker_source = (ROOT / "native" / "ipc_worker.py").read_text(encoding="utf-8")
+    pcb_source = (ROOT / "plugin" / "kicad-blocks" / "kicad_blocks" / "pcb_action.py").read_text(encoding="utf-8")
+    extension_source = (ROOT / "native" / "extension.py").read_text(encoding="utf-8")
+
+    assert "import tkinter" not in worker_source
+    assert "from tkinter" not in worker_source
+    assert "plugin.run_action" not in worker_source
+    assert "import tkinter" not in pcb_source
+    assert "from tkinter" not in pcb_source
+    assert '"manage-block"' not in extension_source
