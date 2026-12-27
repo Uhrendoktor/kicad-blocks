@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 from kicad_blocks import plugin
 
 
+@contextmanager
 def _scoped_client(path, sheet_path, selected):
     from kipy import KiCad
     from kipy.kicad import DocumentType
@@ -40,11 +42,12 @@ def _scoped_client(path, sheet_path, selected):
                 raise RuntimeError("The active schematic file changed.")
             return schematic
 
-    client = EditorClient(timeout_ms=30000)
-    items = plugin._safe_schematic_selection(client.get_schematic())
-    if sorted(str(getattr(item.id, "value", item.id)) for item in items) != selected:
-        raise RuntimeError("The selection changed before the Blocks action started.")
-    return client
+    with EditorClient(timeout_ms=30000) as client:
+        schematic = client.get_schematic()
+        items = plugin._safe_schematic_selection(schematic)
+        if sorted(item.id.value.casefold() for item in items) != selected:
+            raise RuntimeError("The selection changed before the Blocks action started.")
+        yield client, schematic
 
 
 def _asset(record, filename, suffix):
@@ -61,17 +64,19 @@ def run(action, filename, sheet_path, selection, *choice):
         main(expected_board=path)
         return
 
-    client = _scoped_client(path, sheet_path, sorted(filter(None, selection.split(","))))
-    if not choice:
-        plugin.run_action(action, client=client)
-        return
+    selected = sorted(filter(None, selection.casefold().split(",")))
+    with _scoped_client(path, sheet_path, selected) as (client, schematic):
+        if choice:
+            _catalog_action(client, schematic, action, *choice)
+        else:
+            plugin.run_action(action, client=client)
 
-    folder, block_id, revision, option = choice
+
+def _catalog_action(client, schematic, action, folder, block_id, revision, option):
     roots = plugin.configured_library_roots()
     record = next((r for r in plugin._list_library_records(roots) if str(r.path) == folder), None)
     if record is None or (record.manifest["block_id"], record.manifest["revision"]) != (block_id, revision):
         raise RuntimeError("The block changed in the library. Refresh the browser and try again.")
-    schematic = client.get_schematic()
     project = plugin.project_directory(schematic)
     if action == "place":
         if plugin.place_library_record(record, client, project, roots) is None:
@@ -97,5 +102,5 @@ if __name__ == "__main__":
         run(*sys.argv[1:])
     except Exception as error:  # noqa: BLE001 - catch at the UI boundary.
         from place_imported_layout import _show_error
-        _show_error(error)
+        _show_error(error, title="KiCad Blocks")
         sys.exit(1)

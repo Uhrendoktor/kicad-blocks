@@ -80,17 +80,17 @@ def _choose_placement(placements: list[dict[str, Any]]) -> dict[str, Any] | None
     return selected["placement"]
 
 
-def _show_error(error: Exception) -> None:
+def _show_error(error: Exception, *, title: str = "KiCad Blocks — PCB placement") -> None:
     try:
         import tkinter as tk
         from tkinter import messagebox
 
         root = tk.Tk()
         root.withdraw()
-        messagebox.showerror("KiCad Blocks — PCB placement", str(error), parent=root)
+        messagebox.showerror(title, str(error), parent=root)
         root.destroy()
     except (ImportError, RuntimeError):
-        print(f"KiCad Blocks PCB placement failed: {error}")
+        print(f"{title} failed: {error}")
 
 
 def main(*, expected_board: Path | None = None) -> None:

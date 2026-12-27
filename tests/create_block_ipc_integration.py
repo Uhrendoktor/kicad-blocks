@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugin" / "kicad-blocks"
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(PLUGIN))
 sys.path.insert(0, str(ROOT / "tests"))
 
@@ -31,6 +32,8 @@ from kipy import KiCad
 from kipy.errors import ApiError
 from pynng.exceptions import NNGException
 from test_plugin_registration import _close_editor, _find_executable, _launch
+
+from native.__main__ import run as run_extension_action
 
 
 def _find_cli() -> str:
@@ -419,7 +422,16 @@ def main() -> None:
                         library_root, parent_schematic, kicad, project_dir, object()
                     )
 
-            run_creation(schematic)
+            # Exercise the native menu's worker, including a second IPC connection
+            # and the same selection and sheet identity checks used after a click.
+            root_path = str(root_sheet.path)
+            plugin_actions._load_tkinter()
+            with (
+                patch.dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library_root)),
+                patch.object(plugin_actions.messagebox, "showwarning", side_effect=AssertionError),
+                patch.object(plugin_actions.messagebox, "showerror", side_effect=AssertionError),
+            ):
+                run_extension_action("create-block", str(parent_path), root_path, selected.id.value)
 
             records = list_blocks(library_root)
             if len(records) != 1:
@@ -487,6 +499,18 @@ def main() -> None:
 
             _assert_cli_exports(cli, selected_record, parent_path, root)
             _assert_cli_exports(cli, active_record, parent_path, root)
+            # Only after checking that creation left the originals intact, place
+            # a facade on the disposable project and verify the live selection.
+            with patch.dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library_root)):
+                run_extension_action(
+                    "place", str(parent_path), root_path, "", str(selected_record.path),
+                    selected_manifest["block_id"], selected_manifest["revision"], "",
+                )
+            placed = list(schematic.get_selection())
+            if len(placed) != 1 or plugin_actions._symbol_identifier(placed[0]) != (
+                LIBRARY_NICKNAME, selected_manifest["symbol_name"]
+            ):
+                raise AssertionError("The selected live facade differs from the browser choice.")
             print(
                 "Create Block from Sheet passed against live KiCad IPC: selected typed SheetSymbol, "
                 "active subsheet with empty selection, facade/catalog registration, extraction "
