@@ -762,7 +762,13 @@ void probe(const char* path)
           "Browser panel survived reset");
 
     plugin.editor(plugin.instance, &context);
-    wxYield();
+    const auto recreated_configuration_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while ((!properties_configuration_category ||
+            properties_values.find("kicad_blocks_cfg_block") == properties_values.end()) &&
+           std::chrono::steady_clock::now() < recreated_configuration_deadline) {
+        wxYield();
+        wxMilliSleep(10);
+    }
     check(selection_callback != nullptr, "Selection observer was not restored after editor reset");
     check(properties_changed_callback != nullptr && properties_changing_callback != nullptr,
           "Native Properties event callbacks were not restored after editor reset");
