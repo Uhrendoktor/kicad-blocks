@@ -1,8 +1,9 @@
-"""Create opaque block assets from ordinary KiCad hierarchical sheets.
+"""Extract reusable blocks from KiCad sheets or selected schematic circuit items.
 
-The selected sheet's hierarchical labels define the external block interface.
-Its nested hierarchical sheets remain internal and are copied into the block
-asset tree with their relative references and hierarchy paths rebased.
+Sheet extraction copies the selected hierarchical sheet and its descendants;
+root hierarchical labels define the facade interface. Circuit extraction
+retains only explicitly selected items from the active sheet and promotes
+selected local/global labels to hierarchical labels for facade pins.
 """
 from __future__ import annotations
 
@@ -61,7 +62,6 @@ def _parse_selection(selection_fragment: str) -> list:
     if _head(wrapper) != "selection":
         raise ValueError("KiCad returned an unexpected selected-item format.")
     return wrapper[1:]
-
 
 
 def selection_node_types(selection_fragment: str) -> tuple[str, ...]:
