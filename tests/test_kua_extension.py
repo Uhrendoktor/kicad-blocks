@@ -467,7 +467,7 @@ def test_native_pcb_layout_manager_adds_existing_board_for_variant(monkeypatch, 
         "name": "Compact",
         "file": "layout_compact.kicad_pcb",
         "project_file": None,
-        "implementations": ["low_power"],
+        "implementations": ["low_power", "Default"],
     }]
     assert manifest["variants"][0]["layout_id"] == "compact"
     assert (block.path / "layout_compact.kicad_pcb").read_bytes() == board.read_bytes()
@@ -543,7 +543,8 @@ def test_native_pcb_layout_manager_cancel_leaves_manifest_unchanged(monkeypatch,
     browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
     native = Mock()
     ui = native.Editor.return_value
-    ui.choose.side_effect = [0, -1, -1]
+    ui.choose.side_effect = [0, -1]
+    ui.prompt.return_value = (False, "")
     browser["initialize"](native)
     browser["on_editor_created"]()
     browser["_select"](block)
