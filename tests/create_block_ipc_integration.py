@@ -520,12 +520,21 @@ def main() -> None:
             if not all(path.read_bytes() == original for path, original in original_files.items()):
                 raise AssertionError("Sheet-based Create Block modified one or more original project files.")
 
-            component = open_sheet.place_symbol_from_library(
+            open_sheet.place_symbol_from_library(
                 "Device:R",
                 Vector2.from_xy_mm(100, 100),
                 reference="R1",
             )
             open_sheet.save()
+            # Use a fully re-fetched document item rather than the IPC
+            # creation-response wrapper, whose identity can be transient.
+            component = next(
+                (item for item in open_sheet.get_symbols()
+                 if str(getattr(item, "reference", "")).strip() == "R1"),
+                None,
+            )
+            if component is None:
+                raise AssertionError("KiCad did not persist the Device:R fixture symbol.")
             labels = list(open_sheet.get_labels())
             if not labels:
                 raise AssertionError("The live selection fixture has no named labels.")
@@ -546,7 +555,13 @@ def main() -> None:
             open_sheet.add_to_selection([component])
             component_selection = list(open_sheet.get_selection())
             if len(component_selection) != 1:
-                raise AssertionError("KiCad did not preserve the component-only selection.")
+                raise AssertionError(
+                    "KiCad did not preserve the component-only selection; "
+                    f"selected={len(component_selection)}, "
+                    f"fixture_reference={getattr(component, 'reference', None)!r}, "
+                    f"fixture_id={getattr(component, 'id', None)!r}, "
+                    f"sheet_symbols={len(list(open_sheet.get_symbols()))}."
+                )
             component_fragment = open_sheet.get_selection_as_string()
             if "Device:R" not in component_fragment:
                 raise AssertionError(
