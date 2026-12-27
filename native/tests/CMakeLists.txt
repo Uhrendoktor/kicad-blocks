@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.27) # wxWidgets imported target
-find_package(wxWidgets REQUIRED COMPONENTS core base aui)
+find_package(wxWidgets REQUIRED COMPONENTS core base aui propgrid)
 target_link_libraries(kicad_blocks_native PRIVATE wxWidgets::wxWidgets)
 
 add_executable(blocks_gui smoke.cpp "${kua_SOURCE_DIR}/src/module_loader.cpp")

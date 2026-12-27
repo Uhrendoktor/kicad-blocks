@@ -1,10 +1,13 @@
-// Exercise the packaged extension through KUA's production loader. Only the
-// editor frame and the empty selection come from this standalone wx app.
-// This host maps KUA's AUI calls to a frame sizer; live KiCad owns the real manager.
+// Exercise the packaged extension through KUA's production loader. The frame,
+// Properties parent and selection are test fixtures. The attached pane,
+// notebook, event dispatch and worker handoff come from the packaged module.
 #include "python_bridge.hpp"
 #include <wx/wx.h>
 #include <wx/aui/aui.h>
 #include <wx/panel.h>
+#include <wx/propgrid/propgrid.h>
+#include <wx/notebook.h>
+#include <chrono>
 #include <wx/srchctrl.h>
 #include <algorithm>
 #include <iostream>
@@ -27,6 +30,12 @@ constexpr uint64_t kManagerHandle = 303;
 wxFrame* frame;
 wxAuiManager* dock_manager;
 wxPanel* browser_panel;
+wxPanel* properties_panel;
+constexpr uint64_t kProperties = 404;
+KUA_UiSelectionEventCallback selection_callback{};
+void* selection_data{};
+bool selected{};
+
 
 void check(bool ok, const char* message)
 {
@@ -45,6 +54,8 @@ int document(const std::string& value, char* out, uint32_t capacity)
 
 void* native_window(uint64_t token)
 {
+    if (token == kProperties)
+        return properties_panel;
     if (token == kEditorHandle)
         return frame;
     if (token == kPanelHandle)
@@ -164,9 +175,24 @@ void probe(const char* path)
     editor.ui_schematic_get_current_sheet_path = [](uint64_t, char* out, uint32_t n) {
         return document("/root", out, n);
     };
-    editor.ui_selection_get_count = [](uint64_t) { return 0; };
-    editor.ui_selection_observe = [](uint64_t, KUA_UiSelectionEventCallback, void*) { return uint64_t{1}; };
-    editor.ui_selection_unobserve = [](uint64_t) { return 1; };
+    editor.ui_selection_get_count = [](uint64_t) { return selected ? 1 : 0; };
+    editor.ui_selection_get_item_identity = [](uint64_t, uint32_t, char* id, uint32_t ni,
+                                             char* kind, uint32_t nk, char* doc, uint32_t nd,
+                                             char* sheet, uint32_t ns) {
+        document("x1", id, ni);
+        document("SCH_SYMBOL", kind, nk);
+        document("project", doc, nd);
+        document("/root", sheet, ns);
+        return 1;
+    };
+    editor.ui_selection_observe = [](uint64_t, KUA_UiSelectionEventCallback cb, void* data) {
+        selection_callback = cb;
+        selection_data = data;
+        return uint64_t{1};
+    };
+    editor.ui_selection_unobserve = [](uint64_t) { selection_callback = nullptr; return 1; };
+    KUA_PropertiesApi properties{};
+    properties.ui_properties_get_panel = [](uint64_t) { return kProperties; };
     KUA_DockingApi docking{};
     docking.ui_aui_get_manager = aui_manager_for;
     docking.ui_aui_add_pane = aui_add_pane;
@@ -178,6 +204,7 @@ void probe(const char* path)
     host.core = &core;
     host.windows = &windows;
     host.editor = &editor;
+    host.properties = &properties;
     host.docking = &docking;
     host.editor_kind = KUA_EDITOR_SCHEMATIC;
     NativeModule module(path);
@@ -240,20 +267,76 @@ void probe(const char* path)
     check(records->IsEmpty() && place && !place->IsEnabled(), "Stale selection");
     search->Clear();
     wxYield();
-    panel->Update();
+    properties_panel = new wxPanel(frame);
+    auto* layout = new wxBoxSizer(wxVERTICAL);
+    auto* grid = new wxPropertyGrid(properties_panel, wxID_ANY);
+    grid->Append(new wxPropertyCategory("Symbol"));
+    grid->Append(new wxStringProperty("Reference", wxPG_LABEL, "X1"));
+    grid->Append(new wxStringProperty("Value", wxPG_LABEL, "Buck Converter"));
+    layout->Add(grid, 0, wxEXPAND);
+    grid->SetMinSize(wxSize(-1, 100));
+    properties_panel->SetSizer(layout);
+    dock_manager->AddPane(properties_panel, wxAuiPaneInfo().Center().Caption("Properties").CaptionVisible());
+    dock_manager->Update();
+    auto notify = [](bool active) {
+        check(selection_callback, "Missing selection observer");
+        selected = active;
+        selection_callback(kEditorHandle, KUA_UI_SELECTION_CHANGED, active ? 1 : 0, selection_data);
+    };
+    auto wait_for = [](auto predicate, const char* message) {
+        const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+        while (!predicate() && std::chrono::steady_clock::now() < limit) {
+            wxYield();
+            wxMilliSleep(10);
+        }
+        check(predicate(), message);
+    };
+    notify(true);
+    auto find = [](const char* name) { return wxWindow::FindWindowByName(name, properties_panel); };
+    wait_for([&] { return find("KB_PARAM_OUTPUT_VOLTAGE") != nullptr; }, "No live Properties fields");
+    auto* block = find("kicad.blocks.instance");
+    check(block && block->IsShown() && block->GetParent() == properties_panel &&
+          grid->GetParent() == properties_panel, "Properties parent was replaced");
+    auto* voltage = wxDynamicCast(find("KB_PARAM_OUTPUT_VOLTAGE"), wxTextCtrl);
+    auto* apply = find("kicad.blocks.apply");
+    auto* revert = find("kicad.blocks.revert");
+    check(voltage && apply && revert && !apply->IsEnabled(), "Unexpected initial draft");
+    auto click_button = [](wxWindow* control) {
+        wxCommandEvent event(wxEVT_BUTTON, control->GetId());
+        control->GetEventHandler()->ProcessEvent(event);
+    };
+    voltage->SetValue("1.8");
+    check(apply->IsEnabled(), "No staged change");
+    click_button(revert);
+    voltage = wxDynamicCast(find("KB_PARAM_OUTPUT_VOLTAGE"), wxTextCtrl);
+    check(voltage && voltage->GetValue() == "3.3" && !apply->IsEnabled(), "Revert failed");
+    voltage->SetValue("1.8");
+    wxYield();
+    frame->Update();
     if (const char* output = std::getenv("BLOCKS_SCREENSHOT")) {
-        wxClientDC dc(panel);
+        wxClientDC dc(frame);
         wxBitmap image(dc.GetSize());
         wxMemoryDC memory(image);
         memory.Blit({}, dc.GetSize(), &dc, {});
         memory.SelectObject(wxNullBitmap);
         check(image.SaveFile(output, wxBITMAP_TYPE_PNG), "Screenshot failed");
     }
+    click_button(apply);
+    wait_for([&] {
+        auto* current = wxDynamicCast(find("KB_PARAM_OUTPUT_VOLTAGE"), wxTextCtrl);
+        return current && current->IsEnabled() && current->GetValue() == "1.8" && !apply->IsEnabled();
+    }, "Saved values did not reload");
+    notify(false);
+    check(!block->IsShown() && grid->IsShown(), "Deselection left a stale form");
+    dock_manager->DetachPane(properties_panel);
+    properties_panel->Hide();
+    dock_manager->Update();
     check(place->IsEnabled(), "Clearing search did not restore placement");
     wxCommandEvent placeClick(wxEVT_BUTTON, place->GetId());
     place->GetEventHandler()->ProcessEvent(placeClick);
     plugin.editor(plugin.instance, nullptr);
     wxYield();
+    check(!find("kicad.blocks.instance") && !selection_callback, "Properties survived reset");
     check(bar->GetMenuCount() == 0, "Menu survived reset");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane remained attached after editor reset");
     check(wxWindow::FindWindowByName("kicad.blocks.library", frame) == nullptr,
@@ -288,6 +371,7 @@ int main(int argc, char** argv)
     wxInitAllImageHandlers();
     frame = new wxFrame(nullptr, wxID_ANY, "Test editor");
     frame->SetMenuBar(new wxMenuBar);
+    frame->SetClientSize(990, 640);
     dock_manager = new wxAuiManager(frame);
     dock_manager->SetManagedWindow(frame);
     frame->Show();
