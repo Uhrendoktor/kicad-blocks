@@ -16,7 +16,11 @@ from pathlib import Path
 
 import kua
 from kicad_blocks import plugin, properties
-from kicad_blocks.repository import add_library_root, remove_library_root, set_library_root
+from kicad_blocks.repository import (
+    add_library_root,
+    remove_library_root,
+    set_library_root,
+)
 
 _ui = None
 _inspector = None
