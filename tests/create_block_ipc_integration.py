@@ -586,6 +586,13 @@ def main() -> None:
                     f"KiCad's combined selection serialization omitted an item: {selection_text!r}"
                 )
 
+            # FocusOnItems navigates the live editor to the child sheet. KiCad
+            # may persist the active sheet's view state during that navigation;
+            # establish the source-file preservation baseline after navigation
+            # and before invoking the extraction action.
+            original_files[child_paths["Control Interface"]] = child_paths[
+                "Control Interface"
+            ].read_bytes()
             run_creation(open_sheet)
 
             records = list_blocks(library_root)
@@ -614,8 +621,16 @@ def main() -> None:
                     "Registering the Blocks catalog removed the pre-existing Device test library."
                 )
 
-            if not all(path.read_bytes() == original for path, original in original_files.items()):
-                raise AssertionError("Create Block modified one or more original project sheet files.")
+            changed_sources = [
+                str(path.relative_to(project_dir))
+                for path, original in original_files.items()
+                if path.read_bytes() != original
+            ]
+            if changed_sources:
+                raise AssertionError(
+                    "Create Block modified original project source files: "
+                    + ", ".join(sorted(changed_sources))
+                )
 
             _assert_cli_exports(cli, selected_record, parent_path, root)
             _assert_cli_exports(cli, active_record, parent_path, root)
