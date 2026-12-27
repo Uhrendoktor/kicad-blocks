@@ -38,6 +38,7 @@
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
 
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -493,6 +494,7 @@ void clear_selection_properties(const KUA_HostApi* host, kua::editor_frame_handl
     for (const char* name : rows)
         (void)properties.remove(*grid, name);
     (void)properties.remove(*grid, "kicad_blocks_selection");
+    (void)properties.remove(*grid, "kicad_blocks_configuration");
 }
 
 /**
@@ -535,8 +537,8 @@ class Editor final
             }
 
             if (payload.empty() || payload.size() > 64 * 1024) {
-                payload = "{\\"request_id\\":\\"" + it->request_id +
-                          "\\",\\"ok\\":false,\\"error\\":\\"Worker exited without a valid result file\\"}";
+                payload = "{\"request_id\":\"" + it->request_id +
+                          "\",\"ok\":false,\"error\":\"Worker exited without a valid result file\"}";
             }
 
             std::filesystem::remove(it->output_path, error);
@@ -798,6 +800,42 @@ class Editor final
         }
     }
 
+    /** @brief Replace the extension-owned custom instance-field snapshot. */
+    void configuration_fields(const std::vector<std::tuple<std::string, std::string, std::string>>& rows)
+    {
+        kua::properties_client properties(host);
+        const auto panel = properties.panel_for(editor_frame);
+        if (!panel)
+            return;
+        const auto grid = properties.grid_for(*panel);
+        if (!grid)
+            return;
+
+        constexpr const char* category = "kicad_blocks_configuration";
+        (void)properties.remove(*grid, category);
+        if (rows.empty())
+            return;
+        if (properties.append_category(*grid, "KiCad Blocks · Instance Configuration", category) !=
+            kua::property_operation_result::applied)
+            throw std::runtime_error("KiCad could not create the Blocks configuration category");
+
+        std::size_t count = 0;
+        for (const auto& [name, label, value] : rows) {
+            if (++count > 64 || name.rfind("kicad_blocks_cfg_", 0) != 0 || name.size() > 96 ||
+                label.empty() || label.size() > 256 || value.size() > 8192)
+                throw std::runtime_error("Blocks configuration snapshot contains an invalid PropertyGrid row");
+
+            if (properties.append_string_in_category(*grid, category, label.c_str(), name.c_str(), value.c_str()) !=
+                kua::property_operation_result::applied)
+                throw std::runtime_error("KiCad could not add a Blocks configuration field");
+            if (properties.set_read_only(*grid, name.c_str(), true) != kua::property_operation_result::applied)
+                throw std::runtime_error("KiCad could not make a Blocks configuration field read-only");
+        }
+    }
+
+    /** @brief Cancel the currently watched configuration worker, if any. */
+    void cancel_workers() noexcept { stop_worker_results(); }
+
     /** @brief Replace visible rows with the Python service's filtered result snapshot. */
     void results(const Strings& labels, int index)
     {
@@ -835,6 +873,8 @@ void kua_bind_plugin(py::module_& module)
         .def("show_browser", &Editor::show_browser)
         .def("selection", &Editor::selection)
         .def("watch_worker", &Editor::watch_worker)
+        .def("cancel_workers", &Editor::cancel_workers)
+        .def("configuration_fields", &Editor::configuration_fields)
         .def("results", &Editor::results)
         .def("details", &Editor::details)
         .def("error", &Editor::error)
