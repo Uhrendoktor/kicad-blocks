@@ -1,0 +1,6 @@
+find_package(wxWidgets REQUIRED COMPONENTS core base)
+include(${wxWidgets_USE_FILE})
+target_include_directories(kicad_blocks_native SYSTEM PRIVATE ${wxWidgets_INCLUDE_DIRS})
+target_compile_definitions(kicad_blocks_native PRIVATE ${wxWidgets_DEFINITIONS})
+target_compile_options(kicad_blocks_native PRIVATE ${wxWidgets_CXX_FLAGS})
+target_link_libraries(kicad_blocks_native PRIVATE ${wxWidgets_LIBRARIES})

@@ -2562,6 +2562,14 @@ def _is_unsupported_schematic_move_error(exc: Exception) -> bool:
     )
 
 
+def place_library_record(record, kicad, project_dir, roots, editor_window_id=None):
+    """Use one registration, reload and placement path for both browsers."""
+    _register_block(project_dir, record, kicad, roots)
+    if not _LAST_LIBRARY_RELOAD_OK:
+        return None
+    return _start_native_symbol_placement(kicad, editor_window_id, str(record.manifest["symbol_name"]))
+
+
 def _start_native_symbol_placement(
     kicad,
     _editor_window_id: str | None,
@@ -5602,16 +5610,13 @@ def _show_library_browser(
         if record is None:
             return
         try:
-            _register_block(project_dir, record, kicad, current_roots[0])
-            if not _LAST_LIBRARY_RELOAD_OK:
-                notice_value.set(
-                    _LAST_LIBRARY_RELOAD_WARNING
-                    or "The project library is saved, but Eeschema has not reloaded it. Restart Eeschema before placing."
-                )
-                return
-            _placed, cursor_attached = _start_native_symbol_placement(
-                kicad, editor_window_id, str(record.manifest["symbol_name"])
+            placement = place_library_record(
+                record, kicad, project_dir, current_roots[0], editor_window_id
             )
+            if placement is None:
+                notice_value.set(_LAST_LIBRARY_RELOAD_WARNING or "Eeschema could not reload the library.")
+                return
+            _placed, cursor_attached = placement
         except Exception as exc:
             LOG.exception("Schematic IPC block placement failed")
             notice_value.set(f"Placement could not complete: {exc}")
@@ -6797,47 +6802,9 @@ def _apply_selected_block_pcb_layouts(
         "The original board and project settings were not modified.")
 
 
-def _show_action_hub(
-    root,
-    kicad=None,
-    schematic=None,
-    project_dir: Path | None = None,
-    library_paths: list[Path] | None = None,
-):
-    """Show the legacy grouped panel with live selection-aware action states."""
-    _configure_tk_theme(root, kicad)
-    root._kicad_ui_screen_id = "task-hub"
-    root.title("KiCad Blocks — Legacy Tasks")
-
-    if schematic is None and kicad is not None:
-        schematic = kicad.get_schematic()
-    if project_dir is None and schematic is not None:
-        with contextlib.suppress(Exception):
-            project_dir = project_directory(schematic)
-    if library_paths is None:
-        library_paths = configured_library_roots()
-    library_paths = _library_roots_for(library_paths) if library_paths else []
-
-    outer = ttk.Frame(root, padding=12)
-    outer.pack(fill="both", expand=True)
-    ttk.Label(
-        outer,
-        text="KiCad Blocks",
-        font=("TkDefaultFont", 14, "bold"),
-    ).pack(anchor="w", pady=(0, 2))
-    ttk.Label(
-        outer,
-        text="Legacy compatibility panel · use the Functional Block Library for create, place, and publish.",
-        style="Muted.TLabel",
-        wraplength=680,
-    ).pack(anchor="w", pady=(0, 7))
-
-    from .ui_components import FlatTabControl
-
-    tabs = FlatTabControl(outer, contract_id="task-hub.views")
-    tabs.pack(fill="both", expand=True)
-
-    groups = [
+def action_groups():
+    """Shared command labels, help, action IDs and icons for both editor integrations."""
+    return [
         (
             "Use & build",
             [
@@ -6932,6 +6899,47 @@ def _show_action_hub(
             ],
         ),
     ]
+
+
+def _show_action_hub(
+    root,
+    kicad=None,
+    schematic=None,
+    project_dir: Path | None = None,
+    library_paths: list[Path] | None = None,
+):
+    """Show the legacy grouped panel with live selection-aware action states."""
+    _configure_tk_theme(root, kicad)
+    root._kicad_ui_screen_id = "task-hub"
+    root.title("KiCad Blocks — Legacy Tasks")
+
+    if schematic is None and kicad is not None:
+        schematic = kicad.get_schematic()
+    if project_dir is None and schematic is not None:
+        with contextlib.suppress(Exception):
+            project_dir = project_directory(schematic)
+    if library_paths is None:
+        library_paths = configured_library_roots()
+    library_paths = _library_roots_for(library_paths) if library_paths else []
+
+    outer = ttk.Frame(root, padding=12)
+    outer.pack(fill="both", expand=True)
+    ttk.Label(
+        outer,
+        text="KiCad Blocks",
+        font=("TkDefaultFont", 14, "bold"),
+    ).pack(anchor="w", pady=(0, 2))
+    ttk.Label(
+        outer,
+        text="Legacy compatibility panel · use the Functional Block Library for create, place, and publish.",
+        style="Muted.TLabel",
+        wraplength=680,
+    ).pack(anchor="w", pady=(0, 7))
+
+    from .ui_components import FlatTabControl
+
+    tabs = FlatTabControl(outer, contract_id="task-hub.views")
+    tabs.pack(fill="both", expand=True)
 
     buttons: dict[str, object] = {}
     status_value = tk.StringVar(
@@ -7068,7 +7076,7 @@ def _show_action_hub(
         root.destroy()
         run_action(selected_action)
 
-    for tab_name, actions in groups:
+    for tab_name, actions in action_groups():
         tab = ttk.Frame(tabs, padding=(8, 7))
         tabs.add(tab, text=tab_name)
         tab.columnconfigure(0, weight=1, uniform="task-actions")
@@ -7144,29 +7152,15 @@ def _show_action_hub(
     return tabs
 
 
-def run_action(action: str, *, editor_window_id: str | None = None) -> None:
+def run_action(action: str, *, editor_window_id: str | None = None, client=None) -> None:
     """Run one operation from the task hub or KiCad's PCB Editor action."""
     # Older installations may still invoke this identifier; route it to the
     # one library-browser selection and placement workflow.
     if action == "place-block":
         action = "manage-library"
 
-    valid_actions = {
-        "open-hub",
-        "manage-library",
-        "create-block",
-        "open-implementation",
-        "configure-instance",
-        "make-local-copy",
-        "synchronize-local-copy",
-        "edit-facade",
-        "publish-block",
-        "recursive-bom",
-        "recursive-erc",
-        "validate-libraries",
-        "apply-pcb-layout",
-        "apply-multiple-pcb-layouts",
-    }
+    valid_actions = {item[2] for _, group in action_groups() for item in group}
+    valid_actions.add("open-hub")
     if action not in valid_actions:
         raise ValueError(f"Unknown KiCad Blocks action: {action!r}")
 
@@ -7181,7 +7175,7 @@ def run_action(action: str, *, editor_window_id: str | None = None) -> None:
     try:
         from kipy import KiCad
 
-        kicad = KiCad()
+        kicad = client if client is not None else KiCad()
         _configure_tk_theme(root, kicad)
         if action == "open-hub":
             schematic = kicad.get_schematic()
