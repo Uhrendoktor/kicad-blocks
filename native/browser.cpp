@@ -137,7 +137,7 @@ struct Browser final
         body->Add(search.get(), 0, wxEXPAND | wxALL, gap);
         auto* tools = row();
         auto* libraries = button(tools, "Libraries…", "Manage registered block libraries", [send] {
-            send("manage-library", "");
+            send("libraries", "");
         });
         libraries->SetName("kicad.blocks.manage-libraries");
         tools->AddStretchSpacer();
