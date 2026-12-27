@@ -187,7 +187,7 @@ class Inspector:
                 self.ui.schedule(1)
             return
         if result.get("stale"):
-            self.message = result.get("message") or "Library changed"
+            self.message = result.get("reason") or result.get("message") or "Library changed"
             refreshed = result.get("snapshot")
             if isinstance(refreshed, dict) and refreshed.get("identity"):
                 self._render(refreshed)
