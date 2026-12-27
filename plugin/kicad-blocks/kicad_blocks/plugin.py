@@ -3424,16 +3424,6 @@ def _save_block_variants(
     for filename in sorted(added_files):
         if filename not in manifest["files"]:
             manifest["files"].append(filename)
-    if expected_revision is not None or expected_block_id is not None:
-        try:
-            # Modal native prompts may remain open while another editor or
-            # process changes the same block. Recheck after asset copies and
-            # immediately before the atomic manifest replacement.
-            verify_expected_identity(read_manifest(block_path))
-        except Exception:
-            for copied in copied_paths:
-                copied.unlink(missing_ok=True)
-            raise
     atomic_write(
         block_path / MANIFEST_NAME,
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
@@ -3687,6 +3677,16 @@ def _save_block_layouts(
     for name in sorted(added_files):
         if name not in manifest["files"]:
             manifest["files"].append(name)
+    if expected_revision is not None or expected_block_id is not None:
+        try:
+            # Modal native prompts may remain open while another editor or
+            # process changes the same block. Recheck after asset copies and
+            # immediately before the atomic manifest replacement.
+            verify_expected_identity(read_manifest(block_path))
+        except Exception:
+            for copied in copied_paths:
+                copied.unlink(missing_ok=True)
+            raise
     atomic_write(
         block_path / MANIFEST_NAME,
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
