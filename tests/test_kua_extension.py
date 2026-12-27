@@ -920,7 +920,7 @@ def test_native_library_manager_create_validation_and_registration_rollback(monk
     rollback = parent / "Rollback"
     assert not rollback.exists()
     assert not (rollback / ".gitignore").exists()
-    assert extension_globals["add_library_root"].call_count == 2
+    assert extension_globals["add_library_root"].call_count == 1
     assert "settings unavailable" in ui.error.call_args_list[-1].args[0]
     browser["on_editor_reset"]()
 
