@@ -747,6 +747,20 @@ class LibraryEditorWorkflowTests(unittest.TestCase):
             description="",
         )
 
+    def test_first_catalog_registration_loads_the_new_row_in_the_running_editor(self):
+        from kipy.errors import LibraryCommandError
+        from kipy.kicad import LibraryCommandStatus
+
+        client = Mock()
+        client.reload_library.side_effect = LibraryCommandError(
+            "missing", code=LibraryCommandStatus.LCS_NOT_FOUND
+        )
+        with patch.object(plugin_actions, "_load_new_catalog") as register:
+            self.assertTrue(plugin_actions._reload_symbol_library(client, "KBlocks"))
+        register.assert_called_once_with(client.get_schematic.return_value)
+        client.get_library_symbols.assert_called_once_with(["KBlocks"])
+        client.wait_for_libraries.assert_called_once()
+
     def test_reload_symbol_library_uses_gui_supported_reload_only(self):
         kicad = SimpleNamespace(
             reload_library=Mock(),

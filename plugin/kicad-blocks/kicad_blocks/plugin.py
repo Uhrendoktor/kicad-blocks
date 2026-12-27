@@ -480,7 +480,9 @@ def _reload_symbol_library(kicad, nickname: str) -> bool:
             if exc.code != LibraryCommandStatus.LCS_NOT_FOUND or nickname != LIBRARY_NICKNAME:
                 raise
             _load_new_catalog(kicad.get_schematic())
-            kicad.reload_library(type=symbols, scope=project, nicknames=[nickname])
+            # ReloadLibrary refreshes an existing cache only. An explicit
+            # GetLibraryItems request loads the new row into the adapter.
+            kicad.get_library_symbols([nickname])
         statuses = kicad.wait_for_libraries(types=[symbols], scope=project, timeout_s=60.0)
         status_items = statuses if isinstance(statuses, (list, tuple)) else ()
         errors = [
