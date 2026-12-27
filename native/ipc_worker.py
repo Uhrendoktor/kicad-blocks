@@ -85,6 +85,10 @@ def _properties_request(directory, path, sheet_path, selected):
             if len(items) != 1 or not hasattr(items[0], "definition"):
                 raise ValueError("Select exactly one block instance.")
             result = instance.execute(client, schematic, items[0], request)
+    except instance.StaleInstanceError as exc:
+        result = {"stale": True, "message": str(exc)}
+        if exc.snapshot is not None:
+            result["snapshot"] = exc.snapshot
     except plugin.InstanceSaveError as exc:
         result = {"reload": True, "message": str(exc)}
     except Exception as exc:  # noqa: BLE001 - return worker errors to the editor.
