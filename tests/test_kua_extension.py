@@ -839,3 +839,96 @@ def test_native_profiles_manager_rejects_external_revision_during_edit(monkeypat
     ui.error.assert_called_once()
     assert "block changed while" in ui.error.call_args.args[0].casefold()
     browser["on_editor_reset"]()
+
+
+def test_native_implementation_menu_adds_typed_parameter(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    ui.prompt.side_effect = [
+        (True, "CHANNELS"),
+        (True, "4"),
+        (True, "Number of output channels"),
+    ]
+    # Implementation menu -> Manage parameters -> Add -> integer -> Close twice.
+    ui.choose.side_effect = [2, 0, 2, 4, 4]
+
+    command("manage-implementations")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    channels = next(item for item in manifest["parameters"] if item["name"] == "CHANNELS")
+    assert channels == {
+        "name": "CHANNELS",
+        "type": "integer",
+        "default": "4",
+        "description": "Number of output channels",
+    }
+    assert ui.error.not_called
+    browser["on_editor_reset"]()
+
+
+def test_native_parameter_manager_rejects_removing_profile_parameter(monkeypatch, tmp_path):
+    block = _make_native_profile_block(
+        tmp_path,
+        profiles=[{
+            "name": "Gain preset",
+            "variant": "Fast",
+            "parameters": {"GAIN": "1.5"},
+            "layout": "base",
+        }],
+    )
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    ui.choose.side_effect = [2, 1, 1]  # Manage parameters, GAIN, Remove.
+    ui.confirm.return_value = True
+
+    command("manage-implementations")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert [item["name"] for item in manifest["parameters"]] == ["GAIN", "ENABLE"]
+    assert manifest["profiles"][0]["parameters"] == {"GAIN": "1.5"}
+    ui.error.assert_called_once()
+    assert "unknown parameter" in ui.error.call_args.args[0].casefold()
+    browser["on_editor_reset"]()
+
+
+def test_native_parameter_manager_rejects_stale_revision_during_prompt(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+
+    def update_block_during_prompt(_title, _message, _initial):
+        external_source = tmp_path / "external.kicad_sch"
+        external_source.write_text("(kicad_sch)", encoding="utf-8")
+        variants = [dict(item) for item in block.manifest.get("variants", [])]
+        variants.append({"value": "External", "source": str(external_source)})
+        plugin._save_block_variants(block, variants, default_variant=None)
+        return True, "CHANNELS"
+
+    remaining_prompts = iter([
+        (True, "2"),
+        (True, "External channel count"),
+    ])
+    race_prompt_pending = [True]
+
+    def prompt_with_concurrent_update(title, message, initial):
+        if race_prompt_pending[0]:
+            race_prompt_pending[0] = False
+            return update_block_during_prompt(title, message, initial)
+        return next(remaining_prompts)
+
+    ui.prompt.side_effect = prompt_with_concurrent_update
+    # Implementation menu -> Manage parameters -> Add -> string.
+    ui.choose.side_effect = [2, 0, 0]
+
+    command("manage-implementations")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert [item["name"] for item in manifest["parameters"]] == ["GAIN", "ENABLE"]
+    assert [item["value"] for item in manifest["variants"]] == ["Fast", "External"]
+    ui.error.assert_called_once()
+    assert "block changed while" in ui.error.call_args.args[0].casefold()
+    browser["on_editor_reset"]()
