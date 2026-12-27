@@ -437,8 +437,13 @@ void probe(const char* path)
         wxWindow::FindWindowByName("kicad.blocks.layout-manager.rows", layout_dialog),
         wxListCtrl
     );
-    check(layout_dialog && layout_dialog->IsShown() && layout_rows &&
-              layout_rows->GetColumnCount() == 3,
+    wxListItem layout_column;
+    const bool has_three_columns =
+        layout_rows &&
+        layout_rows->GetColumn(0, layout_column) &&
+        layout_rows->GetColumn(1, layout_column) &&
+        layout_rows->GetColumn(2, layout_column);
+    check(layout_dialog && layout_dialog->IsShown() && has_three_columns,
           "Native PCB layout manager did not display its report-mode table");
     check(wxWindow::FindWindowByName("kicad.blocks.layout-manager.add", layout_dialog) &&
               wxWindow::FindWindowByName("kicad.blocks.layout-manager.remove", layout_dialog) &&
