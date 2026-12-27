@@ -77,7 +77,8 @@ def run_native_placement(
     """
     from kipy import KiCad
 
-    with KiCad() as kicad:
+    kicad = KiCad()
+    try:
         board = kicad.get_board()
         if board is None:
             raise RuntimeError("No PCB board is open in PCB Editor.")
@@ -106,6 +107,10 @@ def run_native_placement(
             "moved_items": moved,
             "instance_reference": str(placement["instance_reference"]),
         }
+    finally:
+        close = getattr(kicad, "close", None)
+        if callable(close):
+            close()
 
 
 def main(*, expected_board: Path | None = None, placement_id: str | None = None):
