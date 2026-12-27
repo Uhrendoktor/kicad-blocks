@@ -66,6 +66,7 @@ def on_selection_changed():
     try:
         items = editor.selection()
     except Exception:  # noqa: BLE001 - keep a transient host read failure out of the wx callback.
+        _ui.selection(0, 0, False)
         _refresh_details(selection_unavailable=True)
         return
     symbols = sum(item.item_class == "SCH_SYMBOL" for item in items)
