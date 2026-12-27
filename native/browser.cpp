@@ -1,3 +1,20 @@
+/**
+ * @file browser.cpp
+ * @brief Native wxWidgets menu and dockable browser for the embedded Blocks plugin.
+ *
+ * The C++ binding owns the editor menu and a KUA-tracked panel attached to the
+ * editor's existing wxAuiManager. It exposes copied strings and command events
+ * to the per-editor Python interpreter; block records and application logic
+ * remain Python-owned. The one-shot IPC worker is a separate process because
+ * the editor must remain free to service its own IPC requests.
+ *
+ * All entry points below run synchronously on the owning KiCad GUI thread.
+ * The panel is detached before its KUA window handle is destroyed.
+ *
+ * @see native/extension.py
+ * @see native/ipc_worker.py
+ */
+
 #include <kicad_unstable_api/kua.hpp>
 #include <kicad_unstable_api/native_editor.hpp>
 #include <pybind11/stl.h>
@@ -5,19 +22,23 @@
 #include <wx/artprov.h>
 #include <wx/button.h>
 #include <wx/choice.h>
-#include <wx/dialog.h>
 #include <wx/dirdlg.h>
 #include <wx/frame.h>
 #include <wx/listbox.h>
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
+#include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/srchctrl.h>
 #include <wx/textctrl.h>
-#include <wx/utils.h>
 #include <wx/weakref.h>
 
 #include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <vector>
 
 namespace py = pybind11;
 using kua::embedded_python::native_editor;
@@ -28,31 +49,49 @@ using Strings = std::vector<std::string>;
 using Command = std::tuple<std::string, std::string, std::string>;
 using Send = std::function<void(const std::string&, const std::string&)>;
 
+/**
+ * @brief Replace a native list or choice's entries and apply a valid selection.
+ *
+ * @details wxNOT_FOUND explicitly clears the selection. A stale index from a
+ * previously displayed result set is never passed through to wxWidgets.
+ */
 void fill(wxItemContainer& list, const Strings& labels, int selected = 0)
 {
     wxArrayString items;
     for (const auto& label : labels)
         items.Add(wxString::FromUTF8(label));
     list.Set(items);
-    if (!items.empty())
+
+    if (selected >= 0 && selected < static_cast<int>(items.size()))
         list.SetSelection(selected);
+    else
+        list.SetSelection(wxNOT_FOUND);
 }
 
-// Use ordinary wx controls and the editor's theme. Only copy display strings
-// into the view. Python owns the records and resolves selections by identity.
-struct Browser final : wxDialog
+/**
+ * @brief Non-owning collection of controls hosted by one KUA-created wxPanel.
+ *
+ * @details KUA owns and tracks the panel through an opaque window handle.
+ * This wrapper and its weak references do not own the panel or child controls.
+ * Closing the AUI pane hides it; the editor reset path detaches and destroys it.
+ */
+struct Browser final
 {
-    wxSearchCtrl* search;
-    wxListBox* records;
-    wxTextCtrl* summary;
-    wxChoice *variants, *layouts;
-    wxButton *open, *board, *manage, *publish, *place;
+    wxWeakRef<wxPanel> panel;
+    wxWeakRef<wxSearchCtrl> search;
+    wxWeakRef<wxListBox> records;
+    wxWeakRef<wxTextCtrl> summary;
+    wxWeakRef<wxChoice> variants;
+    wxWeakRef<wxChoice> layouts;
+    wxWeakRef<wxButton> open;
+    wxWeakRef<wxButton> board;
+    wxWeakRef<wxButton> manage;
+    wxWeakRef<wxButton> publish;
+    wxWeakRef<wxButton> place;
 
-    Browser(wxFrame* parent, const Send& send)
-        : wxDialog(parent, wxID_ANY, "Functional Block Library", wxDefaultPosition, wxDefaultSize,
-                   wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
+    explicit Browser(wxPanel* parent, const Send& send) : panel(parent)
     {
-        const auto gap = FromDIP(8);
+        const auto gap = parent->FromDIP(8);
         auto* body = new wxBoxSizer(wxVERTICAL);
         auto row = [&] {
             auto* s = new wxBoxSizer(wxHORIZONTAL);
@@ -60,98 +99,251 @@ struct Browser final : wxDialog
             return s;
         };
         auto button = [&](wxSizer* s, const char* text, const char* tip, auto click) {
-            auto* b = new wxButton(this, wxID_ANY, text);
+            auto* b = new wxButton(parent, wxID_ANY, text);
             b->SetToolTip(tip);
             b->Bind(wxEVT_BUTTON, [click](wxCommandEvent&) { click(); });
             s->Add(b, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
             return b;
         };
+
         auto* tools = row();
-        search = new wxSearchCtrl(this, wxID_ANY);
+        search = new wxSearchCtrl(parent, wxID_ANY);
         search->SetDescriptiveText("Search blocks, pins, parameters and layouts");
-        search->Bind(wxEVT_TEXT, [send](wxCommandEvent& e) { send("search", e.GetString().ToStdString(wxConvUTF8)); });
-        tools->Add(search, 1, wxALIGN_CENTER_VERTICAL);
-        button(tools, "Add library", "Register a folder of functional blocks", [this, send] {
-            wxDirDialog dialog(this, "Add block library", {}, wxDD_DIR_MUST_EXIST);
+        search->Bind(wxEVT_TEXT, [send](wxCommandEvent& e) {
+            send("search", e.GetString().ToStdString(wxConvUTF8));
+        });
+        tools->Add(search.get(), 1, wxALIGN_CENTER_VERTICAL);
+        button(tools, "Add library", "Register a folder of functional blocks", [parent, send] {
+            wxDirDialog dialog(parent, "Add block library", {}, wxDD_DIR_MUST_EXIST);
             if (dialog.ShowModal() == wxID_OK)
                 send("add-library", dialog.GetPath().ToStdString(wxConvUTF8));
         });
-        button(tools, "Refresh", "Reload all registered libraries", [send] { send("refresh", ""); });
+        button(tools, "Refresh", "Reload all registered libraries", [send] {
+            send("refresh", "");
+        });
 
         auto* center = new wxBoxSizer(wxHORIZONTAL);
-        records = new wxListBox(this, wxID_ANY);
-        records->Bind(wxEVT_LISTBOX, [send](wxCommandEvent& e) { send("select", std::to_string(e.GetSelection())); });
-        summary = new wxTextCtrl(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
+        records = new wxListBox(parent, wxID_ANY);
+        records->Bind(wxEVT_LISTBOX, [send](wxCommandEvent& e) {
+            send("select", std::to_string(e.GetSelection()));
+        });
+        summary = new wxTextCtrl(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                 wxTE_MULTILINE | wxTE_READONLY);
         summary->SetMargins(gap, gap);
-        center->Add(records, 2, wxEXPAND | wxRIGHT, gap);
-        center->Add(summary, 3, wxEXPAND);
+        center->Add(records.get(), 2, wxEXPAND | wxRIGHT, gap);
+        center->Add(summary.get(), 3, wxEXPAND);
         body->Add(center, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
 
         auto* assets = row();
-        variants = new wxChoice(this, wxID_ANY);
+        variants = new wxChoice(parent, wxID_ANY);
         variants->SetToolTip("Circuit implementation to open");
-        assets->Add(variants, 1, wxALIGN_CENTER_VERTICAL);
+        assets->Add(variants.get(), 1, wxALIGN_CENTER_VERTICAL);
         open = button(assets, "Open schematic", "Open the selected implementation", [this, send] {
+            auto* choice = variants.get();
+            if (!choice)
+                return;
             send("implementation",
-                 variants->GetSelection() == 0 ? "" : variants->GetStringSelection().ToStdString(wxConvUTF8));
+                 choice->GetSelection() == 0 ? "" : choice->GetStringSelection().ToStdString(wxConvUTF8));
         });
-        layouts = new wxChoice(this, wxID_ANY);
+        layouts = new wxChoice(parent, wxID_ANY);
         layouts->SetToolTip("Stored PCB layout to open");
-        assets->Add(layouts, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
-        board = button(assets, "Open PCB", "Open the selected stored layout",
-                       [this, send] { send("layout", std::to_string(layouts->GetSelection())); });
+        assets->Add(layouts.get(), 1, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+        board = button(assets, "Open PCB", "Open the selected stored layout", [this, send] {
+            auto* choice = layouts.get();
+            if (choice)
+                send("layout", std::to_string(choice->GetSelection()));
+        });
+
         auto* actions = row();
         manage = button(actions, "Preview and manage",
-                        "Preview this block and edit implementations, profiles and PCB layouts",
-                        [send] { send("manage-block", ""); });
-        publish = button(actions, "Publish", "Publish changes and refresh compatible instances",
-                         [send] { send("publish", ""); });
+                        "Preview this block and edit implementations, profiles and PCB layouts", [send] {
+                            send("manage-block", "");
+                        });
+        publish = button(actions, "Publish", "Publish changes and refresh compatible instances", [send] {
+            send("publish", "");
+        });
         actions->AddStretchSpacer();
-        place = button(actions, "Place block", "Register the facade and place it in Eeschema",
-                       [send] { send("place", ""); });
+        place = button(actions, "Place block", "Register the facade and place it in Eeschema", [send] {
+            send("place", "");
+        });
         place->SetBitmap(wxArtProvider::GetBitmap(wxART_PLUS, wxART_BUTTON));
-        SetSizer(body);
-        auto minimum = body->CalcMin();
-        minimum.IncTo(FromDIP(wxSize(560, 330)));
-        SetMinClientSize(minimum);
-        const auto screen = wxGetClientDisplayRect();
-        auto size = FromDIP(wxSize(810, 535));
-        size.DecTo(screen.GetSize());
-        SetSize(size);
-        CentreOnParent();
+
+        parent->SetSizer(body);
+        parent->SetMinSize(parent->FromDIP(wxSize(300, 240)));
+        parent->Layout();
     }
 
+    /** @brief Whether the KUA-owned panel still has a live native window. */
+    bool alive() const noexcept { return panel.get() != nullptr; }
+
+    /** @brief Copy the search field's current UTF-8 query for Python-side filtering. */
+    std::string search_text() const
+    {
+        const auto* control = search.get();
+        return control ? control->GetValue().ToStdString(wxConvUTF8) : std::string{};
+    }
+
+    /** @brief Put keyboard focus in the search control when the pane is shown. */
+    void focus_search() const
+    {
+        if (auto* control = search.get())
+            control->SetFocus();
+    }
+
+    /** @brief Replace the visible block rows and apply the Python-selected row index. */
+    void results(const Strings& labels, int index)
+    {
+        if (auto* control = records.get())
+            fill(*control, labels, index);
+    }
+
+    /**
+     * @brief Show copied details and update implementation/layout choices.
+     *
+     * @details The Python service supplies display strings only. Selection
+     * actions are resolved against its own current record snapshot.
+     */
     void details(const std::string& text, const Strings& implementations, const Strings& boards)
     {
-        summary->ChangeValue(wxString::FromUTF8(text));
-        fill(*variants, implementations);
-        fill(*layouts, boards.empty() ? Strings{"No PCB layout"} : boards);
-        variants->Enable(!implementations.empty());
-        layouts->Enable(!boards.empty());
-        open->Enable(!implementations.empty());
-        board->Enable(!boards.empty());
-        manage->Enable(!implementations.empty());
-        place->Enable(!implementations.empty());
-        publish->Enable(!implementations.empty());
+        if (auto* control = summary.get())
+            control->ChangeValue(wxString::FromUTF8(text));
+        if (auto* control = variants.get())
+            fill(*control, implementations);
+        if (auto* control = layouts.get())
+            fill(*control, boards.empty() ? Strings{"No PCB layout"} : boards);
+
+        const bool has_implementations = !implementations.empty();
+        const bool has_boards = !boards.empty();
+        if (auto* control = variants.get())
+            control->Enable(has_implementations);
+        if (auto* control = layouts.get())
+            control->Enable(has_boards);
+        if (auto* control = open.get())
+            control->Enable(has_implementations);
+        if (auto* control = board.get())
+            control->Enable(has_boards);
+        if (auto* control = manage.get())
+            control->Enable(has_implementations);
+        if (auto* control = place.get())
+            control->Enable(has_implementations);
+        if (auto* control = publish.get())
+            control->Enable(has_implementations);
     }
 };
 
-class Editor
+/**
+ * @brief Own one editor's Blocks menu and dockable Functional Block Library pane.
+ *
+ * @details The editor frame, AUI manager and panel are host-owned resources.
+ * This class stores only weak wx references and opaque KUA handles. The
+ * browser pane has a stable AUI name so KiCad can retain its docking state.
+ * Python callbacks are resolved by module/name into the owning subinterpreter.
+ */
+class Editor final
 {
     wxWeakRef<wxFrame> frame;
-    wxWeakRef<Browser> browser;
-    wxWeakRef<wxMenu> menu;
     std::map<std::string, wxMenuItem*> items;
     Send send;
+    const KUA_HostApi* host{};
+    kua::editor_frame_handle editor_frame;
+    kua::aui_manager_handle browser_manager;
+    kua::window_handle browser_panel_handle;
+    std::unique_ptr<Browser> browser;
+
+    /** @brief Create, register and attach the native panel to the current editor's AUI manager. */
+    void create_browser()
+    {
+        auto* owner = frame.get();
+        if (!owner || !host)
+            throw std::runtime_error("The editor closed");
+
+        kua::window_client windows(host);
+        kua::aui_client docking(host);
+        const auto manager = docking.manager_for(editor_frame);
+        if (!manager)
+            throw std::runtime_error("The editor does not expose a native AUI docking manager");
+
+        const auto panel_handle =
+            windows.create(editor_frame, KUA_UI_WINDOW_PANEL, wxID_ANY, "Functional Block Library", wxTAB_TRAVERSAL);
+        if (!panel_handle)
+            throw std::runtime_error("KUA could not create the Blocks browser panel");
+
+        auto* panel = wxDynamicCast(kua::borrowed_wx_window(host, panel_handle->value()).get(), wxPanel);
+        if (!panel) {
+            (void)windows.destroy(*panel_handle);
+            throw std::runtime_error("KUA could not resolve the Blocks browser panel");
+        }
+
+        panel->SetName("kicad.blocks.library");
+        panel->SetLabel("Functional Block Library");
+
+        const auto preferred = owner->FromDIP(wxSize(460, 560));
+        const auto minimum = owner->FromDIP(wxSize(300, 240));
+        KUA_AuiPaneOptions options{};
+        options.name = "kicad_blocks.functional_block_library";
+        options.caption = "Functional Block Library";
+        options.direction = KUA_AUI_LEFT;
+        options.layer = 0;
+        options.row = 0;
+        options.position = 0;
+        options.best_width = preferred.GetWidth();
+        options.best_height = preferred.GetHeight();
+        options.min_width = minimum.GetWidth();
+        options.min_height = minimum.GetHeight();
+        options.flags = KUA_AUI_CLOSE_BUTTON | KUA_AUI_PIN_BUTTON | KUA_AUI_CAPTION_VISIBLE |
+                        KUA_AUI_PANE_BORDER | KUA_AUI_MOVABLE | KUA_AUI_RESIZABLE | KUA_AUI_FLOATABLE |
+                        KUA_AUI_DOCKABLE | KUA_AUI_TOP_DOCKABLE | KUA_AUI_BOTTOM_DOCKABLE |
+                        KUA_AUI_LEFT_DOCKABLE | KUA_AUI_RIGHT_DOCKABLE;
+
+        if (docking.add_pane(*manager, *panel_handle, options) != kua::aui_operation_result::applied) {
+            (void)windows.destroy(*panel_handle);
+            throw std::runtime_error("KiCad rejected the Blocks browser AUI pane");
+        }
+
+        auto cleanup = [&] {
+            (void)docking.detach_pane(*manager, *panel_handle);
+            (void)docking.update(*manager);
+            (void)windows.destroy(*panel_handle);
+        };
+        if (docking.update(*manager) != kua::aui_operation_result::applied) {
+            cleanup();
+            throw std::runtime_error("KiCad could not apply the Blocks browser docking layout");
+        }
+
+        try {
+            browser = std::make_unique<Browser>(panel, send);
+            if (docking.update(*manager) != kua::aui_operation_result::applied)
+                throw std::runtime_error("KiCad could not lay out the Blocks browser controls");
+        } catch (...) {
+            browser.reset();
+            cleanup();
+            throw;
+        }
+
+        browser_manager = *manager;
+        browser_panel_handle = *panel_handle;
+    }
 
   public:
-    Editor(const py::function& callback, const std::vector<Command>& commands) : send(native_editor::callback(callback))
+    /**
+     * @brief Construct the Blocks menu for the current editor.
+     *
+     * @param callback Module-level Python command handler executed in this editor's subinterpreter.
+     * @param commands UTF-8 action identifiers, labels and accessible help text.
+     * @details Must be called from the owning editor's GUI thread during on_editor_created.
+     */
+    Editor(const py::function& callback, const std::vector<Command>& commands)
+        : send(native_editor::callback(callback))
     {
-        auto editor = native_editor::current();
-        auto* window = kua::borrowed_wx_window(editor.host, editor.frame.value()).get();
+        const auto current = native_editor::current();
+        host = current.host;
+        editor_frame = current.frame;
+
+        auto* window = kua::borrowed_wx_window(host, editor_frame.value()).get();
         frame = wxDynamicCast(window, wxFrame);
         if (!frame || !frame->GetMenuBar())
             throw std::runtime_error("KiCad Blocks requires an editor menu bar");
+
         auto owned = std::make_unique<wxMenu>();
         for (const auto& [action, label, tip] : commands) {
             auto* item = owned->Append(wxID_ANY, wxString::FromUTF8(label), wxString::FromUTF8(tip));
@@ -161,44 +353,77 @@ class Editor
         }
         if (!frame->GetMenuBar()->Append(owned.get(), "&Blocks"))
             throw std::runtime_error("Cannot attach Blocks menu");
-        menu = owned.release();
+        (void)owned.release();
     }
 
+    /** @brief Detach and destroy this editor's native pane, then remove its Blocks menu. */
     ~Editor() { close(); }
 
+    /**
+     * @brief Release editor-owned resources without destroying the KiCad frame.
+     *
+     * @details The AUI pane must be detached and the manager updated before
+     * KUA destroys the tracked panel. If the editor has already been revoked,
+     * the host safely rejects stale tokens and owns final child-tree cleanup.
+     */
     void close()
     {
-        if (browser) {
-            browser->Destroy();
-            browser = nullptr;
+        browser.reset();
+        if (browser_panel_handle) {
+            kua::aui_client docking(host);
+            if (browser_manager &&
+                docking.detach_pane(browser_manager, browser_panel_handle) == kua::aui_operation_result::applied)
+                (void)docking.update(browser_manager);
+            kua::window_client windows(host);
+            (void)windows.destroy(browser_panel_handle);
         }
+        browser_panel_handle = {};
+        browser_manager = {};
+
         auto* bar = frame ? frame->GetMenuBar() : nullptr;
-        if (bar && menu) {
-            for (size_t i = 0; i < bar->GetMenuCount(); ++i)
-                if (bar->GetMenu(i) == menu) {
+        if (bar) {
+            for (size_t i = 0; i < bar->GetMenuCount(); ++i) {
+                if (bar->GetMenu(i)->GetMenuItems().size() != 0 &&
+                    bar->GetMenu(i)->GetTitle() == "&Blocks") {
                     delete bar->Remove(i);
                     break;
                 }
+            }
         }
-        menu = nullptr;
         items.clear();
         frame = nullptr;
     }
 
+    /**
+     * @brief Show or recreate the editor's dockable browser and return its search query.
+     *
+     * @return The current UTF-8 search string used by Python to filter library records.
+     * @details The AUI pane is reused when hidden and recreated only after its native window is gone.
+     */
     std::string show_browser()
     {
         if (!frame)
             throw std::runtime_error("The editor closed");
-        if (!browser)
-            browser = new Browser(frame, send);
-        browser->Show();
-        browser->Raise();
-        return browser->search->GetValue().ToStdString(wxConvUTF8);
+        if (!browser || !browser->alive()) {
+            browser.reset();
+            browser_panel_handle = {};
+            browser_manager = {};
+            create_browser();
+        }
+
+        kua::aui_client docking(host);
+        if (docking.show_pane(browser_manager, browser_panel_handle, true) != kua::aui_operation_result::applied ||
+            docking.update(browser_manager) != kua::aui_operation_result::applied)
+            throw std::runtime_error("KiCad could not show the Blocks browser pane");
+
+        browser->focus_search();
+        return browser->search_text();
     }
 
+    /** @brief Enable native menu actions based on the copied current selection summary. */
     void selection(int count, int symbols, bool sheet)
     {
-        if (!frame || !menu)
+        if (!frame)
             return;
         for (const auto& [key, item] : items) {
             if (key == "create-block")
@@ -211,18 +436,21 @@ class Editor
         }
     }
 
+    /** @brief Replace visible rows with the Python service's filtered result snapshot. */
     void results(const Strings& labels, int index)
     {
         if (browser)
-            fill(*browser->records, labels, index);
+            browser->results(labels, index);
     }
 
+    /** @brief Replace the detail text and available implementation/layout choices. */
     void details(const std::string& text, const Strings& implementations, const Strings& layouts)
     {
         if (browser)
             browser->details(text, implementations, layouts);
     }
 
+    /** @brief Show one native error message owned by the active editor frame. */
     void error(const std::string& text)
     {
         wxMessageBox(wxString::FromUTF8(text), "KiCad Blocks", wxOK | wxICON_ERROR, frame.get());
@@ -231,6 +459,13 @@ class Editor
 
 } // namespace
 
+/**
+ * @brief Register the Blocks-specific native Editor type in the plugin's Python module.
+ *
+ * @param module Per-editor Python extension module owned by KUA.
+ * @details This binding exposes no KiCad or wxWidgets pointers to Python.
+ * Methods are synchronous GUI-thread calls made through the active KUA context.
+ */
 void kua_bind_plugin(py::module_& module)
 {
     py::class_<Editor>(module, "Editor")

@@ -1,7 +1,11 @@
-"""KUA imports this module once per editor. It is the only Python plugin entry.
+"""Per-editor Python entry for the native KiCad Blocks extension.
 
-The native binding owns windows and calls on_command on the editor thread.
-Only copied document and block identities cross into the IPC worker.
+KUA imports this module into the plugin's editor-scoped subinterpreter. The
+C++ binding owns the menu, dockable wxWidgets pane and native event callbacks.
+This module owns only Python catalog records and business-layer references.
+The native IPC worker runs separately because the active editor must remain
+free to answer its own KiCad IPC requests; only copied document, selection,
+and block-revision identities cross that process boundary.
 """
 
 import os
@@ -18,11 +22,22 @@ _selected = None
 
 
 def initialize(native):
+    """Store the plugin-specific C++ binding for this editor's interpreter.
+
+    KUA calls this once before editor lifecycle notifications. The supplied
+    binding is interpreter-local; it is not shared with other editor instances.
+    """
     global _native
     _native = native
 
 
 def on_editor_created():
+    """Install the Blocks menu for a supported editor and create its native bridge.
+
+    The native Editor binding attaches menu commands to this frame and creates
+    the browser pane only when requested. Symbol Editor notifications do not
+    replace the schematic/PCB editor state.
+    """
     global _ui
     kind = kua.current_editor.kind()
     if kind not in (kua.EditorKind.schematic, kua.EditorKind.pcb):
@@ -40,6 +55,11 @@ def on_editor_created():
 
 
 def on_selection_changed():
+    """Refresh menu enablement from copied identities in the active selection.
+
+    Selection items are snapshots supplied by KUA. They are read on the
+    owning editor thread and are never retained as native object references.
+    """
     if _ui is None:
         return
     editor = kua.current_editor
@@ -49,6 +69,12 @@ def on_selection_changed():
 
 
 def on_editor_reset():
+    """Detach native UI and discard this editor's Python-side record snapshot.
+
+    KUA invokes this before editor-scoped state is reset. Closing the native
+    binding detaches and destroys its AUI pane before the host reclaims the
+    editor's child-window tree.
+    """
     global _ui, _selected
     if _ui is not None:
         _ui.close()
@@ -62,6 +88,12 @@ shutdown = on_editor_reset
 
 
 def _select(record):
+    """Resolve the selected Python record and send copied display values to wx.
+
+    The row index is never treated as a durable identity; the selected record
+    remains owned by the Python repository and worker actions carry its path,
+    block ID and revision instead.
+    """
     global _selected
     _selected = record
     if record is None:
@@ -79,6 +111,12 @@ def _select(record):
 
 
 def _search(query):
+    """Filter the current Python record snapshot and keep a valid selection.
+
+    The native list contains labels only. This function resolves the selected
+    record using its path and stable block ID, or chooses the first visible
+    record when the previous selection is filtered out.
+    """
     _visible[:] = plugin._filter_library_records(_records, query)
     selected = plugin._preferred_library_selection(_visible, _selected)
     _ui.results([f"{r.name}  ·  {r.path.parent.name}" for r in _visible],
@@ -87,7 +125,12 @@ def _search(query):
 
 
 def on_command(action, value=""):
-    """Handle a native menu, search, list or button event on the owning GUI thread."""
+    """Handle a native menu, search, list or button event on the owning GUI thread.
+
+    Native callbacks enter this subinterpreter synchronously. Catalog reads
+    and UI updates stay here; operations that talk back to KiCad are handed to
+    the one-shot IPC worker to avoid blocking the editor's GUI/IPC server.
+    """
     if _ui is None:
         return
     try:
@@ -109,6 +152,13 @@ def on_command(action, value=""):
 
 
 def _dispatch(action, value):
+    """Start an IPC worker with copied editor, sheet, selection and block identity.
+
+    The worker reopens the KiCad client and revalidates the live editor state,
+    selected UUIDs, library path, block ID and revision before making changes.
+    This prevents an action queued during interpreter/process startup from
+    silently acting on a different document or newer block revision.
+    """
     editor = kua.current_editor
     path = editor.path()
     if not path or not Path(path).is_absolute():
