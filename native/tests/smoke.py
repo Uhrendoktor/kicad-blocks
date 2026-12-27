@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as home:
         "    stream.write(json.dumps(args) + '\\n')\n"
         "state_file = Path.home() / 'field_state.json'\n"
         "if not state_file.exists():\n"
-        "    state_file.write_text(json.dumps({'KB_VARIANT': 'variant-default', 'KB_PARAM_FREQUENCY': '250 kHz'}))\n"
+        "    state_file.write_text(json.dumps({'KB_VARIANT': 'variant-default', 'KB_PARAM_FREQUENCY': '250'}))\n"
         "values = json.loads(state_file.read_text())\n"
         "if len(args) > 2 and args[2] in ('read-instance-configuration', 'write-instance-configuration'):\n"
         "    payload = {\n"
