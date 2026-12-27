@@ -837,7 +837,7 @@ def test_native_profiles_manager_rejects_external_revision_during_edit(monkeypat
     assert manifest["profiles"] == []
     assert [item["value"] for item in manifest["variants"]] == ["Fast", "External"]
     ui.error.assert_called_once()
-    assert "block changed while" in ui.error.call_args.args[0].casefold()
+    assert "assets changed while" in ui.error.call_args.args[0].casefold()
     browser["on_editor_reset"]()
 
 
@@ -918,7 +918,7 @@ def test_native_profiles_manager_is_available_for_parameter_only_block(monkeypat
         (True, "Default gain for quiet operation"),
         (True, "GAIN=0.5"),
     ]
-    ui.choose.side_effect = [0, 1]  # Add profile, then close.
+    ui.choose.side_effect = [0, 2]  # Add profile, then close.
 
     command("manage-profiles")
 
