@@ -434,14 +434,39 @@ _LAST_LIBRARY_RELOAD_OK = True
 def _reload_symbol_library(kicad, nickname: str) -> bool:
     """Reload a project library using GUI-supported commands only."""
     global _LAST_LIBRARY_RELOAD_WARNING, _LAST_LIBRARY_RELOAD_OK
-    from kipy.errors import LibraryCommandError
+    from kipy.errors import ApiError, LibraryCommandError
+    from kipy.kicad import LibraryCommandStatus, LibraryTableScope, LibraryType
 
     _LAST_LIBRARY_RELOAD_WARNING = None
     _LAST_LIBRARY_RELOAD_OK = True
     try:
-        # LT_SYMBOL=1; LTS_PROJECT=2. LoadAllLibraries is headless-only.
-        kicad.reload_library(type=1, scope=2, nicknames=[nickname])
-        statuses = kicad.wait_for_libraries(types=[1], scope=2, timeout_s=60.0)
+        symbols = LibraryType.LT_SYMBOL
+        project = LibraryTableScope.LTS_PROJECT
+        try:
+            kicad.reload_library(type=symbols, scope=project, nicknames=[nickname])
+        except LibraryCommandError as exc:
+            # ReloadLibrary only sees rows already in memory. A new project
+            # needs the supported table command to discover its first catalog.
+            if exc.code != LibraryCommandStatus.LCS_NOT_FOUND or nickname != LIBRARY_NICKNAME:
+                raise
+            from kipy.proto.common.commands.library_commands_pb2 import (
+                AddLibraryTableEntry,
+            )
+
+            schematic = kicad.get_schematic()
+            relative = Path(".kicad_blocks") / LIBRARY_CATALOG_NAME
+            if not (project_directory(schematic) / relative).is_file():
+                raise
+            command = AddLibraryTableEntry(scope=project)
+            command.entry.type = symbols
+            command.entry.nickname = nickname
+            command.entry.uri = "${KIPRJMOD}/" + relative.as_posix()
+            command.entry.description = "KiCad Blocks — all registered functional-block libraries"
+            result = schematic.client.send(command, LibraryCommandStatus)
+            if result.code != LibraryCommandStatus.LCS_OK:
+                raise LibraryCommandError(result.error_message, code=result.code) from exc
+            kicad.reload_library(type=symbols, scope=project, nicknames=[nickname])
+        statuses = kicad.wait_for_libraries(types=[symbols], scope=project, timeout_s=60.0)
         status_items = statuses if isinstance(statuses, (list, tuple)) else ()
         errors = [
             item.error_message for item in status_items
@@ -451,12 +476,11 @@ def _reload_symbol_library(kicad, nickname: str) -> bool:
         if errors:
             raise RuntimeError("; ".join(str(error) for error in errors))
         return True
-    except (LibraryCommandError, RuntimeError, TimeoutError) as exc:
+    except (ApiError, RuntimeError, TimeoutError) as exc:
         _LAST_LIBRARY_RELOAD_OK = False
         _LAST_LIBRARY_RELOAD_WARNING = (
             f"The block and project library table were saved, but Eeschema could not "
-            f"reload {nickname!r}: {exc}. Save the project and restart Eeschema to "
-            "load the updated block library."
+            f"reload {nickname!r}: {exc}. Placement was stopped before inserting a symbol."
         )
         LOG.warning(_LAST_LIBRARY_RELOAD_WARNING)
         return False
