@@ -1,7 +1,9 @@
 """Regressions at the boundary between the native browser and its IPC worker."""
 
+import json
 import runpy
 import sys
+import time
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -185,3 +187,163 @@ def test_open_implementation_uses_the_checked_occurrence_without_tk(monkeypatch,
     with pytest.raises(ValueError, match="exactly one"):
         worker.run(*args)
     launch.assert_called_once()
+
+
+
+def test_native_worker_delivers_choices_without_worker_ui(monkeypatch, tmp_path):
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    native = Mock()
+    ui = native.Editor.return_value
+    ui.choose.return_value = 1
+    browser["initialize"](native)
+    browser["_ui"] = ui
+
+    class OwnedTemporaryDirectory:
+        def __init__(self):
+            self.path = tmp_path / "completed-worker"
+            self.path.mkdir()
+            self.cleaned = False
+
+        def cleanup(self):
+            self.cleaned = True
+
+    directory = OwnedTemporaryDirectory()
+    result_file = directory.path / "result.json"
+    result_file.write_text(
+        json.dumps({
+            "ok": True,
+            "choice_request": {
+                "title": "Place Imported Block Layout",
+                "prompt": "Choose a group",
+                "choices": [
+                    {"id": "X1", "label": "X1 — Buck / Compact (4 board objects)"},
+                    {"id": "X2", "label": "X2 — Filter / Standard (6 board objects)"},
+                ],
+            },
+        }),
+        encoding="utf-8",
+    )
+    browser["_workers"].append((
+        directory,
+        result_file,
+        time.monotonic(),
+        ["place-imported-layout", "/tmp/board.kicad_pcb"],
+    ))
+
+    browser["_poll_workers"]()
+
+    ui.choose.assert_called_once_with(
+        "Place Imported Block Layout",
+        "Choose a group",
+        [
+            "X1 — Buck / Compact (4 board objects)",
+            "X2 — Filter / Standard (6 board objects)",
+        ],
+    )
+    native.launch_worker.assert_called_once()
+    (worker_args,) = native.launch_worker.call_args.args
+    assert worker_args[:3] == [
+        "place-imported-layout",
+        "/tmp/board.kicad_pcb",
+        "X2",
+    ]
+    assert worker_args[3] == "--result-file"
+    assert directory.cleaned
+    assert browser["_workers"] == []
+
+
+def test_native_worker_main_returns_structured_choice_data(monkeypatch, tmp_path):
+    result_file = tmp_path / "result.json"
+    request = {
+        "choice_request": {
+            "title": "Select layout",
+            "prompt": "Choose one",
+            "choices": [{"id": "X1", "label": "X1 — Compact"}],
+        }
+    }
+    monkeypatch.setattr(worker, "run", lambda *args: request)
+
+    status = worker.main([
+        "place-imported-layout",
+        "/tmp/board.kicad_pcb",
+        "--result-file",
+        str(result_file),
+    ])
+
+    assert status == 0
+    assert json.loads(result_file.read_text(encoding="utf-8")) == {
+        "ok": True,
+        **request,
+    }
+
+
+def test_native_create_block_worker_runs_domain_operation_without_tk(monkeypatch, tmp_path):
+    source = tmp_path / "project.kicad_sch"
+    source.touch()
+    schematic = object()
+    client = object()
+    operation = Mock()
+    monkeypatch.setattr(worker, "_scoped_client", lambda *_: nullcontext((client, schematic, [])))
+    monkeypatch.setattr(plugin, "default_library_root", lambda: tmp_path / "Blocks")
+    monkeypatch.setattr(plugin, "project_directory", lambda _schematic: tmp_path)
+    monkeypatch.setattr(plugin, "_create_and_place", operation)
+    monkeypatch.setattr(plugin, "run_action", lambda *_args, **_kwargs: pytest.fail("Tk dispatcher must not run"))
+
+    worker.run("create-block", source, "/root", "")
+
+    operation.assert_called_once_with(tmp_path / "Blocks", schematic, client, tmp_path, None)
+
+
+def test_pcb_native_placement_returns_choice_model_without_tk(monkeypatch, tmp_path):
+    from kicad_blocks import pcb_action
+
+    board_path = tmp_path / "project.kicad_pcb"
+    board_path.touch()
+    board = SimpleNamespace(
+        document=SimpleNamespace(
+            board_filename=str(board_path),
+            project=SimpleNamespace(path=str(tmp_path)),
+        )
+    )
+    placements = [
+        {
+            "id": reference,
+            "instance_reference": reference,
+            "block": block,
+            "layout_name": layout,
+            "item_uuids": ["item-" + reference],
+        }
+        for reference, block, layout in (
+            ("X1", "Buck", "Compact"),
+            ("X2", "Filter", "Standard"),
+        )
+    ]
+    monkeypatch.setitem(
+        sys.modules,
+        "kipy",
+        SimpleNamespace(KiCad=lambda: nullcontext(SimpleNamespace(get_board=lambda: board))),
+    )
+    monkeypatch.setattr(
+        pcb_action,
+        "read_pcb_placement_manifest",
+        lambda _path: {"placements": placements},
+    )
+    monkeypatch.setattr(
+        pcb_action,
+        "move_placement_at_cursor",
+        lambda *_args: pytest.fail("A choice is required before moving multiple groups"),
+    )
+
+    result = pcb_action.run_native_placement(expected_board=board_path)
+
+    assert result == {
+        "choice_request": {
+            "title": "Place Imported Block Layout",
+            "prompt": "Select the imported block group to move with KiCad's cursor tool:",
+            "choices": [
+                {"id": "X1", "label": "X1 — Buck / Compact (1 board objects)"},
+                {"id": "X2", "label": "X2 — Filter / Standard (1 board objects)"},
+            ],
+        }
+    }
+    assert "tkinter" not in pcb_action.__dict__
