@@ -1,16 +1,7 @@
-"""One-shot KiCad IPC process packaged as the KUA worker archive's __main__.
+"""One-shot IPC worker packaged by KUA as the archive's __main__.py.
 
-KUA launches this module in a separate interpreter for editor operations.
-The process has no KUA host, wxWidgets window, or reference to the in-process
-Python extension. Its arguments are serialized paths and identities copied
-by the GUI-thread callback. Before mutating a project, the worker reconnects
-to KiCad and verifies the open document, active sheet instance and selection.
-Library-backed commands also verify the block ID and revision so a browser
-selection cannot silently target an asset that changed while the worker was
-starting.
-
-Keeping this process boundary avoids a synchronous request to KiCad's IPC
-server from the GUI thread that serves that same server.
+This process has its own interpreter and no KUA host. Verify the live editor
+and library before acting because either can change while Python starts.
 """
 
 from __future__ import annotations
@@ -24,14 +15,12 @@ from kicad_blocks import plugin
 
 @contextmanager
 def _scoped_client(path, sheet_path, selected):
-    """Yield a KiCad client bound to the exact document/sheet/selection.
+    """Yield an IPC client only after revalidating the requested live schematic.
 
-    The open-document list must be unambiguous. The active sheet's hierarchy
-    path and source file are checked before yielding, and the selected KIID
-    set is compared again after the IPC connection is established. This
-    prevents a delayed worker from applying an action to a newly active
-    document, a different instance of a reused sheet, or a changed selection.
-    The client is always closed when the caller leaves the context.
+    The document path, hierarchy instance path and sorted selected UUIDs are
+    compared with the values copied by the native editor callback. The context
+    keeps the client open for the duration of one action and closes it on every
+    success or exception path.
     """
     from kipy import KiCad
     from kipy.kicad import DocumentType
@@ -41,16 +30,9 @@ def _scoped_client(path, sheet_path, selected):
         raise ValueError("No schematic sheet identity was supplied.")
 
     class EditorClient(KiCad):
-        """Preserve the caller's sheet identity across whole-project queries."""
-
         def get_schematic(self):
-            """Resolve and return only the sheet instance the user acted on.
-
-            KiCad.get_schematic() clears the active sheet path for
-            whole-project queries. The hierarchy scan restores the exact
-            instance by its normalized path, including repeated instances of
-            a shared schematic screen.
-            """
+            # KiCad.get_schematic() clears the active sheet path for whole-project
+            # queries. Verify it first, including repeated instances of one screen.
             docs = self.get_open_documents(DocumentType.DOCTYPE_SCHEMATIC)
             if len(docs) != 1:
                 raise RuntimeError("The schematic editor is missing or ambiguous.")
@@ -74,18 +56,26 @@ def _scoped_client(path, sheet_path, selected):
     with EditorClient(timeout_ms=30000) as client:
         schematic = client.get_schematic()
         items = plugin._safe_schematic_selection(schematic)
-        if sorted(item.id.value.casefold() for item in items) != selected:
-            raise RuntimeError("The selection changed before the Blocks action started.")
+        actual = sorted(
+            str(getattr(getattr(item, "id", None), "value", "")).casefold()
+            for item in items
+        )
+        if actual != selected:
+            document = getattr(schematic, "document", None)
+            actual_sheet_path = plugin._sheet_path_ids(
+                getattr(document, "sheet_path", None)
+            )
+            raise RuntimeError(
+                "The selection changed before the Blocks action started "
+                f"(expected {len(selected)} UUID(s): {selected!r}; "
+                f"observed {len(actual)} UUID(s): {actual!r}; "
+                f"active sheet path: {actual_sheet_path!r}; expected path: {expected!r})."
+            )
         yield client, schematic
 
 
 def _asset(record, filename, suffix):
-    """Resolve a block asset without allowing paths to escape its directory.
-
-    Only an existing regular file with the requested extension is returned.
-    The resolved-path check also rejects symlink/path traversal outside the
-    selected block.
-    """
+    """Resolve a block asset while rejecting traversal, wrong types and missing files."""
     path = (record.path / filename).resolve()
     if not path.is_relative_to(record.path.resolve()) or path.suffix != suffix or not path.is_file():
         raise ValueError("The requested block asset is missing or outside its block.")
@@ -93,12 +83,11 @@ def _asset(record, filename, suffix):
 
 
 def run(action, filename, sheet_path="", selection="", *choice):
-    """Execute one serialized editor command inside this worker process.
+    """Dispatch one worker command after checking its copied editor identity.
 
-    PCB imported-layout placement uses its own action entry point. Schematic
-    actions run only inside a verified _scoped_client context. Catalog
-    commands include a library/block identity tuple and are dispatched to
-    _catalog_action() rather than trusting a possibly stale browser index.
+    Imported PCB layout placement uses the PCB workflow directly. Schematic
+    commands verify the current sheet and selection before either invoking an
+    ordinary plugin action or resolving a revision-bound library operation.
     """
     path = Path(filename)
     if action == "place-imported-layout":
@@ -115,13 +104,10 @@ def run(action, filename, sheet_path="", selection="", *choice):
 
 
 def _catalog_action(client, schematic, action, folder, block_id, revision, option):
-    """Run an action against the exact shared-library revision selected.
+    """Apply one browser action only to the same library revision the user chose.
 
-    The canonical library record is resolved again in the worker and both
-    its stable block ID and revision must match the browser hand-off. Asset
-    names are checked against the manifest and confined to the block folder
-    before opening; publish/place operations run against the revalidated
-    record and current project/schematic.
+    The worker resolves the folder again and compares the stable block ID and
+    revision before opening assets, placing a facade or publishing changes.
     """
     roots = plugin.configured_library_roots()
     record = next((r for r in plugin._list_library_records(roots) if str(r.path) == folder), None)
@@ -151,7 +137,6 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
 
 
 if __name__ == "__main__":
-    """Run the worker using the serialized command-line hand-off from KUA."""
     try:
         run(*sys.argv[1:])
     except Exception as error:  # noqa: BLE001 - catch at the UI boundary.

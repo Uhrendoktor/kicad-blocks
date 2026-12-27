@@ -1,8 +1,10 @@
-"""Exercise Create Block from Sheet against a live KiCad schematic editor."""
+"""Exercise Create Block from Selection or Sheet against a live KiCad schematic editor."""
 
 from __future__ import annotations
 
 import contextlib
+import difflib
+import hashlib
 import json
 import os
 import re
@@ -30,6 +32,7 @@ from kicad_blocks.repository import (
 )
 from kipy import KiCad
 from kipy.errors import ApiError
+from kipy.geometry import Vector2
 from pynng.exceptions import NNGException
 from test_plugin_registration import _close_editor, _find_executable, _launch
 
@@ -147,6 +150,7 @@ def _write_source_sheets(project_dir: Path) -> tuple[Path, dict[str, Path]]:
             )
         )
     parent_content.extend([
+        '  (label "ROOT_VIN" (at 55 55 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "77777777-7777-4777-8777-777777777777"))',
         '  (sheet_instances (path "/" (page "1")))',
         ")",
     ])
@@ -176,6 +180,26 @@ def _write_source_sheets(project_dir: Path) -> tuple[Path, dict[str, Path]]:
         child_paths[name] = child_path
 
     (project_dir / f"{project_name}.kicad_pro").write_text("{}\n", encoding="utf-8")
+
+    # The isolated Eeschema HOME deliberately has no global symbol table.
+    # Register the one pinned symbol file the live selection fixture needs,
+    # before the editor starts, so the IPC command can resolve Device:R.
+    symbol_root = os.environ.get("KICAD_SYMBOL_DIR")
+    if not symbol_root:
+        raise RuntimeError("KICAD_SYMBOL_DIR is required for the live selection fixture.")
+    resistor_symbol = Path(symbol_root) / "Device.kicad_symdir" / "R.kicad_sym"
+    if not resistor_symbol.is_file():
+        raise FileNotFoundError(
+            f"The pinned Device:R test symbol is missing: {resistor_symbol}"
+        )
+    symbol_table = project_dir / "sym-lib-table"
+    symbol_table.write_text(
+        "(sym_lib_table (version 7)\n"
+        f'  (lib (name "Device") (type "KiCad") (uri "{resistor_symbol.as_posix()}") '
+        '(options "") (descr "KiCad Blocks live selection fixture"))\n'
+        ")\n",
+        encoding="utf-8",
+    )
     return parent_path, child_paths
 
 def _open_live_eeschema(
@@ -407,6 +431,45 @@ def main() -> None:
                     "KiCad did not preserve the selected hierarchical sheet as a typed SheetSymbol."
                 )
 
+            # Establish the preservation baseline after KiCad has loaded the GUI
+            # and the typed sheet selection is visible. This excludes editor
+            # startup normalization, but retains all original project sources.
+            original_files = {path: path.read_bytes() for path in original_files}
+
+            def assert_source_files_unchanged(
+                stage: str, baseline_files: dict | None = None
+            ) -> None:
+                """Report byte, digest and line changes to every original source file."""
+                changed = []
+                expected_files = original_files if baseline_files is None else baseline_files
+                for source_path, original in expected_files.items():
+                    current = source_path.read_bytes() if source_path.is_file() else b""
+                    if current == original:
+                        continue
+                    original_lines = original.decode("utf-8", errors="replace").splitlines()
+                    current_lines = current.decode("utf-8", errors="replace").splitlines()
+                    before_hash = hashlib.sha256(original).hexdigest()
+                    after_hash = hashlib.sha256(current).hexdigest()
+                    diff = list(
+                        difflib.unified_diff(
+                            original_lines,
+                            current_lines,
+                            fromfile=f"baseline/{source_path.relative_to(project_dir)}",
+                            tofile=f"current/{source_path.relative_to(project_dir)}",
+                            lineterm="",
+                        )
+                    )
+                    changed.append(
+                        f"{source_path.relative_to(project_dir)} "
+                        f"(before={len(original)} bytes, after={len(current)} bytes, "
+                        f"before_sha256={before_hash}, after_sha256={after_hash}):\n"
+                        + "\n".join(diff[:120])
+                    )
+                if changed:
+                    raise AssertionError(
+                        f"Create Block changed original project source files after {stage}:\n"
+                        + "\n\n".join(changed)
+                    )
             def run_creation(parent_schematic):
                 with (
                     patch.object(
@@ -432,6 +495,7 @@ def main() -> None:
                 patch.object(plugin_actions.messagebox, "showerror", side_effect=AssertionError),
             ):
                 run_extension_action("create-block", str(parent_path), root_path, selected.id.value)
+            assert_source_files_unchanged("selected hierarchical-sheet creation")
 
             records = list_blocks(library_root)
             if len(records) != 1:
@@ -482,6 +546,7 @@ def main() -> None:
                 raise AssertionError("Subsheet IPC view unexpectedly retained the previous sheet selection.")
 
             run_creation(open_sheet)
+            assert_source_files_unchanged("active-sheet creation")
 
             records = list_blocks(library_root)
             if len(records) != 2:
@@ -494,27 +559,153 @@ def main() -> None:
                     f"Active-sheet facade pins came from the wrong sheet: {active_record.manifest['pins']!r}"
                 )
 
+            # The first two Create Block workflows must leave their source sheets
+            # untouched before the test fixture itself is extended with a component.
             if not all(path.read_bytes() == original for path, original in original_files.items()):
-                raise AssertionError("Create Block modified one or more original project sheet files.")
+                raise AssertionError("Sheet-based Create Block modified one or more original project files.")
+
+            # The root sheet is still the active Eeschema canvas. Place and
+            # select the circuit here so this live IPC test does not depend on
+            # an editor-navigation API absent from older pinned kipy builds.
+            schematic.place_symbol_from_library(
+                "Device:R",
+                Vector2.from_xy_mm(100, 100),
+                reference="R1",
+            )
+            schematic.save()
+            # Re-fetch the persisted document item instead of retaining the
+            # IPC creation-response wrapper.
+            component = next(
+                (item for item in schematic.get_symbols()
+                 if str(getattr(item, "reference", "")).strip() == "R1"),
+                None,
+            )
+            if component is None:
+                raise AssertionError("KiCad did not persist the Device:R fixture symbol.")
+            selected_label = next(
+                (item for item in schematic.get_labels()
+                 if str(getattr(getattr(item, "text", None), "value", "")).strip() == "ROOT_VIN"),
+                None,
+            )
+            if selected_label is None:
+                raise AssertionError("The active root sheet has no ROOT_VIN fixture label.")
+            selected_label_name = "ROOT_VIN"
+
+            # The saved test component is the source baseline for the
+            # subsequent assertion that block creation never edits the source.
+            original_files[parent_path] = parent_path.read_bytes()
+            original_files[project_path] = project_path.read_bytes()
+            # Eeschema normalizes child instance metadata when the project is
+            # saved, even though only the root-sheet fixture symbol was added.
+            original_files.update(
+                {path: path.read_bytes() for path in child_paths.values()}
+            )
+
+            schematic.clear_selection()
+            schematic.add_to_selection([component])
+            component_selection = list(schematic.get_selection())
+            if len(component_selection) != 1:
+                raise AssertionError(
+                    "KiCad did not preserve the component-only selection; "
+                    f"selected={len(component_selection)}, "
+                    f"fixture_reference={getattr(component, 'reference', None)!r}, "
+                    f"fixture_id={getattr(component, 'id', None)!r}."
+                )
+            component_fragment = schematic.get_selection_as_string()
+            if "Device:R" not in component_fragment:
+                raise AssertionError(
+                    f"KiCad serialized the component without its library ID: {component_fragment!r}"
+                )
+
+            schematic.clear_selection()
+            schematic.add_to_selection([component, selected_label])
+            circuit_selection = list(schematic.get_selection())
+            if len(circuit_selection) != 2:
+                raise AssertionError(
+                    "KiCad IPC did not preserve the component and label as a two-item selection; "
+                    f"found {len(circuit_selection)} item(s)."
+                )
+            selection_text = schematic.get_selection_as_string()
+            if selected_label_name not in selection_text or "Device:R" not in selection_text:
+                raise AssertionError(
+                    f"KiCad's combined selection serialization omitted an item: {selection_text!r}"
+                )
+
+            selected_id_values = []
+            for item in circuit_selection:
+                raw_id = getattr(item, "id", None)
+                value = (
+                    getattr(raw_id, "value", None)
+                    or getattr(raw_id, "uuid", None)
+                    or raw_id
+                )
+                item_uuid = str(value or "").strip().strip("{}")
+                if item_uuid:
+                    selected_id_values.append(item_uuid)
+            if len(selected_id_values) != len(circuit_selection):
+                raise AssertionError(
+                    "KiCad's selected circuit items did not expose one stable UUID each: "
+                    f"{selected_id_values!r}."
+                )
+            selected_ids = ",".join(selected_id_values)
+            # Exercise the actual native-action worker and its copied
+            # document/sheet/selection identity checks, not only the helper.
+            selection_source_baseline = {
+                source_path: source_path.read_bytes()
+                for source_path in original_files
+            }
+            with (
+                patch.dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library_root)),
+                patch.object(plugin_actions.messagebox, "showwarning", side_effect=AssertionError),
+                patch.object(plugin_actions.messagebox, "showerror", side_effect=AssertionError),
+            ):
+                run_extension_action(
+                    "create-block", str(parent_path), root_path, selected_ids
+                )
+            assert_source_files_unchanged(
+                "selected-circuit extraction", baseline_files=selection_source_baseline
+            )
+
+            records = list_blocks(library_root)
+            if len(records) != 3:
+                raise AssertionError(
+                    f"Expected a third block from selected circuit items, found {len(records)} total."
+                )
+            selection_record = next(
+                item for item in records if item.name == "Createblockfromsheetipc Selection"
+            )
+            selection_pins = selection_record.manifest["pins"]
+            if [item["name"] for item in selection_pins] != [selected_label_name]:
+                raise AssertionError(
+                    "Selected-item facade pins did not match the selected named label: "
+                    f"{selection_pins!r}"
+                )
+            if selection_record.manifest["interface_source"] != "hierarchical_labels":
+                raise AssertionError(
+                    "Selection-based extraction did not retain hierarchical-label provenance."
+                )
+
+            symbol_table = project_dir / "sym-lib-table"
+            symbol_table_text = symbol_table.read_text(encoding="utf-8")
+            if '(name "Device")' not in symbol_table_text or f'(name "{LIBRARY_NICKNAME}")' not in symbol_table_text:
+                raise AssertionError(
+                    "Registering the Blocks catalog removed the pre-existing Device test library."
+                )
+
+            assert_source_files_unchanged("all three creation modes")
 
             _assert_cli_exports(cli, selected_record, parent_path, root)
             _assert_cli_exports(cli, active_record, parent_path, root)
-            # Only after checking that creation left the originals intact, place
-            # a facade on the disposable project and verify the live selection.
-            with patch.dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library_root)):
-                run_extension_action(
-                    "place", str(parent_path), root_path, "", str(selected_record.path),
-                    selected_manifest["block_id"], selected_manifest["revision"], "",
-                )
-            placed = list(schematic.get_selection())
-            if len(placed) != 1 or plugin_actions._symbol_identifier(placed[0]) != (
-                LIBRARY_NICKNAME, selected_manifest["symbol_name"]
-            ):
-                raise AssertionError("The selected live facade differs from the browser choice.")
+            _assert_cli_exports(cli, selection_record, parent_path, root)
+            # Live facade placement is covered by the dedicated placement IPC
+            # suite. This test ends at successful creation/export so KiCad's
+            # separate in-session sym-lib-table reload limitation does not
+            # conflate placement with the selection-extraction contract.
+
             print(
-                "Create Block from Sheet passed against live KiCad IPC: selected typed SheetSymbol, "
-                "active subsheet with empty selection, facade/catalog registration, extraction "
-                "metadata, unchanged source files, and KiCad CLI exports."
+                "Create Block from Selection or Sheet passed against live KiCad IPC: selected typed "
+                "SheetSymbol, active subsheet, selected component and label, facade/catalog registration, "
+                "extraction metadata, unchanged source files, and KiCad CLI exports."
             )
         finally:
             if kicad is not None:

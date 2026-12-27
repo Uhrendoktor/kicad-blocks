@@ -25,13 +25,14 @@ This file is the durable design contract for UI changes. It consolidates the rev
 - Every stored PCB layout must be associated with at least one implementation. There must be no "No link", "Not linked", or unlink option in the UI.
 - Creating a PCB layout must have a visible, complete workflow: choose or create a board, save it to the block, update the list, and open the saved board. Validate generated board files with KiCad CLI or IPC, not only string assertions.
 
-## Create Block from Sheet regression contract
+## Create Block from Selection or Sheet regression contract
 
-- Test the registered `create-block` action through `run_action("create-block")`, not only the private helper.
-- Exercise a real KiCad IPC `SheetSymbol` selection and run the production Create Block workflow against it. A mocked selection parser is not sufficient.
-- Also test an empty selection while a child sheet is active; the created block must come from that active sheet, not silently from the root.
-- Verify the new block manifest, extracted hierarchical-label pins, project symbol catalog, symbol-library table registration, and KiCad CLI exports. Assert the original project sheets remain unchanged.
-- Cover multiple selections, non-sheet selections, empty/missing `Sheetfile`, missing sheet UUID, unresolvable relative paths, missing hierarchical labels, typed-selection IPC failures, and registration failures. Invalid operations must not leave a partial library block behind.
+- Test the registered `create-block` action through the production action dispatcher, not only the private helper. In the native browser, component selections must enable the action; sheet and empty-selection behavior must remain available.
+- Exercise a real KiCad IPC `SheetSymbol` selection and a real active-child-sheet view. A mocked selection parser is not sufficient.
+- Exercise a real multi-item selection containing at least one component and one named label. Verify KiCad's selection serializer, the extracted standalone schematic, promoted labels, embedded symbol definitions, derived facade pins, and the absence of unselected source items.
+- A selected hierarchical sheet must be the only selected item. Circuit-item extraction requires at least one component symbol and one named label; selected local labels become passive hierarchical labels, while selected global/hierarchical label shapes are preserved.
+- Verify the generated manifest, project symbol catalog, preservation of pre-existing project symbol libraries, KiCad CLI exports, and unchanged source files after each creation workflow.
+- Cover mixed sheet/circuit selections, unsupported item types, component-only and label-only selections, missing embedded symbol definitions, empty/missing `Sheetfile`, missing sheet UUID, unresolvable relative paths, missing hierarchical labels, typed-selection IPC failures, and registration failures. Invalid operations must not leave a partial library block behind.
 - Validate hand-written KiCad hierarchy fixtures with `kicad-cli sch export svg` before starting the IPC server. Keep root sheet-instance metadata only in the root schematic; do not invent a root `sheet_instances` block in child files.
 
 ## Required review before merging

@@ -1,14 +1,11 @@
-"""In-process Python entry point for KiCad Blocks' KUA native extension.
+"""Per-editor Python entry for the native KiCad Blocks extension.
 
-KUA imports this module in the editor process. The C++ binding owns the
-wxWidgets menu and browser, while KUA invokes editor and UI callbacks on the
-owning GUI thread. Catalog records and selected Python objects stay in this
-process. Commands that need KiCad's IPC server are launched in a separate
-worker process and receive serialized document, sheet, selection, and block
-identities rather than Python objects or native window handles.
-
-This boundary is deliberate: the GUI thread must not synchronously call the
-IPC server that it also needs to keep responsive.
+KUA imports this module into the plugin's editor-scoped subinterpreter. The
+C++ binding owns the menu, dockable wxWidgets pane and native event callbacks.
+This module owns only Python catalog records and business-layer references.
+The native IPC worker runs separately because the active editor must remain
+free to answer its own KiCad IPC requests; only copied document, selection,
+and block-revision identities cross that process boundary.
 """
 
 import os
@@ -25,22 +22,21 @@ _selected = None
 
 
 def initialize(native):
-    """Store the C++ UI and worker-launch facade supplied by KUA.
+    """Store the plugin-specific C++ binding for this editor's interpreter.
 
-    The native object is valid for this editor instance. It provides the
-    wxWidgets-backed Editor surface and starts one-shot IPC worker processes;
-    it is not the KiCad IPC client.
+    KUA calls this once before editor lifecycle notifications. The supplied
+    binding is interpreter-local; it is not shared with other editor instances.
     """
     global _native
     _native = native
 
 
 def on_editor_created():
-    """Install the Blocks menu for a supported editor and sync its selection.
+    """Install the Blocks menu for a supported editor and create its native bridge.
 
-    Schematic Editor receives the block-library and maintenance commands.
-    PCB Editor receives only the imported-layout placement command. The
-    returned native Editor owns the menu/browser lifecycle for this editor.
+    The native Editor binding attaches menu commands to this frame and creates
+    the browser pane only when requested. Symbol Editor notifications do not
+    replace the schematic/PCB editor state.
     """
     global _ui
     kind = kua.current_editor.kind()
@@ -59,10 +55,10 @@ def on_editor_created():
 
 
 def on_selection_changed():
-    """Update native command availability from the current editor selection.
+    """Refresh menu enablement from copied identities in the active selection.
 
-    Only the counts and the single-sheet predicate are sent to C++; no
-    schematic objects or UUIDs are retained by the native UI.
+    Selection items are snapshots supplied by KUA. They are read on the
+    owning editor thread and are never retained as native object references.
     """
     if _ui is None:
         return
@@ -73,11 +69,11 @@ def on_selection_changed():
 
 
 def on_editor_reset():
-    """Close editor-owned UI and discard per-editor catalog/selection state.
+    """Detach native UI and discard this editor's Python-side record snapshot.
 
-    KUA may call this when an editor is reset or shut down. Closing the
-    native facade also detaches its menu from the frame when that frame is
-    still alive.
+    KUA invokes this before editor-scoped state is reset. Closing the native
+    binding detaches and destroys its AUI pane before the host reclaims the
+    editor's child-window tree.
     """
     global _ui, _selected
     if _ui is not None:
@@ -92,10 +88,11 @@ shutdown = on_editor_reset
 
 
 def _select(record):
-    """Update the browser's detail pane for one library record.
+    """Resolve the selected Python record and send copied display values to wx.
 
-    The selected record remains a Python-side object. Only plain strings and
-    variant/layout labels are copied to the native browser controls.
+    The row index is never treated as a durable identity; the selected record
+    remains owned by the Python repository and worker actions carry its path,
+    block ID and revision instead.
     """
     global _selected
     _selected = record
@@ -114,11 +111,11 @@ def _select(record):
 
 
 def _search(query):
-    """Filter the loaded library snapshot and preserve the preferred choice.
+    """Filter the current Python record snapshot and keep a valid selection.
 
-    Filtering is local and does not access KiCad's IPC server. The preferred
-    selection is refreshed in the details panel after the native result list
-    has been updated.
+    The native list contains labels only. This function resolves the selected
+    record using its path and stable block ID, or chooses the first visible
+    record when the previous selection is filtered out.
     """
     _visible[:] = plugin._filter_library_records(_records, query)
     selected = plugin._preferred_library_selection(_visible, _selected)
@@ -128,12 +125,11 @@ def _search(query):
 
 
 def on_command(action, value=""):
-    """Handle a native UI event on the owning editor's GUI thread.
+    """Handle a native menu, search, list or button event on the owning GUI thread.
 
-    Library discovery and search are local filesystem operations. Editor
-    commands are serialized by _dispatch() and delegated to another process
-    so that this callback never waits on the editor's own IPC server. Errors
-    are reported at the UI boundary instead of escaping through wx events.
+    Native callbacks enter this subinterpreter synchronously. Catalog reads
+    and UI updates stay here; operations that talk back to KiCad are handed to
+    the one-shot IPC worker to avoid blocking the editor's GUI/IPC server.
     """
     if _ui is None:
         return
@@ -156,13 +152,12 @@ def on_command(action, value=""):
 
 
 def _dispatch(action, value):
-    """Serialize an editor action and launch its one-shot IPC worker.
+    """Start an IPC worker with copied editor, sheet, selection and block identity.
 
-    The hand-off contains the absolute document path, active sheet path and
-    selected item UUIDs. Catalog actions additionally carry the selected
-    block path, stable block ID, revision and chosen asset. The worker
-    revalidates these values after startup; no live editor or model object is
-    shared across the process boundary.
+    The worker reopens the KiCad client and revalidates the live editor state,
+    selected UUIDs, library path, block ID and revision before making changes.
+    This prevents an action queued during interpreter/process startup from
+    silently acting on a different document or newer block revision.
     """
     editor = kua.current_editor
     path = editor.path()
