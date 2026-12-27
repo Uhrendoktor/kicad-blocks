@@ -8,6 +8,7 @@
 #include <wx/srchctrl.h>
 #include <algorithm>
 #include <iostream>
+#include <string>
 
 class TestApp : public wxApp
 {

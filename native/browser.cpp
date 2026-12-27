@@ -389,7 +389,7 @@ class Editor final
         auto* bar = frame ? frame->GetMenuBar() : nullptr;
         if (bar && menu) {
             for (size_t i = 0; i < bar->GetMenuCount(); ++i) {
-                if (bar->GetMenu(i) == menu) {
+                if (bar->GetMenu(i) == menu.get()) {
                     delete bar->Remove(i);
                     break;
                 }
