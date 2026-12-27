@@ -141,6 +141,7 @@ def _refresh_details(items=None, *, selection_unavailable=False):
 
     variants = []
     layouts = []
+    profile_capable = False
     if _selected is None:
         block_text = "No block selected. Choose a block from the library to inspect it."
     else:
@@ -155,8 +156,12 @@ def _refresh_details(items=None, *, selection_unavailable=False):
         variants = [item["value"] for item in manifest.get("variants", []) if item["value"] != default]
         variants = [f"Default · {default}" if default else "Default", *variants]
         layouts = [item.get("name") or item["file"] for item in plugin._layout_choices(_selected)]
+        profile_capable = bool(
+            manifest.get("parameters") or manifest.get("variants") or manifest.get("layouts")
+            or manifest.get("layout_file")
+        )
 
-    _ui.details(f"{selection_text}\n\n{block_text}", variants, layouts)
+    _ui.details(f"{selection_text}\n\n{block_text}", variants, layouts, profile_capable)
 
 def on_editor_reset():
     """Detach native UI and discard this editor's Python-side record snapshot.
@@ -382,6 +387,7 @@ def _manage_profiles():
             profiles,
             expected_revision=record.manifest["revision"],
             expected_block_id=record.manifest["block_id"],
+            expected_version=int(record.manifest["version"]),
         )
         _selected = record
         _refresh_details()
