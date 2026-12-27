@@ -4,7 +4,7 @@ Turn selected schematic circuit items or a hierarchical sheet into a reusable ci
 
 [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
 
-The KUA-native browser shows registered blocks and their implementation choices. Use **Implementations…** to manage a block’s variants; the Python service keeps the existing manifest and revision rules.
+The KUA-native browser shows registered blocks and their implementation choices. Use **Libraries…**, **Implementations…**, **PCB layouts…** and **Profiles…** to manage library roots and a block's variants, typed parameters, stored boards and named configurations. Native preview and exact facade editing are being integrated only as their KUA APIs become available.
 
 <a href="docs/visual-evidence.md">
   <picture>
