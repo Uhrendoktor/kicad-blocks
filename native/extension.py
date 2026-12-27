@@ -330,19 +330,37 @@ def _handle_worker_result(raw_payload):
 
     kind = expected.get("kind", "read")
     if kind == "write":
-        if (
-            payload.get("block_id") != expected.get("block_id")
-            or payload.get("revision") != expected.get("revision")
-        ):
-            payload["ok"] = False
-            payload["error"] = "The worker result referred to a different block library revision."
         _configuration_write_pending = False
+        if (
+            payload.get("block_id") is not None
+            and payload.get("block_id") != expected.get("block_id")
+        ) or (
+            payload.get("revision") is not None
+            and payload.get("revision") != expected.get("revision")
+        ):
+            _properties_context = None
+            _properties_schema = {}
+            _properties_last_rows = [
+                ("kicad_blocks_cfg_status", "Save failed",
+                 "The block library revision changed. Refresh Properties before editing.", True)
+            ]
+            _ui.configuration_fields(_properties_last_rows)
+            return
+        if not isinstance(payload.get("fields"), list):
+            error = str(payload.get("error") or "The worker did not return a restorable configuration snapshot.")[:2048]
+            _properties_context = None
+            _properties_schema = {}
+            _properties_last_rows = [
+                ("kicad_blocks_cfg_status", "Save failed", error, True)
+            ]
+            _ui.configuration_fields(_properties_last_rows)
+            return
 
     if payload.get("ok") is not True:
         error = str(payload.get("error") or "Could not read the selected block configuration.")[:2048]
         if kind == "write":
             try:
-                rows = _worker_result_rows(payload) if isinstance(payload.get("fields"), list) else list(_properties_last_rows)
+                rows = _worker_result_rows(payload)
             except Exception:  # noqa: BLE001 - malformed worker row metadata must fail closed.
                 rows = list(_properties_last_rows)
             rows.append(("kicad_blocks_cfg_status", "Save failed", error, True))
@@ -353,8 +371,8 @@ def _handle_worker_result(raw_payload):
                 "document_uuid": expected["document_uuid"],
                 "sheet_path": expected["sheet_path"],
                 "item_uuid": expected["item_uuid"],
-                "block_id": str(payload.get("block_id") or expected.get("block_id") or ""),
-                "revision": str(payload.get("revision") or expected.get("revision") or ""),
+                "block_id": expected["block_id"],
+                "revision": expected["revision"],
             }
         else:
             _properties_context = None
