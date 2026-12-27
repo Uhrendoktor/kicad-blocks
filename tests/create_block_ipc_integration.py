@@ -443,6 +443,11 @@ def main() -> None:
                         library_root, parent_schematic, kicad, project_dir, object()
                     )
 
+            # Eeschema may normalize the project and sheet files as it opens the
+            # GUI. Snapshot the loaded project after that startup work, then
+            # assert that each Create Block operation leaves the originals alone.
+            original_files = {path: path.read_bytes() for path in original_files}
+
             # Exercise the native menu's worker, including a second IPC connection
             # and the same selection and sheet identity checks used after a click.
             root_path = str(root_sheet.path)
