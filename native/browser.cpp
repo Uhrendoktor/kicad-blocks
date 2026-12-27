@@ -36,7 +36,9 @@
 #include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
+#include <wx/font.h>
 #include <wx/srchctrl.h>
+#include <wx/settings.h>
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
 
