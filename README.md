@@ -1,6 +1,6 @@
 # KiCad Blocks
 
-Turn a hierarchical sheet into a reusable circuit. Place a standard KiCad symbol in each project and keep the editable schematic, variants and PCB layouts together in a shared library.
+Turn selected schematic circuit items or a hierarchical sheet into a reusable circuit. Place a standard KiCad symbol in each project and keep the editable schematic, variants and PCB layouts together in a shared library.
 
 [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
 
@@ -26,7 +26,7 @@ The full IPC integration tests target **KiCad 10.99 nightly on Linux x86_64 with
 
 ## Use a block
 
-1. Select one hierarchical sheet and choose **Create Block from Sheet**. Its root hierarchical labels become the external pins.
+1. Select circuit items (including a component and named net labels), select one hierarchical sheet, or clear the selection to use the open sheet. Choose **Create Block from Selection or Sheet**.
 2. Find the new block in the browser and choose **Place block**. On the tested nightly, Eeschema selects the facade at the active sheet’s center. Use **Move** to position it.
 3. [Configure the instance](docs/how-to/configure.md) to choose a variant, profile, parameters or stored layout. [Publish revisions](docs/how-to/publish-and-sync.md) to share changes.
 
