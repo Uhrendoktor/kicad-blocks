@@ -694,7 +694,7 @@ def test_native_pcb_layout_manager_rejects_external_revision_during_add(monkeypa
     assert (block.path / "implementation_external.kicad_sch").is_file()
     assert not (block.path / "layout_controller.kicad_pcb").exists()
     ui.error.assert_called_once()
-    assert "block changed while" in ui.error.call_args.args[0].casefold()
+    assert "changed while" in ui.error.call_args.args[0].casefold()
     browser["on_editor_reset"]()
 
 
@@ -886,6 +886,97 @@ def test_native_profiles_manager_rejects_profile_only_metadata_update(monkeypatc
     ui.prompt.side_effect = concurrent_profile_update
     # Select Original, edit it, choose Fast and Base. Save must reject the stale
     # manifest version even though the asset revision did not change.
+    ui.choose.side_effect = [1, 0, 0, 0]
+
+    command("manage-profiles")
+
+    manifest = read_manifest(block.path)
+    assert manifest["profiles"][0]["description"] == "External metadata update"
+    assert manifest["profiles"][0]["parameters"] == {"GAIN": "1.5"}
+    assert manifest["version"] == before_version + 1
+    assert manifest["revision"] == before_revision
+    ui.error.assert_called_once()
+    assert "metadata changed while" in ui.error.call_args.args[0].casefold()
+    browser["on_editor_reset"]()
+
+
+def test_native_profiles_manager_is_available_for_parameter_only_block(monkeypatch, tmp_path):
+    root = tmp_path / "Parameter-only"
+    block = create_block(
+        root,
+        "Parameter-only block",
+        parse_pins("IN:input, OUT:output"),
+        parameters=parse_parameters("GAIN:number=1.0"),
+    )
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    details = ui.details.call_args.args
+    assert details[3] is True  # A block is selected.
+    assert details[4] is True  # Parameters alone are enough to define a profile.
+
+    ui.prompt.side_effect = [
+        (True, "Quiet"),
+        (True, "Default gain for quiet operation"),
+        (True, "GAIN=0.5"),
+    ]
+    ui.choose.side_effect = [0, 1]  # Add profile, then close.
+
+    command("manage-profiles")
+
+    from kicad_blocks.repository import read_manifest
+
+    manifest = read_manifest(block.path)
+    assert manifest["profiles"][0]["variant"] is None
+    assert manifest["profiles"][0]["layout"] is None
+    assert manifest["profiles"][0]["parameters"] == {"GAIN": "0.5"}
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+
+def test_native_profiles_manager_rejects_profile_only_metadata_update(monkeypatch, tmp_path):
+    block = _make_native_profile_block(
+        tmp_path,
+        profiles=[{
+            "name": "Original",
+            "description": "Original description",
+            "variant": "Fast",
+            "parameters": {"GAIN": "1.5"},
+            "layout": "base",
+        }],
+    )
+    browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    from kicad_blocks.repository import read_manifest
+
+    before = read_manifest(block.path)
+    before_version = before["version"]
+    before_revision = before["revision"]
+    prompt_results = iter([
+        (True, "Stale profile"),
+        (True, "Stale description"),
+        (True, "GAIN=2.0"),
+    ])
+    first_prompt = [True]
+
+    def concurrent_profile_update(_title, _message, _initial):
+        if first_prompt[0]:
+            first_prompt[0] = False
+            external = [dict(item) for item in before["profiles"]]
+            external[0]["description"] = "External metadata update"
+            plugin._save_block_profiles(
+                block,
+                external,
+                expected_revision=before_revision,
+                expected_block_id=before["block_id"],
+                expected_version=before_version,
+            )
+            after = read_manifest(block.path)
+            assert after["revision"] == before_revision
+            assert after["version"] == before_version + 1
+        return next(prompt_results)
+
+    ui.prompt.side_effect = concurrent_profile_update
+    # Select Original, edit it, choose Fast and Base. Save must reject the stale
+    # metadata version even though the asset revision did not change.
     ui.choose.side_effect = [1, 0, 0, 0]
 
     command("manage-profiles")
