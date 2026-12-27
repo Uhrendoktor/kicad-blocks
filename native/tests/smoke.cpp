@@ -423,6 +423,38 @@ void probe(const char* path)
     check(records->IsEmpty() && place && !place->IsEnabled(), "Stale selection");
     search->Clear();
     wxYield();
+    auto* libraries_button = wxWindow::FindWindowByName("kicad.blocks.manage-libraries", panel);
+    check(libraries_button != nullptr, "Missing native library manager button");
+    wxCommandEvent open_library_manager(wxEVT_BUTTON, libraries_button->GetId());
+    libraries_button->GetEventHandler()->ProcessEvent(open_library_manager);
+    wxYield();
+    auto* library_dialog = wxWindow::FindWindowByName("kicad.blocks.library-manager", frame);
+    auto* library_rows = wxDynamicCast(
+        wxWindow::FindWindowByName("kicad.blocks.library-manager.rows", library_dialog),
+        wxListCtrl
+    );
+    wxListItem library_column;
+    const bool has_four_library_columns =
+        library_rows &&
+        library_rows->GetColumn(0, library_column) &&
+        library_rows->GetColumn(1, library_column) &&
+        library_rows->GetColumn(2, library_column) &&
+        library_rows->GetColumn(3, library_column);
+    check(library_dialog && library_dialog->IsShown() && has_four_library_columns,
+          "Native library manager did not display its registered-root table");
+    check(wxWindow::FindWindowByName("kicad.blocks.library-manager.add", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.create", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.change", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.unregister", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.default", library_dialog),
+          "Native library manager is missing a root-management action");
+    auto* library_close = wxWindow::FindWindowByName("kicad.blocks.library-manager.close", library_dialog);
+    check(library_close != nullptr, "Native library manager is missing Close");
+    wxCommandEvent close_library_manager(wxEVT_BUTTON, library_close->GetId());
+    library_close->GetEventHandler()->ProcessEvent(close_library_manager);
+    wxYield();
+    check(!library_dialog->IsShown(), "Native library manager did not hide on Close");
+
     auto* implementations = wxWindow::FindWindowByName("kicad.blocks.manage-implementations", panel);
     check(implementations && implementations->IsEnabled(),
           "Missing native implementation manager button");
