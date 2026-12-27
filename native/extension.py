@@ -745,8 +745,8 @@ def _library_manager_rows():
 def _refresh_library_manager(selected_path=None):
     """Refresh the shared record snapshot and the open native library manager."""
     _records[:] = plugin._list_library_records()
-    _search(_library_search_query)
     if _ui is not None:
+        _search(_library_search_query)
         _ui.library_manager_rows(
             _library_manager_rows(),
             str(selected_path) if selected_path is not None else "",
