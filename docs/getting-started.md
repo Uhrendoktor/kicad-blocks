@@ -71,7 +71,7 @@ The older `plugin/kicad-blocks/plugin.json` package is retained temporarily for 
 
 ## Register a shared library folder
 
-In the KUA native browser, choose **Libraries…** to add, remove or change the default library root. Unregistering a root leaves its files intact.
+In the KUA native browser, choose **Libraries…** to manage registered roots. Add an existing folder, create a named library, change a registered folder, unregister it without deleting files, or set the default destination. A `KICAD_BLOCKS_LIBRARY` environment override is shown as fixed, and the final registered root cannot be removed.
 
 New blocks go to `~/Documents/KiCad/Blocks/` by default. To override that destination, set `KICAD_BLOCKS_LIBRARY` before launching KiCad. Continue with the [first-block tutorial](tutorials/first-block.md).
 
