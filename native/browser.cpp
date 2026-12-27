@@ -22,6 +22,7 @@
 #include <kicad_unstable_api/window_client.hpp>
 #include <pybind11/stl.h>
 
+#include <wx/app.h>
 #include <wx/artprov.h>
 #include <wx/button.h>
 #include <wx/choice.h>
