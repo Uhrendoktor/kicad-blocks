@@ -321,8 +321,17 @@ def _capture_modal(
                 )
             if prepare is not None:
                 prepare(dialog)
-            dialog.update_idletasks()
+            # Xvfb recenters its pointer when the last window closes. Park it
+            # while this dialog is mapped and clear keyboard-triggered help.
+            subprocess.run([xdotool, "mousemove", "0", "0"], check=True)
+            dialog.focus_force()
             dialog.update()
+            for widget in walk_widgets(dialog):
+                if (
+                    isinstance(widget, plugin_actions.tk.Toplevel)
+                    and widget.wm_overrideredirect() and widget.winfo_ismapped()
+                ):
+                    raise RuntimeError(f"A popup obscures {title!r}")
             _capture_visible_window(
                 xdotool, title, destination, minimum_size=minimum_size
             )
@@ -917,9 +926,9 @@ def main() -> int:
         "source_sha": os.environ.get("GITHUB_SHA", "local"),
         "generator": "tests/capture_visual_docs.py",
         "renderer": (
-            "KiCad CLI and production Tk windows: all task-hub tabs, functional-block browser, "
+            "KiCad CLI, native wxWidgets browser and Tk windows covering task-hub tabs, library browser, "
             "Manage Libraries, instance configuration, implementation and PCB layout dialogs, "
-            "creation form, and placement chooser"
+            "facade pin editor and placement chooser"
         ),
         "example": {
             "component": "STUSB4500QTR",

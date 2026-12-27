@@ -82,18 +82,21 @@ struct Browser final : wxDialog
         records = new wxListBox(this, wxID_ANY);
         records->Bind(wxEVT_LISTBOX, [send](wxCommandEvent& e) { send("select", std::to_string(e.GetSelection())); });
         summary = new wxTextCtrl(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
+        summary->SetMargins(gap, gap);
         center->Add(records, 2, wxEXPAND | wxRIGHT, gap);
         center->Add(summary, 3, wxEXPAND);
         body->Add(center, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
 
         auto* assets = row();
         variants = new wxChoice(this, wxID_ANY);
+        variants->SetToolTip("Circuit implementation to open");
         assets->Add(variants, 1, wxALIGN_CENTER_VERTICAL);
         open = button(assets, "Open schematic", "Open the selected implementation", [this, send] {
             send("implementation",
                  variants->GetSelection() == 0 ? "" : variants->GetStringSelection().ToStdString(wxConvUTF8));
         });
         layouts = new wxChoice(this, wxID_ANY);
+        layouts->SetToolTip("Stored PCB layout to open");
         assets->Add(layouts, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
         board = button(assets, "Open PCB", "Open the selected stored layout",
                        [this, send] { send("layout", std::to_string(layouts->GetSelection())); });
@@ -226,23 +229,6 @@ class Editor
     }
 };
 
-// The GUI thread must be free to serve IPC. Execute the staged zipapp with
-// separate arguments, never a shell or a network listener.
-void launch(const std::string& archive, const Strings& arguments)
-{
-    wxString python;
-    if (!wxGetEnv("KICAD_BLOCKS_PYTHON", &python))
-        python = wxString::FromUTF8(BLOCKS_PYTHON);
-    std::vector<std::wstring> values{python.ToStdWstring(), L"-E", wxString::FromUTF8(archive).ToStdWstring()};
-    for (const auto& value : arguments)
-        values.push_back(wxString::FromUTF8(value).ToStdWstring());
-    std::vector<const wchar_t*> argv;
-    for (const auto& value : values)
-        argv.push_back(value.c_str());
-    argv.push_back(nullptr);
-    if (!wxExecute(argv.data(), wxEXEC_ASYNC))
-        throw std::runtime_error("Cannot start the Blocks IPC interpreter");
-}
 } // namespace
 
 void kua_bind_plugin(py::module_& module)
@@ -255,5 +241,4 @@ void kua_bind_plugin(py::module_& module)
         .def("details", &Editor::details)
         .def("error", &Editor::error)
         .def("close", &Editor::close);
-    module.def("launch", &launch);
 }

@@ -1,4 +1,8 @@
-"""One-shot KiCad IPC client for the editor actions in the packaged extension."""
+"""One-shot IPC worker packaged by KUA as the archive's __main__.py.
+
+This process has its own interpreter and no KUA host. Verify the live editor
+and library before acting because either can change while Python starts.
+"""
 
 from __future__ import annotations
 
@@ -60,7 +64,7 @@ def _asset(record, filename, suffix):
 def run(action, filename, sheet_path="", selection="", *choice):
     path = Path(filename)
     if action == "place-imported-layout":
-        from place_imported_layout import main
+        from kicad_blocks.pcb_action import main
         main(expected_board=path)
         return
 
@@ -104,6 +108,6 @@ if __name__ == "__main__":
     try:
         run(*sys.argv[1:])
     except Exception as error:  # noqa: BLE001 - catch at the UI boundary.
-        from place_imported_layout import _show_error
+        from kicad_blocks.pcb_action import _show_error
         _show_error(error, title="KiCad Blocks")
         sys.exit(1)

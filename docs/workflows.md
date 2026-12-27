@@ -4,7 +4,7 @@ These guides start from a specific goal and describe the steps to reach it. They
 
 ## Create and use blocks
 
-- [Create, find, and place blocks](how-to/create-and-place.md) — extract a hierarchical sheet, inspect the facade, search libraries, and use the native symbol chooser.
+- [Create, find, and place blocks](how-to/create-and-place.md) — extract a hierarchical sheet, inspect the facade, search libraries, and place the selected facade.
 - [Configure an instance](how-to/configure.md) — choose profiles, implementation variants, parameters, and PCB layouts for one placed symbol.
 
 ## Maintain a library

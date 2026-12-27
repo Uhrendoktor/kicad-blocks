@@ -11,17 +11,22 @@ PLUGIN = Path(__file__).resolve().parents[1] / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN))
 
 from kicad_blocks.pcb_layout import (
-    _dump,
     _merge_project_net_settings,
-    _Quoted,
     _rewrite_nets,
     _transform_item,
-    parse_sexpr,
     resolve_block_layout,
 )
+from kicad_blocks.sexpr import _dump, _Quoted, parse_sexpr
 
 
 class PCBNetRewriteTests(unittest.TestCase):
+    def test_sexpr_keeps_quoted_delimiters_and_exact_atom_spelling(self):
+        source = r'(entry "(" ")" "a; b" "µ" "a\"b" 001 -1.20e-5 t nil)'
+        self.assertEqual(_dump(parse_sexpr(source)), source)
+        for malformed in ('(x) (y)', 'bad', '(x', '("unclosed)', '(a))'):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                parse_sexpr(malformed)
+
     def test_resolve_named_layout_and_legacy_single_layout(self):
         block = SimpleNamespace(
             name="Power Block",

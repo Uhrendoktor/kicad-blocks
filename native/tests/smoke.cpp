@@ -3,6 +3,7 @@
 #include "python_bridge.hpp"
 #include <wx/wx.h>
 #include <wx/srchctrl.h>
+#include <algorithm>
 #include <iostream>
 
 class TestApp : public wxApp
@@ -25,6 +26,13 @@ void check(bool ok, const char* message)
     }
 }
 
+int document(const std::string& value, char* out, uint32_t capacity)
+{
+    if (out && capacity > value.size())
+        std::copy_n(value.c_str(), value.size() + 1, out);
+    return static_cast<int>(value.size());
+}
+
 void probe(const char* path)
 {
     using namespace kua::proxy_internal;
@@ -33,6 +41,13 @@ void probe(const char* path)
     KUA_WindowsApi windows{};
     windows.ui_window_get_native_window = [](uint64_t) -> void* { return frame; };
     KUA_EditorApi editor{};
+    editor.ui_document_get_path = [](uint64_t, char* out, uint32_t n) {
+        return document("/tmp/Power stage.kicad_sch", out, n);
+    };
+    editor.ui_document_get_identity = [](uint64_t, char* out, uint32_t n) { return document("project", out, n); };
+    editor.ui_schematic_get_current_sheet_path = [](uint64_t, char* out, uint32_t n) {
+        return document("/root", out, n);
+    };
     editor.ui_selection_get_count = [](uint64_t) { return 0; };
     editor.ui_selection_observe = [](uint64_t, KUA_UiSelectionEventCallback, void*) { return uint64_t{1}; };
     editor.ui_selection_unobserve = [](uint64_t) { return 1; };
@@ -61,6 +76,11 @@ void probe(const char* path)
     wxYield();
     auto* dialog = wxWindow::FindWindowByLabel("Functional Block Library");
     check(dialog && dialog->IsShown(), "Missing browser");
+    const KUA_EditorContext symbol{KUA_EDITOR_SYMBOL_EDITOR, 303};
+    plugin.editor(plugin.instance, &symbol);
+    wxYield();
+    check(bar->GetMenuCount() == 1 && bar->GetMenu(0) == menu, "Symbol Editor replaced the schematic menu");
+    check(wxWindow::FindWindowByLabel("Functional Block Library") == dialog, "Symbol Editor closed the browser");
     wxListBox* records{};
     wxSearchCtrl* search{};
     for (auto* child : dialog->GetChildren()) {
@@ -74,7 +94,8 @@ void probe(const char* path)
     wxYield();
     check(records->GetCount() == 1 && records->GetString(0).StartsWith("Signal Driver"), "Search failed");
     search->SetValue("absent");
-    check(records->IsEmpty() && !dialog->FindWindowByLabel("Place block", dialog)->IsEnabled(), "Stale selection");
+    auto* place = wxWindow::FindWindowByLabel("Place block", dialog);
+    check(records->IsEmpty() && place && !place->IsEnabled(), "Stale selection");
     search->Clear();
     wxYield();
     dialog->Update();
@@ -86,6 +107,9 @@ void probe(const char* path)
         memory.SelectObject(wxNullBitmap);
         check(image.SaveFile(output, wxBITMAP_TYPE_PNG), "Screenshot failed");
     }
+    check(place->IsEnabled(), "Clearing search did not restore placement");
+    wxCommandEvent placeClick(wxEVT_BUTTON, place->GetId());
+    place->GetEventHandler()->ProcessEvent(placeClick);
     plugin.editor(plugin.instance, nullptr);
     wxYield();
     check(bar->GetMenuCount() == 0, "Menu survived reset");

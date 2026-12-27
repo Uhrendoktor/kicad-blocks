@@ -9,7 +9,6 @@ PLUGIN = Path(__file__).resolve().parents[1] / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN))
 
 from kicad_blocks.extraction import selected_sheet_file, selected_sheet_instance_uuid
-from kicad_blocks.pcb_layout import _all, _direct, _dump, _head, parse_sexpr
 from kicad_blocks.repository import (
     build_project_symbol_catalog,
     create_block,
@@ -17,6 +16,7 @@ from kicad_blocks.repository import (
     refresh_library_block,
     synchronize_project_symbol_catalog,
 )
+from kicad_blocks.sexpr import _all, _direct, _dump, _head, parse_sexpr
 
 
 def _source_sheet(path: Path) -> Path:

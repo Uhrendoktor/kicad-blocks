@@ -2,20 +2,10 @@
 
 A configuration belongs to one facade symbol instance. Changing it does not edit the shared library or other placed instances.
 
-## Configure before placement
-
-1. Open **Browse and Place Functional Blocks**.
-2. Select the block.
-3. Choose the required implementation variant.
-4. Choose a named profile if the block defines one.
-5. Place the facade using KiCad's native chooser.
-
-The details pane describes the available settings and configurations. A profile can set a variant, typed parameter overrides, and a PCB layout in one selection.
-
-## Configure after placement
+## Configure the selected instance
 
 1. Select exactly one placed facade symbol in Eeschema.
-2. Open **KiCad Blocks Tasks → Configure selected instance**.
+2. Choose **Configure selected instance** from **Blocks** or **KiCad Blocks Tasks**.
 3. Choose a named profile or edit the variant, parameter values, and PCB layout.
 4. Save the configuration.
 

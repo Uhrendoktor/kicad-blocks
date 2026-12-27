@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import os
 import sys
 import tempfile
 import unittest
@@ -20,7 +18,6 @@ from kicad_blocks.model import (
     parse_pins,
     resolve_variant_implementation,
 )
-from kicad_blocks.pcb_layout import parse_sexpr
 from kicad_blocks.plugin import (
     _attach_tk_window_to_editor,
     _bind_mousewheel,
@@ -48,7 +45,6 @@ from kicad_blocks.plugin import (
     _schematic_page_center_mm,
     _set_window_geometry,
     _start_native_symbol_placement,
-    _system_prefers_dark_theme,
     _visible_table_rows,
 )
 from kicad_blocks.repository import (
@@ -60,6 +56,7 @@ from kicad_blocks.repository import (
     read_manifest,
     synchronize_project_symbol_catalog,
 )
+from kicad_blocks.sexpr import parse_sexpr
 
 
 class LibraryBrowserTests(unittest.TestCase):
@@ -971,104 +968,13 @@ class LibraryBrowserTests(unittest.TestCase):
         child.bindings["<MouseWheel>"](SimpleNamespace(delta=120, num=None))
         self.assertEqual(scrolls, [-1])
 
-    def test_dark_theme_can_be_forced_or_disabled(self):
-        with patch.dict(os.environ, {"KICAD_BLOCKS_THEME": "dark"}):
-            self.assertTrue(_system_prefers_dark_theme())
-        with patch.dict(os.environ, {"KICAD_BLOCKS_THEME": "light"}):
-            self.assertFalse(_system_prefers_dark_theme())
-
-    def test_system_theme_keeps_native_tk_theme_without_os_probes(self):
-        with (
-            patch.dict(os.environ, {"KICAD_BLOCKS_THEME": "system"}),
-            patch("kicad_blocks.plugin.subprocess.run") as run_process,
-        ):
-            self.assertIsNone(_system_prefers_dark_theme())
-        run_process.assert_not_called()
-
-    def test_system_theme_uses_the_shared_desktop_palette_when_kicad_theme_is_missing(self):
+    def test_configure_theme_delegates_to_shared_widget_styles(self):
         root = SimpleNamespace()
-        expected_palette = {"background": "#f1f4f7", "accent": "#2f6f9f"}
         fake_theme = ModuleType("kicad_blocks.theme")
-        fake_theme.apply_tk_theme = Mock(return_value=expected_palette)
-        with (
-            patch.dict(os.environ, {"KICAD_BLOCKS_THEME": "system"}),
-            patch.dict(sys.modules, {"kicad_blocks.theme": fake_theme}),
-        ):
-            result = _configure_tk_theme(root)
-        fake_theme.apply_tk_theme.assert_called_once_with(root, None)
-        self.assertIs(result, expected_palette)
-
-    def _theme_ipc_modules(self):
-        package = ModuleType("kipy")
-        package.__path__ = []
-        proto = ModuleType("kipy.proto")
-        proto.__path__ = []
-        common = ModuleType("kipy.proto.common")
-        common.__path__ = []
-        path_types = ModuleType("kipy.proto.common.types")
-        path_types.PathType = SimpleNamespace(PATH_USER_SETTINGS=11)
-        package.proto = proto
-        proto.common = common
-        common.types = path_types
-        return {
-            "kipy": package,
-            "kipy.proto": proto,
-            "kipy.proto.common": common,
-            "kipy.proto.common.types": path_types,
-        }
-
-    def test_system_theme_reads_active_kicad_color_theme_through_ipc_paths(self):
-        settings = Path(self.temp.name) / "kicad-settings"
-        colors = settings / "colors"
-        colors.mkdir(parents=True)
-        (settings / "eeschema.json").write_text(
-            '{"appearance":{"color_theme":"tokyo_night"}}',
-            encoding="utf-8",
-        )
-        (colors / "tokyo_night.json").write_text(
-            '{"schematic":{"background":"rgb(26, 27, 38)"}}',
-            encoding="utf-8",
-        )
-        kicad = SimpleNamespace(get_paths=Mock(return_value={11: str(settings)}))
-        with (
-            patch.dict(os.environ, {"KICAD_BLOCKS_THEME": "system"}),
-            patch.dict(sys.modules, self._theme_ipc_modules()),
-        ):
-            self.assertTrue(_system_prefers_dark_theme(kicad))
-        kicad.get_paths.assert_called_once_with()
-
-    def test_system_theme_reads_absolute_kicad_color_theme_path(self):
-        settings = Path(self.temp.name) / "kicad-settings"
-        settings.mkdir()
-        theme_file = Path(self.temp.name) / "imported-theme.json"
-        theme_file.write_text(
-            '{"schematic":{"background":"rgb(250, 250, 250)"}}',
-            encoding="utf-8",
-        )
-        (settings / "eeschema.json").write_text(
-            json.dumps({"appearance": {"color_theme": str(theme_file)}}),
-            encoding="utf-8",
-        )
-        kicad = SimpleNamespace(get_paths=Mock(return_value={11: str(settings)}))
-        with (
-            patch.dict(os.environ, {"KICAD_BLOCKS_THEME": "system"}),
-            patch.dict(sys.modules, self._theme_ipc_modules()),
-        ):
-            self.assertFalse(_system_prefers_dark_theme(kicad))
-
-    def test_system_theme_falls_back_when_kicad_theme_data_is_missing(self):
-        settings = Path(self.temp.name) / "kicad-settings"
-        settings.mkdir()
-        (settings / "eeschema.json").write_text(
-            '{"appearance":{"color_theme":"missing-theme"}}',
-            encoding="utf-8",
-        )
-        kicad = SimpleNamespace(get_paths=Mock(return_value={11: str(settings)}))
-        with (
-            patch.dict(os.environ, {"KICAD_BLOCKS_THEME": "system"}),
-            patch.dict(sys.modules, self._theme_ipc_modules()),
-        ):
-            self.assertIsNone(_system_prefers_dark_theme(kicad))
+        fake_theme.apply_tk_theme = Mock()
+        with patch.dict(sys.modules, {"kicad_blocks.theme": fake_theme}):
+            self.assertIs(_configure_tk_theme(root), fake_theme.apply_tk_theme.return_value)
+        fake_theme.apply_tk_theme.assert_called_once_with(root)
 
     def test_record_picker_returns_single_choice_without_opening_a_dialog(self):
         self.assertIs(_pick_record([self.block], object(), "Pick Block"), self.block)

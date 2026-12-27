@@ -1,152 +1,90 @@
 # Install and enable KiCad Blocks
 
-This guide installs the current source version, enables the KiCad IPC plugin, and registers a shared library. For a complete first-use walkthrough, continue with the [first-block tutorial](tutorials/first-block.md).
+Choose one integration. Both share the same library format, instance fields and IPC operations. Enable the KiCad API in **Preferences → Plugins** in each editor you use. Save the active document before running a command.
+
+## What KiCad loads
+
+| Component | Who starts it | Purpose |
+| --- | --- | --- |
+| [KUA manifest](../native/kua-plugin.toml) and [browser.cpp](../native/browser.cpp) | KUA loads one Blocks shared library into the editor | The library owns the wxWidgets menu and browser and exposes them to Python through pybind11. |
+| [extension.py](../native/extension.py) | KUA imports this single Python entry for the editor | Handles editor events, search, selection and command dispatch. It imports `kua` inside KiCad. |
+| [ipc_worker.py](../native/ipc_worker.py) | KUA starts the packaged worker for one IPC command | Runs in another process so KiCad’s GUI thread can serve IPC. It verifies the target document and uses `kipy`. The build gives it the name `__main__.py` inside the private archive. |
+| [IPC manifest](../plugin/kicad-blocks/plugin.json) | KiCad’s external plugin manager, if you install the IPC integration | Five small action scripts dispatch to the same [Python package](../plugin/kicad-blocks/kicad_blocks/__init__.py). Each toolbar or menu action needs a script because KiCad passes manifest arguments to the interpreter before the script path. |
+
+Launch actions from KiCad. The KUA build bundles the Python code and its locked pure-Python dependencies beside the shared library. There is no separate Python plugin to register. The packaged worker has no access to the editor’s in-process `kua` module.
 
 ## Check the supported environment
 
-The current full integration target is KiCad **10.99.0 development nightly**, Linux **x86_64**, and **CPython 3.12**. Tkinter dialogs and supported schematic IPC workflows are exercised. Place Block creates the facade at the active page center, focuses and selects it; cursor-attached placement and direct Symbol Editor handoff still need upstream IPC operations.
+The full IPC tests use **KiCad 10.99 nightly, Linux x86_64 and CPython 3.12** with Tkinter. CPython 3.13 and 3.14 have narrower discovery tests. Stable KiCad 10.x lacks the required schematic IPC plugin support. See [compatibility and test coverage](explanation/compatibility.md).
 
-| Component | Current evidence |
-| --- | --- |
-| KiCad | 10.99.0 development nightly — full Eeschema, schematic IPC, PCB IPC, and CLI integration |
-| Operating system and architecture | Linux x86_64 |
-| CPython 3.12 | Full unit, GUI, plugin, schematic, and PCB integration |
-| CPython 3.13 and 3.14 | Plugin discovery and managed-environment smoke tests on Linux x86_64; not the full KiCad integration matrix |
-| Tkinter | Required by the plugin's dialogs |
-| X11 automation | Used only by the Linux GUI test harness; not required by production plugin runtime |
-| KiCad API | Enable the IPC API in Eeschema; enable it in PCB Editor for PCB actions. Enabling IPC does not add the missing interactive-move or Symbol Editor selection APIs. |
-
-Stable KiCad 10.x does not provide the Schematic Editor IPC plugin surface used by KiCad Blocks. KiCad 11 adds that surface, but a stable KiCad 11 build has not yet been validated by this repository's full CI matrix. Windows, macOS, ARM, and non-CPython-3.12 full integration are also unvalidated. See [compatibility and test coverage](explanation/compatibility.md) for the evidence and boundaries.
-
-## Install from a Git checkout
-
-A KiCad Blocks 1.1.0 application ZIP is not currently published. Install the plugin from the source repository:
+Clone the source once and run the commands below from its root.
 
 ~~~bash
 git clone https://github.com/Uhrendoktor/kicad-blocks.git
 cd kicad-blocks
+~~~
+
+## Build the KUA extension
+
+Use a C++17 compiler, CMake, CPython development files and Tk. Set `KUA_WX_BUILD_CONFIG` to the wxWidgets metadata JSON from the **matching KiCad build**. The build fetches the [pinned KUA SDK](../native/CMakeLists.txt).
+
+~~~bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install uv==0.13.15 pybind11==3.1.0 -r plugin/kicad-blocks/requirements.txt
+cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release \
+  -DKUA_WX_BUILD_CONFIG="$KUA_WX_BUILD_CONFIG" -DPython3_EXECUTABLE="$(command -v python)"
+python -m pip install -r build/native/_deps/kua-src/tools/python-sdk-codegen-requirements.txt
+cmake --build build/native --parallel 2
+~~~
+
+Close all KiCad processes. Set `KICAD_KIFACE_DIR` to the directory containing the target `_eeschema` and `_pcbnew` modules and `KUA_PROXY_DIR` to the matching [KUA proxies](https://github.com/Uhrendoktor/kicad-unstable-api). Use the staged manifest so the installer can find the compiled module, Python archive and host.
+
+~~~bash
+python -m pip install build/native/_deps/kua-src
+python - <<'PY'
+import os
+from kicad_unstable_api.plugin import install_plugin_now
+
+install_plugin_now(
+    install_dir=os.environ["KICAD_KIFACE_DIR"],
+    proxy_dir=os.environ["KUA_PROXY_DIR"],
+    kua_version="0.1.0",
+    plugin_manifest="build/native/plugins/kicad_blocks_native/kua-plugin.toml",
+)
+PY
+~~~
+
+Keep the build interpreter and its base Python installation available. `KICAD_BLOCKS_PYTHON` can select a different interpreter with the IPC dependencies for the worker. Restart KiCad and open **Blocks → Browse and place blocks**. Use **Preview and manage** for the selected block’s full editor.
+
+For a standalone GUI test, configure a separate build directory with `-DBLOCKS_TEST_HOST=ON` in place of the wxWidgets metadata argument. This requires CMake 3.27 or newer and wxWidgets development libraries. Use that build only for the [browser tests and image export](visual-evidence.md#regenerate-the-visual-evidence-locally).
+
+## Install the IPC plugin
+
+This option uses KiCad’s own Python plugin manager and requires no native build.
+
+~~~bash
 python3.12 scripts/install_plugin.py --version 10.99
 ~~~
 
-The installer validates the Python runtime and target directory, checks the plugin manifest and entrypoints, stages the plugin, and replaces an existing installation atomically. It prints the exact destination path.
-
-To inspect the destination without changing files, run:
-
-~~~bash
-python3.12 scripts/install_plugin.py --version 10.99 --dry-run
-~~~
-
-Use `python3.13` or `python3.14` only when you understand the coverage distinction: those interpreters have plugin-discovery smoke-test coverage, while the full KiCad integration target remains CPython 3.12.
-
-## Enable the IPC plugin
-
-1. Start the KiCad 10.99 development nightly build.
-2. In Eeschema, open **Preferences → Plugins**.
-3. Enable the KiCad API for the Schematic Editor.
-4. Set **Path to Python interpreter** to the supported CPython executable. Use the same interpreter minor version that you used to run the installer.
-5. Confirm that the system has Tkinter available. The browsing and dialog workflows use Tk's cross-platform APIs. Place Block inserts the facade at the active sheet center and selects it; cursor-attached placement and direct Edit Facade handoff still require KiCad IPC APIs that are not currently exposed. The plugin does not fall back to X11, Wayland, shell utilities, or manual-only selection.
-6. Restart KiCad so the plugin environment can be created and its actions can be registered.
-
-The plugin identifier is `org.uhrendoktor.kicadblocks`. KiCad creates a managed Python environment for the plugin and installs the pinned dependencies there. Do not manually install dependencies into that managed environment during normal setup.
-
-The common Eeschema toolbar actions are:
-
-- **Browse and Place Functional Blocks**
-- **Create Block from Sheet**
-- **Open Block Implementation**
-
-Other operations are grouped under **Tools → External Plugins → KiCad Blocks Tasks** in the **Use & build**, **Edit & maintain**, and **Checks & PCB** tabs. The PCB Editor also provides **Place Imported Block Layout** for an already merged layout group.
-
-Enable the KiCad API in PCB Editor as well when you need to import or position PCB layouts.
+1. In Eeschema, open **Preferences → Plugins** and enable the KiCad API.
+2. Set **Path to Python interpreter** to the supported Python executable with Tkinter.
+3. Restart KiCad. It installs dependencies into its managed environment for `org.uhrendoktor.kicadblocks`.
+4. Open **Browse and Place Functional Blocks** on the toolbar. **Tools → External Plugins → KiCad Blocks Tasks** groups maintenance, checks and PCB actions.
 
 ## Register a shared library folder
 
-The default destination for newly created blocks is:
+In the native browser, choose **Add library**. In the IPC browser, use **Manage Libraries** to add, create or change folders and set the default. Unregistering a library leaves its files intact.
 
-~~~text
-~/Documents/KiCad/Blocks/
-~~~
-
-Open **Browse and Place Functional Blocks**, then choose **Manage Libraries**. The manager can:
-
-- **Add library** — register an existing folder.
-- **Create library** — create an empty library folder.
-- **Change folder** — change the registered path.
-- **Unregister** — remove a folder from the registered list without deleting files.
-- **Set default** — choose the destination for newly created blocks.
-
-Registering a folder does not move its contents. Unregistering a folder does not delete it.
-
-Each shared library is initialized with a managed `.gitignore` section for generated previews, caches, validation/ERC reports, KiCad lock/settings/backups, and common temporary files. Any existing custom `.gitignore` rules are preserved; block source files and the `KBlocks.kicad_sym` catalog remain trackable.
-
-To override the default destination, set the environment variable before launching KiCad:
-
-~~~bash
-export KICAD_BLOCKS_LIBRARY="$HOME/my-kicad-block-library"
-~~~
-
-The browser searches all registered roots. A valid library contains a `KBlocks.kicad_sym` facade catalog and one or more `.kicad_block` block directories.
-
-## First-run checklist
-
-Before creating or placing a block, confirm that:
-
-- The correct KiCad 10.99 nightly build is running.
-- The Schematic Editor API is enabled.
-- The selected CPython interpreter is supported and has Tkinter.
-- The native KiCad Place Symbol action opens its chooser; select the displayed `KBlocks:<symbol>` entry there.
-- At least one shared library folder is registered, or the default destination is writable.
-
-Continue with the [first-block tutorial](tutorials/first-block.md).
+New blocks go to `~/Documents/KiCad/Blocks/` by default. To override that destination, set `KICAD_BLOCKS_LIBRARY` before launching KiCad. Continue with the [first-block tutorial](tutorials/first-block.md).
 
 ## Troubleshoot plugin startup
 
-### Plugin actions do not appear
+| Symptom | Check |
+| --- | --- |
+| Missing **Blocks** menu | Verify that the proxy, wxWidgets metadata and KiCad build match. Check that you installed the staged manifest. |
+| Missing IPC actions | Check the interpreter and API settings. Right-click a plugin action in preferences and choose **Recreate Plugin Environment** if dependency installation failed. |
+| Empty library | Check the registered folder for `.kicad_block` directories and run **Validate registered libraries**. |
+| PCB actions unavailable | Enable the PCB Editor API and check the block’s stored layouts and the destination board’s layers. |
 
-Wait for KiCad to finish creating the managed plugin environment, then restart KiCad. Confirm the interpreter path in **Preferences → Plugins** and inspect KiCad's warning messages or API log for dependency-install errors.
-
-### The managed environment needs to be recreated
-
-Close KiCad and remove the plugin's cached environment, then start KiCad again:
-
-~~~text
-~/.cache/KiCad/<version>/python-environments/org.uhrendoktor.kicadblocks
-~~~
-
-Alternatively, right-click a KiCad Blocks action in the plugin preferences and choose **Recreate Plugin Environment**.
-
-The path above uses KiCad's default Linux cache directory. The directory name is
-case-sensitive (`KiCad`, not `kicad`). If `KICAD_CACHE_HOME` is set, use that
-custom cache root instead. See the [official KiCad add-on developer guide](
-https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/)
-for the platform-specific cache locations.
-
-### Capture startup diagnostics
-
-Use these steps when the plugin environment is created but its actions still fail to load:
-
-1. Check KiCad's warning messages in the editor status bar. On KiCad 10.0.1 and
-   later, plugin action standard output and error output are reported there.
-2. To enable API trace output, set `KICAD_ENABLE_WXTRACE=1` and
-   `WXTRACE=KICAD_API` before launching KiCad.
-3. To record API requests and responses, add `EnableAPILogging=1` to the
-   `kicad_advanced` file in the KiCad configuration directory.
-4. Reproduce the issue and inspect
-   `${KICAD_DOCUMENTS_HOME}/<version>/logs/api.log`.
-5. Remove `EnableAPILogging=1` when finished. The API log can grow large.
-
-See the [KiCad IPC API debugging instructions](
-https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/)
-for the current logging details.
-
-### The block browser opens but contains no blocks
-
-Use **Manage Libraries** to check registered folders. Select a library that contains a `KBlocks.kicad_sym` catalog and `.kicad_block` directories. Run **Validate registered libraries** to inspect manifest and asset errors.
-
-### Native symbol chooser does not open
-
-Confirm that the KiCad API is enabled for the Schematic Editor and that the supported KiCad IPC plugin is running. Place Block can create and select the symbol at the active sheet center, but it cannot attach the symbol to the cursor until KiCad adds a supported schematic interactive-move API.
-
-### PCB actions are unavailable
-
-The block must contain a stored `.kicad_pcb` layout. Enable the IPC API in PCB Editor. The destination board must contain all layers used by the stored layout.
+For [IPC diagnostics](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/), set `KICAD_ENABLE_WXTRACE=1` and `WXTRACE=KICAD_API` before starting KiCad. To record requests, temporarily set `EnableAPILogging=1` in `kicad_advanced` and inspect `${KICAD_DOCUMENTS_HOME}/<version>/logs/api.log`. Disable logging after reproducing the problem.

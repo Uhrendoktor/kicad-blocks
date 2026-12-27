@@ -1,27 +1,16 @@
-"""KiCad IPC entrypoint for the grouped KiCad Blocks task hub."""
-
-from __future__ import annotations
+"""Run the task hub in KiCad's managed environment against its installed files."""
 
 import sys
-from importlib import import_module
-from pathlib import Path
 
-# KiCad runs this file from the entrypoints directory. Add the plugin root so
-# the package import is stable for both the managed runtime and direct tests.
-PLUGIN_ROOT = Path(__file__).resolve().parents[1]
-if str(PLUGIN_ROOT) not in sys.path:
-    sys.path.insert(0, str(PLUGIN_ROOT))
-
-plugin_module = import_module("kicad_blocks.plugin")
-run_action = plugin_module.run_action
+sys.path.insert(0, sys.argv[1])
+from kicad_blocks import plugin
 
 
-def _smoke_test() -> None:
-    """Build and inspect the real Tk task hub without a window-manager dependency."""
-    plugin_module._load_tkinter()
-    root = plugin_module.tk.Tk()
+def check_hub():
+    plugin._load_tkinter()
+    root = plugin.tk.Tk()
     try:
-        notebook = plugin_module._show_action_hub(root)
+        notebook = plugin._show_action_hub(root)
         root.update()
         tab_names = [
             notebook.tab(tab_id, "text")
@@ -36,7 +25,7 @@ def _smoke_test() -> None:
         buttons = {
             str(widget.cget("text"))
             for widget in descendants(root)
-            if isinstance(widget, plugin_module.ttk.Button)
+            if isinstance(widget, plugin.ttk.Button)
         }
         expected_tabs = ["Use & build", "Edit & maintain", "Checks & PCB"]
         expected_actions = {
@@ -65,9 +54,4 @@ def _smoke_test() -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--smoke-test"]:
-        _smoke_test()
-    elif len(sys.argv) == 1:
-        run_action("open-hub")
-    else:
-        raise SystemExit("Usage: action_hub.py [--smoke-test]")
+    check_hub()

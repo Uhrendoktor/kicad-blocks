@@ -248,12 +248,12 @@ class LibraryEditorWorkflowTests(unittest.TestCase):
     def test_facade_geometry_edit_changes_only_selected_pin_in_project_catalog(self):
         import copy
 
-        from kicad_blocks.pcb_layout import _all, _direct, _head, parse_sexpr
         from kicad_blocks.repository import (
             _named_symbol_node,
             build_project_symbol_catalog,
             sha256_file,
         )
+        from kicad_blocks.sexpr import _all, _direct, _head, parse_sexpr
 
         catalog_path = build_project_symbol_catalog(self.project, [self.library])
         original_asset = self.block.symbol_library.read_bytes()
@@ -318,12 +318,12 @@ class LibraryEditorWorkflowTests(unittest.TestCase):
         self.assertEqual(str(_direct(pin, "length")[1]), str(old_length[1]))
 
     def test_facade_geometry_edit_rejects_concurrent_catalog_change(self):
-        from kicad_blocks.pcb_layout import _all, _direct, _head, parse_sexpr
         from kicad_blocks.repository import (
             _named_symbol_node,
             build_project_symbol_catalog,
             sha256_file,
         )
+        from kicad_blocks.sexpr import _all, _direct, _head, parse_sexpr
 
         catalog_path = build_project_symbol_catalog(self.project, [self.library])
         symbol_name = self.block.manifest["symbol_name"]
@@ -360,12 +360,12 @@ class LibraryEditorWorkflowTests(unittest.TestCase):
         )
 
     def test_facade_geometry_edit_rejects_invalid_geometry_without_writing(self):
-        from kicad_blocks.pcb_layout import _all, _direct, _head, parse_sexpr
         from kicad_blocks.repository import (
             _named_symbol_node,
             build_project_symbol_catalog,
             sha256_file,
         )
+        from kicad_blocks.sexpr import _all, _direct, _head, parse_sexpr
 
         catalog_path = build_project_symbol_catalog(self.project, [self.library])
         symbol_name = self.block.manifest["symbol_name"]

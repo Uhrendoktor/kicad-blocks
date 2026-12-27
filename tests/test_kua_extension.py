@@ -15,7 +15,7 @@ from kicad_blocks import plugin
 from kicad_blocks.model import parse_pins
 from kicad_blocks.repository import create_block
 
-from native import __main__ as worker
+from native import ipc_worker as worker
 
 
 def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkeypatch, tmp_path):
@@ -29,7 +29,7 @@ def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkey
     editor.selection.return_value = []
     kinds = SimpleNamespace(schematic="sch", pcb="pcb")
     monkeypatch.setitem(sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds))
-    browser = runpy.run_path(str(ROOT / "native" / "browser.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     ui.show_browser.return_value = ""
@@ -40,7 +40,7 @@ def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkey
     command("manage-library")
     command("place")
     ui.error.assert_not_called()
-    _, args = native.launch.call_args.args
+    (args,) = native.launch_worker.call_args.args
     assert args == [
         "place", editor.path(), "/root/child", "", str(block.path),
         block.manifest["block_id"], block.manifest["revision"], "",
@@ -58,7 +58,7 @@ def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkey
     place.assert_called_once()
     browser["on_editor_reset"]()
     command("place")
-    native.launch.assert_called_once()
+    native.launch_worker.assert_called_once()
     ui.close.assert_called_once()
 
 
