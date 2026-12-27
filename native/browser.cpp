@@ -24,6 +24,7 @@
 #include <kicad_unstable_api/properties_client.hpp>
 #include <wx/choicdlg.h>
 #include <wx/filedlg.h>
+#include <wx/filename.h>
 #include <wx/timer.h>
 #include <wx/artprov.h>
 #include <wx/button.h>
@@ -37,6 +38,7 @@
 #include <wx/sizer.h>
 #include <wx/srchctrl.h>
 #include <wx/textctrl.h>
+#include <wx/textdlg.h>
 #include <wx/weakref.h>
 
 #include <cstdint>
@@ -46,6 +48,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace py = pybind11;
@@ -793,7 +796,12 @@ class Editor final : public wxEvtHandler
         popup.Append(wxID_REMOVE, "Remove library...")->Enable(paths.size() > 1);
         int action = frame->GetPopupMenuSelectionFromUser(popup);
         if (action == wxID_ADD) {
-            wxDirDialog directory(frame.get(), "Add block library");
+            wxDirDialog directory(
+                frame.get(),
+                "Choose an existing folder or create a new block library",
+                {},
+                wxDD_DEFAULT_STYLE | wxDD_NEW_DIR_BUTTON
+            );
             if (directory.ShowModal() == wxID_OK)
                 send("add-library", directory.GetPath().ToStdString(wxConvUTF8));
         } else if (action == wxID_PREFERENCES || action == wxID_REMOVE) {
@@ -824,6 +832,47 @@ class Editor final : public wxEvtHandler
         }
         wxDirDialog directory(frame.get(), "Select the folder for recursive ERC reports");
         return directory.ShowModal() == wxID_OK ? directory.GetPath().ToStdString(wxConvUTF8) : "";
+    }
+
+    /** @brief Ask for one short value using a parented native wxWidgets dialog. */
+    std::pair<bool, std::string> prompt(
+        const std::string& title, const std::string& message, const std::string& initial
+    )
+    {
+        if (!frame)
+            return {false, {}};
+        wxTextEntryDialog dialog(
+            frame.get(), wxString::FromUTF8(message), wxString::FromUTF8(title),
+            wxString::FromUTF8(initial)
+        );
+        if (dialog.ShowModal() != wxID_OK)
+            return {false, {}};
+        return {true, dialog.GetValue().ToStdString(wxConvUTF8)};
+    }
+
+    /** @brief Select an existing file in a native dialog owned by this editor. */
+    std::string file_dialog(
+        const std::string& title, const std::string& wildcard, const std::string& initial
+    )
+    {
+        if (!frame)
+            return {};
+        wxString directory;
+        wxString filename;
+        if (!initial.empty()) {
+            const wxFileName path(wxString::FromUTF8(initial));
+            if (path.IsOk()) {
+                directory = path.GetPath();
+                filename = path.GetFullName();
+            }
+        }
+        wxFileDialog dialog(
+            frame.get(), wxString::FromUTF8(title), directory, filename,
+            wxString::FromUTF8(wildcard), wxFD_OPEN | wxFD_FILE_MUST_EXIST
+        );
+        return dialog.ShowModal() == wxID_OK
+                   ? dialog.GetPath().ToStdString(wxConvUTF8)
+                   : std::string{};
     }
 
     /** @brief Display copied worker choices in an editor-owned native dialog. */
@@ -872,6 +921,8 @@ void kua_bind_plugin(py::module_& module)
         .def("libraries", &Editor::libraries)
         .def("confirm", &Editor::confirm)
         .def("output", &Editor::output)
+        .def("prompt", &Editor::prompt)
+        .def("file_dialog", &Editor::file_dialog)
         .def("choose", &Editor::choose)
         .def("selection", &Editor::selection)
         .def("results", &Editor::results)
