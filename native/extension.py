@@ -300,10 +300,11 @@ def _manage_implementations():
             _dispatch("implementation", variant["value"])
             continue
         if action == 1:
+            old_value = variant["value"]
             accepted, value = _ui.prompt(
                 "Rename implementation selector",
                 "Enter the new selector value:",
-                variant["value"],
+                old_value,
             )
             if not accepted:
                 continue
@@ -311,7 +312,7 @@ def _manage_implementations():
             if not value:
                 raise ValueError("An implementation selector value is required.")
             variants[variant_index]["value"] = value
-            new_default = value if default_value and default_value.casefold() == variant["value"].casefold() else default_value
+            new_default = value if default_value and default_value.casefold() == old_value.casefold() else default_value
             record = _save_implementation_variants(record, variants, new_default)
             continue
         if action == 2:
