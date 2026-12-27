@@ -158,7 +158,7 @@ struct Browser final
         result_count->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
         collection->Add(result_count.get(), 0, wxALIGN_CENTER_VERTICAL | wxLEFT, control_gap);
         collection->AddStretchSpacer();
-        body->Add(collection, 0, wxEXPAND | wxLEFT | wxRIGHT, inset);
+        body->Add(collection, 0, wxEXPAND, 0);
 
         records = new wxListBox(parent, wxID_ANY);
         records->SetName("kicad.blocks.records");
