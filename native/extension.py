@@ -306,7 +306,7 @@ def _refresh_layout_manager(selected_id=None):
     """Refresh the modeless native list from the captured block, not browser selection."""
 
     record = _layout_manager_record()
-    layouts, default_id, _variant_layouts, layout_implementations, implementations = (
+    layouts, default_id, variant_layouts, layout_implementations, implementations = (
         _layout_manager_state(record)
     )
     rows = [
@@ -323,7 +323,7 @@ def _refresh_layout_manager(selected_id=None):
         -1,
     )
     _ui.layout_manager_rows(rows, implementations, selected)
-    return record, layouts, default_id, layout_implementations, implementations
+    return record, layouts, default_id, variant_layouts, layout_implementations, implementations
 
 
 def _save_layout_manager_state(
@@ -464,7 +464,7 @@ def _manage_layout_add():
         -1,
     )
     if selected_index >= 0:
-        _dispatch("layout", str(selected_index))
+        _dispatch("layout", str(selected_index), record=updated)
 
 
 def _manage_layout_remove(value):
@@ -685,7 +685,7 @@ def on_command(action, value=""):
     and UI updates stay here; operations that talk back to KiCad are handed to
     the one-shot IPC worker to avoid blocking the editor's GUI/IPC server.
     """
-    global _selected
+    global _selected, _layout_manager_target
     if _ui is None:
         return
     try:
@@ -756,13 +756,16 @@ def on_command(action, value=""):
         _ui.error(str(error))
 
 
-def _dispatch(action, value):
+def _dispatch(action, value, *, record=None):
     """Start an IPC worker with copied editor, sheet, selection and block identity.
 
     The worker reopens the KiCad client and revalidates the live editor state,
     selected UUIDs, library path, block ID and revision before making changes.
     This prevents an action queued during interpreter/process startup from
     silently acting on a different document or newer block revision.
+
+    record is reserved for operations launched by a modeless manager whose
+    stable target may differ from the browser's current selection.
     """
     editor = kua.current_editor
     path = editor.path()
@@ -773,12 +776,13 @@ def _dispatch(action, value):
     else:
         args = [action, path, editor.sheet_path(), ",".join(item.uuid for item in editor.selection())]
     if action in ("place", "implementation", "layout", "publish"):
-        if _selected is None:
+        block_record = record if record is not None else _selected
+        if block_record is None:
             raise ValueError("Choose a block first.")
         if action == "layout":
-            value = plugin._layout_choices(_selected)[int(value)]["file"]
-        args.extend([str(_selected.path), _selected.manifest["block_id"],
-                     _selected.manifest["revision"], value])
+            value = plugin._layout_choices(block_record)[int(value)]["file"]
+        args.extend([str(block_record.path), block_record.manifest["block_id"],
+                     block_record.manifest["revision"], value])
     _launch(args)
 
 
