@@ -788,9 +788,9 @@ class Editor final
         std::error_code temporary_error;
         const auto absolute = std::filesystem::absolute(path, path_error).lexically_normal();
         const auto temporary = std::filesystem::temp_directory_path(temporary_error).lexically_normal();
+        const auto expected_filename = "kicad-blocks-instance-config-" + request_id + ".json";
         if (path_error || temporary_error || !absolute.is_absolute() || absolute.parent_path() != temporary ||
-            absolute.filename().string().rfind("kicad-blocks-instance-config-", 0) != 0 ||
-            absolute.extension() != ".json")
+            absolute.filename().string() != expected_filename)
             throw std::runtime_error("Blocks worker result path is outside the expected temporary location");
 
         stop_worker_results();
