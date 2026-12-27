@@ -19,6 +19,7 @@ with tempfile.TemporaryDirectory() as home:
     buck = create_block(
         library, "Buck Converter", parse_pins("VIN:input, GND:passive, VOUT:output"),
         description="Step down a 12 V supply to a regulated 3.3 V rail.",
+        parameters=[{"name": "OUTPUT_VOLTAGE", "type": "number", "default": "3.3"}],
     )
     create_block(library, "Signal Driver", parse_pins("IN:input, OUT:output"))
 
@@ -33,8 +34,14 @@ with tempfile.TemporaryDirectory() as home:
         "result.rename(result.with_suffix('.json'))\n"
     )
     recorder.chmod(0o700)
-    env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, KICAD_BLOCKS_LIBRARY=str(library),
-               KICAD_BLOCKS_PYTHON=str(recorder))
+    env = dict(
+        os.environ,
+        HOME=home,
+        XDG_CONFIG_HOME=home,
+        KICAD_BLOCKS_LIBRARY=str(library),
+        KICAD_BLOCKS_PYTHON=str(recorder),
+        KICAD_BLOCKS_TEST_BLOCK_ID=buck.manifest["block_id"],
+    )
     subprocess.run([host, module], env=env, check=True)
     result = Path(home) / "result.json"
     deadline = time.monotonic() + 5
@@ -44,6 +51,6 @@ with tempfile.TemporaryDirectory() as home:
     expected = {"Adwaita": "light", "Adwaita:dark": "dark"}.get(env.get("GTK_THEME"))
     assert theme in ("light", "dark") and (not expected or theme == expected), theme
     assert args == [
-        "-E", archive, "place", "/tmp/Power stage.kicad_sch", "/root", "", str(buck.path),
+        "-E", archive, "place", "/tmp/Power stage.kicad_sch", "/root", "selected-block-symbol", str(buck.path),
         buck.manifest["block_id"], buck.manifest["revision"], "",
     ], args
