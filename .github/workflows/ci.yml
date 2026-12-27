@@ -267,7 +267,7 @@ jobs:
           command -v dbus-run-session
           command -v dbus-send
 
-      - name: Verify Create Block from Sheet against real KiCad IPC
+      - name: Verify Create Block from Selection or Sheet against real KiCad IPC
         shell: bash
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24" \
