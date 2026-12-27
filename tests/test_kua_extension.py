@@ -2,6 +2,7 @@
 
 import runpy
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -91,4 +92,37 @@ def test_assets_cannot_escape_the_library_block(tmp_path):
     outside = tmp_path / "other.kicad_pcb"
     outside.touch()
     with pytest.raises(ValueError, match="outside"):
-        worker._asset(block, "../other.kicad_pcb", ".kicad_pcb")
+        plugin.block_asset(block, "../other.kicad_pcb", ".kicad_pcb")
+
+
+def test_open_implementation_uses_the_checked_occurrence_without_tk(monkeypatch, tmp_path):
+    root = tmp_path / "library"
+    source = tmp_path / "alternate.kicad_sch"
+    source.write_text("(kicad_sch)")
+    block = create_block(root, "Power", parse_pins("VIN:input"),
+                         variant_files=[{"value": "alt", "path": source}])
+    local = plugin.make_local_copy(block, tmp_path)
+    plugin.link_instance_to_local_copy(tmp_path, "x1", local)
+    variant = SimpleNamespace(value="${RAIL}")
+    instance = SimpleNamespace(id="x1", definition=block, user_fields=[
+        SimpleNamespace(name="KB_VARIANT", text=variant),
+    ])
+    project = SimpleNamespace(path=tmp_path, expand_text_variables=lambda s: s.replace("${RAIL}", "alt"))
+    schematic = SimpleNamespace(get_project=lambda: project)
+    items = [instance]
+    monkeypatch.setattr(worker, "_scoped_client", lambda *_: nullcontext((None, schematic, items)))
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [root])
+    monkeypatch.setattr(plugin, "_load_tkinter", lambda: pytest.fail("unexpected Tk window"))
+    launch = Mock()
+    monkeypatch.setattr(plugin, "_launch_block_asset", launch)
+    args = ("open-implementation", tmp_path / "project.kicad_sch", "/root", "x1")
+    worker.run(*args)
+    expected = local.path / local.manifest["variants"][0]["file"]
+    launch.assert_called_once_with(None, expected, "implementation schematic")
+    variant.value = "missing"
+    with pytest.raises(ValueError, match="Unknown KB_VARIANT"):
+        worker.run(*args)
+    items.append(object())
+    with pytest.raises(ValueError, match="exactly one"):
+        worker.run(*args)
+    launch.assert_called_once()

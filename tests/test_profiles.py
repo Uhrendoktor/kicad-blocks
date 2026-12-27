@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugin" / "kicad-blocks"
@@ -17,7 +18,10 @@ from kicad_blocks.model import (
     parse_pins,
     resolve_profile_configuration,
 )
-from kicad_blocks.plugin import _parse_profile_parameter_overrides
+from kicad_blocks.plugin import (
+    _parse_profile_parameter_overrides,
+    instance_configuration_fields,
+)
 from kicad_blocks.repository import (
     create_block,
     make_local_copy,
@@ -110,6 +114,51 @@ class BlockProfileTests(unittest.TestCase):
 
         facade = (block.path / manifest["symbol_file"]).read_text(encoding="utf-8")
         self.assertIn('property "KB_PROFILE" ""', facade)
+
+    def test_instance_draft_validates_expressions_and_detaches_overridden_profile(self):
+        block = self.create_profile_block()
+        project = SimpleNamespace(
+            expand_text_variables=lambda text: text.replace("${RAIL}", "1V8")
+        )
+        schematic = SimpleNamespace(get_project=lambda: project)
+        draft = resolve_profile_configuration(block.manifest, "low_voltage_compact")
+
+        def fields(**overrides):
+            options = {
+                "variant": "${RAIL}",
+                "parameters": draft["parameters"],
+                "profile_id": draft["id"],
+                "layout_id": draft["layout"],
+            }
+            return instance_configuration_fields(
+                block, schematic, object(), **(options | overrides)
+            )
+
+        self.assertEqual(
+            fields(),
+            {
+                "KB_VARIANT": "${RAIL}",
+                "KB_LAYOUT": "compact",
+                "KB_PROFILE": draft["id"],
+                "KB_PARAM_OUTPUT_VOLTAGE": "1.8",
+                "KB_PARAM_ENABLE": "true",
+                "KB_PARAM_PHASES": "1",
+            },
+        )
+        self.assertEqual(fields(layout_id="standard")["KB_PROFILE"], "")
+        self.assertEqual(fields(variant="3V3")["KB_PROFILE"], "")
+        self.assertEqual(
+            fields(parameters=draft["parameters"] | {"PHASES": "2"})["KB_PROFILE"], ""
+        )
+        for invalid in (
+            {"variant": "unknown"},
+            {"layout_id": "missing"},
+            {"profile_id": "stale"},
+            {"parameters": {}},
+            {"parameters": draft["parameters"] | {"PHASES": "1.5"}},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                fields(**invalid)
 
     def test_profile_parameter_prompt_parser_normalizes_typed_overrides(self):
         parameters = parse_parameters(

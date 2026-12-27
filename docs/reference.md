@@ -151,7 +151,7 @@ A variant maps a `KB_VARIANT` string to an alternative implementation schematic.
 
 A named profile is a reusable partial configuration containing a profile name and ID, a variant value, optional typed parameter overrides, and an optional PCB layout ID. Parameters not specified by the profile inherit block defaults.
 
-Applying a profile writes the profile, variant, parameter, and layout fields to the selected facade in one schematic IPC transaction. Editing a linked field turns the instance into a custom configuration and clears `KB_PROFILE`.
+Applying a profile writes the profile, variant, parameter, and layout fields to the selected facade in one schematic IPC transaction. Editing a linked field turns the instance into a custom configuration and clears `KB_PROFILE`. If saving fails after KiCad commits the edit, the change remains in the editor. Save again or use Undo.
 
 ## Block dependencies and automatic composition
 

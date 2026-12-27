@@ -13,6 +13,8 @@ Choose one integration. Both share the same library format, instance fields and 
 
 Launch actions from KiCad. The browser is a native dockable pane; closing it hides the pane, and **Blocks → Browse and place blocks** shows it again. The KUA build bundles the Python code and its locked pure-Python dependencies beside the shared library. There is no separate Python plugin to register. The packaged worker has no access to the editor’s in-process `kua` module.
 
+**Blocks → Open block implementation** uses the verified schematic selection. It opens the linked local copy when present and resolves the placed variant using sheet and project variables. The browser’s implementation button instead opens the variant of the highlighted library record. Both paths launch Eeschema directly without a Tk chooser.
+
 ## Check the supported environment
 
 The full IPC tests use **KiCad 10.99 nightly, Linux x86_64 and CPython 3.12** with Tkinter. CPython 3.13 and 3.14 have narrower discovery tests. Stable KiCad 10.x lacks the required schematic IPC plugin support. See [compatibility and test coverage](explanation/compatibility.md).
