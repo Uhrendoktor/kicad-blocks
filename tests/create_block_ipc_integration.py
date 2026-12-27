@@ -588,12 +588,23 @@ def main() -> None:
                     f"KiCad's combined selection serialization omitted an item: {selection_text!r}"
                 )
 
-            selected_ids = ",".join(
-                str(getattr(getattr(item, "id", None), "value", ""))
-                for item in circuit_selection
-            )
-            if not selected_ids:
-                raise AssertionError("KiCad's selected circuit items did not expose stable UUIDs.")
+            selected_id_values = []
+            for item in circuit_selection:
+                raw_id = getattr(item, "id", None)
+                value = (
+                    getattr(raw_id, "value", None)
+                    or getattr(raw_id, "uuid", None)
+                    or raw_id
+                )
+                item_uuid = str(value or "").strip().strip("{}")
+                if item_uuid:
+                    selected_id_values.append(item_uuid)
+            if len(selected_id_values) != len(circuit_selection):
+                raise AssertionError(
+                    "KiCad's selected circuit items did not expose one stable UUID each: "
+                    f"{selected_id_values!r}."
+                )
+            selected_ids = ",".join(selected_id_values)
             # Exercise the actual native-action worker and its copied
             # document/sheet/selection identity checks, not only the helper.
             with (
