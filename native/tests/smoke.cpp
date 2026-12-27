@@ -199,6 +199,27 @@ int32_t properties_set_read_only(uint64_t grid, const char* name, int32_t read_o
     return 1;
 }
 
+int32_t properties_delete(uint64_t grid, const char* name)
+{
+    if (grid != kPropertiesGridHandle || !name)
+        return -1;
+    if (std::string(name) == "kicad_blocks_selection") {
+        if (!properties_category)
+            return 0;
+        properties_category = false;
+        properties_values.clear();
+        properties_read_only.clear();
+        return 1;
+    }
+    const auto found = properties_values.find(name);
+    if (found == properties_values.end())
+        return 0;
+    properties_read_only.erase(name);
+    properties_values.erase(found);
+    return 1;
+}
+
+
 uint64_t aui_manager_for(uint64_t window)
 {
     return window == kEditorHandle ? kManagerHandle : 0;
@@ -307,6 +328,7 @@ void probe(const char* path)
     properties.ui_property_grid_set_string = properties_set_string;
     properties.ui_property_grid_get_property_index = properties_get_index;
     properties.ui_property_grid_set_read_only = properties_set_read_only;
+    properties.ui_property_grid_delete = properties_delete;
     KUA_HostApi host{};
     host.abi_version = KUA_EXTENSION_ABI_V1;
     host.core = &core;
@@ -448,6 +470,8 @@ void probe(const char* path)
     plugin.editor(plugin.instance, nullptr);
     wxYield();
     check(selection_callback == nullptr, "Selection observer survived editor reset");
+    check(properties_values.empty() && properties_read_only.empty() && !properties_category,
+          "KiCad Blocks Properties rows survived editor reset");
     check(bar->GetMenuCount() == 0, "Menu survived reset");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane remained attached after editor reset");
     check(wxWindow::FindWindowByName("kicad.blocks.library", frame) == nullptr,
@@ -456,6 +480,8 @@ void probe(const char* path)
     plugin.editor(plugin.instance, &context);
     wxYield();
     check(selection_callback != nullptr, "Selection observer was not restored after editor reset");
+    check(properties_values.size() == 5 && properties_read_only.size() == 5 && properties_category,
+          "KiCad Blocks Properties rows were not recreated after editor reset");
     check(bar->GetMenuCount() == 1, "Menu was not recreated after editor reset");
     auto* recreated_menu = bar->GetMenu(0);
     const int recreated_id = recreated_menu->FindItem("Browse and place blocks");
@@ -472,6 +498,8 @@ void probe(const char* path)
     plugin.shutdown(plugin.instance);
     wxYield();
     check(selection_callback == nullptr, "Selection observer survived extension shutdown");
+    check(properties_values.empty() && properties_read_only.empty() && !properties_category,
+          "KiCad Blocks Properties rows survived extension shutdown");
     check(bar->GetMenuCount() == 0, "Menu survived shutdown");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane survived extension shutdown");
 }
