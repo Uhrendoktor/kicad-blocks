@@ -99,7 +99,6 @@ struct Browser final
     wxWeakRef<wxChoice> layouts;
     wxWeakRef<wxButton> open;
     wxWeakRef<wxButton> board;
-    wxWeakRef<wxButton> manage;
     wxWeakRef<wxButton> publish;
     wxWeakRef<wxButton> place;
 
@@ -168,10 +167,6 @@ struct Browser final
         });
 
         auto* actions = row();
-        manage = button(actions, "Edit…",
-                        "Preview this block and edit implementations, profiles and PCB layouts", [send] {
-                            send("manage-block", "");
-                        });
         publish = button(actions, "Publish…", "Publish changes and refresh compatible instances", [send] {
             send("publish", "");
         });
@@ -235,8 +230,6 @@ struct Browser final
             control->Enable(has_implementations);
         if (auto* control = board.get())
             control->Enable(has_boards);
-        if (auto* control = manage.get())
-            control->Enable(has_implementations);
         if (auto* control = place.get())
             control->Enable(has_implementations);
         if (auto* control = publish.get())
