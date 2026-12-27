@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_SOURCE = ROOT / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN_SOURCE))
 
-from kicad_blocks import plugin, properties
+from kicad_blocks import plugin, properties  # noqa: I001
 
 from native import ipc_worker
 
