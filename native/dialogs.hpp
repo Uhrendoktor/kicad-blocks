@@ -77,6 +77,47 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
     return values;
 }
 
+// Show the complete change set without growing a message box past the screen.
+bool review_changes(wxWindow* owner, const std::string& title, const std::string& intro,
+                    const Strings& columns, const std::vector<Strings>& rows, const std::string& accept)
+{
+    if (!owner || owner->IsBeingDeleted() || columns.empty() || rows.empty())
+        return false;
+    wxDialog dialog(owner, wxID_ANY, wxString::FromUTF8(title), wxDefaultPosition,
+                    owner->FromDIP(wxSize(690, 415)), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    const int gap = dialog.FromDIP(10);
+    auto* body = new wxBoxSizer(wxVERTICAL);
+    auto* label = new wxStaticText(&dialog, wxID_ANY, {});
+    label->SetLabelText(wxString::FromUTF8(intro));
+    label->Wrap(dialog.FromDIP(630));
+    body->Add(label, 0, wxEXPAND | wxALL, gap);
+    auto* changes = new wxListCtrl(&dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                   wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES);
+    changes->SetName("kicad.blocks.review");
+    for (size_t i = 0; i < columns.size(); ++i)
+        changes->InsertColumn(i, wxString::FromUTF8(columns[i]));
+    for (const auto& cells : rows) {
+        if (cells.size() != columns.size())
+            return false;
+        long row = changes->InsertItem(changes->GetItemCount(), wxString::FromUTF8(cells.front()));
+        for (size_t i = 1; i < cells.size(); ++i)
+            changes->SetItem(row, i, wxString::FromUTF8(cells[i]));
+    }
+    for (size_t i = 0; i < columns.size(); ++i) {
+        changes->SetColumnWidth(i, wxLIST_AUTOSIZE);
+        int heading = changes->GetTextExtent(wxString::FromUTF8(columns[i])).GetWidth() + 3 * gap;
+        changes->SetColumnWidth(i, std::max(heading, changes->GetColumnWidth(i) + gap));
+    }
+    body->Add(changes, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    auto* buttons = dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL);
+    dialog.FindWindow(wxID_OK)->SetLabel(wxString::FromUTF8(accept));
+    dialog.FindWindow(wxID_CANCEL)->SetFocus();
+    body->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    dialog.SetSizer(body);
+    dialog.CentreOnParent();
+    return dialog.ShowModal() == wxID_OK;
+}
+
 class Results final
 {
     wxWeakRef<wxDialog> dialog;

@@ -1687,7 +1687,27 @@ def test_native_board_copy_and_changed_layout(monkeypatch, tmp_path, count):
     assert plugin.placement_manifest_path(output).is_file()
     with pytest.raises(FileExistsError):
         workflows.apply_boards(action, None, items, request)
-    if cli := shutil.which("kicad-cli"):
+    if cli := shutil.which("kicad-cli-nightly") or shutil.which("kicad-cli"):
         subprocess.run([cli, "pcb", "export", "svg", "--mode-multi", "--layers", "F.Cu,B.Cu",
                         "--output", str(tmp_path / "render"), str(output)], check=True)
         assert list((tmp_path / "render").glob("*.svg"))
+
+
+def test_native_pcb_review_lists_all_port_mappings_and_supports_cancel(monkeypatch, tmp_path):
+    record = _make_native_profile_block(tmp_path)
+    browser, _native, ui, _command = _native_profile_browser(monkeypatch, tmp_path, record)
+    ui.file_dialog.return_value = str(tmp_path / "project.kicad_pcb")
+    ui.save_board.return_value = str(tmp_path / "output.kicad_pcb")
+    ui.form.return_value = {
+        "layout": "0", "angle": "90", "x": "3", "y": "2", "net-0": "/PWR,A", "net-1": "GND",
+    }
+    rows = [{"reference": "X1", "layouts": [{"label": "Base"}], "preferred": 0, "pins": ["VIN", "GND"]}]
+    ui.review.return_value = False
+    assert browser["_board_form"](rows) is None
+    assert ui.review.call_args.args[3] == [
+        ["X1", "Base", "3, 2", "90", "VIN", "/PWR,A"],
+        ["X1", "Base", "3, 2", "90", "GND", "GND"],
+    ]
+    ui.review.return_value = True
+    assert browser["_board_form"](rows)["entries"][0]["net-0"] == "/PWR,A"
+    browser["on_editor_reset"]()

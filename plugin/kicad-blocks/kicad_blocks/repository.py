@@ -1675,7 +1675,9 @@ def refresh_library_block(block: BlockRecord) -> dict:
     return {"changed": changed, "version": manifest["version"], "revision": manifest["revision"]}
 
 
-def publish_local_copy(local_block: BlockRecord) -> dict:
+def publish_local_copy(
+    local_block: BlockRecord, *, review_only: bool = False, expected_review: str | None = None,
+) -> dict:
     """Synchronize edits in both directions using the saved three-way baseline.
 
     Local-only edits are published to the library, upstream-only edits are
@@ -1815,6 +1817,40 @@ def publish_local_copy(local_block: BlockRecord) -> dict:
         and source_layouts_changed
         and local_layouts == source_layouts
     )
+    published = list(push_files)
+    pulled = list(pull_files)
+    if push_dependencies:
+        published.append("manifest.dependencies")
+    if pull_dependencies:
+        pulled.append("manifest.dependencies")
+    if push_parameters:
+        published.append("manifest.parameters")
+    if pull_parameters:
+        pulled.append("manifest.parameters")
+    if push_variants:
+        published.append("manifest.variants")
+    if pull_variants:
+        pulled.append("manifest.variants")
+    if push_profiles:
+        published.append("manifest.profiles")
+    if pull_profiles:
+        pulled.append("manifest.profiles")
+    if push_layouts:
+        published.append("manifest.layouts")
+    if pull_layouts:
+        pulled.append("manifest.layouts")
+
+    # The same comparison drives both the read-only review and the transaction.
+    # A filename can stay on the same side of the diff while its content changes.
+    if review_only or expected_review is not None:
+        digest = hashlib.sha256(json.dumps(
+            [manifest, local_hashes, source.manifest, source_hashes], sort_keys=True,
+        ).encode("utf-8")).hexdigest()
+        if review_only:
+            return {"digest": digest, "published": published, "pulled": pulled, "converged": converged_files}
+        if digest != expected_review:
+            raise RuntimeError("The files or metadata changed after review. Synchronize again to review the changes.")
+
     if (
         not push_files
         and not pull_files
@@ -2001,28 +2037,6 @@ def publish_local_copy(local_block: BlockRecord) -> dict:
         shutil.rmtree(source_backup, ignore_errors=True)
         shutil.rmtree(local_backup, ignore_errors=True)
 
-    published = list(push_files)
-    pulled = list(pull_files)
-    if push_dependencies:
-        published.append("manifest.dependencies")
-    if pull_dependencies:
-        pulled.append("manifest.dependencies")
-    if push_parameters:
-        published.append("manifest.parameters")
-    if pull_parameters:
-        pulled.append("manifest.parameters")
-    if push_variants:
-        published.append("manifest.variants")
-    if pull_variants:
-        pulled.append("manifest.variants")
-    if push_profiles:
-        published.append("manifest.profiles")
-    if pull_profiles:
-        pulled.append("manifest.profiles")
-    if push_layouts:
-        published.append("manifest.layouts")
-    if pull_layouts:
-        pulled.append("manifest.layouts")
     return {
         "published": published,
         "pulled": pulled,

@@ -1245,6 +1245,12 @@ class Editor final : public wxEvtHandler
         return edit_form(frame.get(), title, intro, fields, initial, accept);
     }
 
+    bool review(const std::string& title, const std::string& intro, const Strings& columns,
+                const std::vector<Strings>& rows, const std::string& accept)
+    {
+        return review_changes(frame.get(), title, intro, columns, rows, accept);
+    }
+
     void report(const std::string& text, bool running)
     {
         if (activity)
@@ -1385,6 +1391,7 @@ void kua_bind_plugin(py::module_& module)
         .def("values", &Editor::values)
         .def("set_values", &Editor::set_values)
         .def("form", &Editor::form)
+        .def("review", &Editor::review)
         .def("report", &Editor::report)
         .def("save_board", &Editor::save_board)
         .def("confirm", &Editor::confirm)

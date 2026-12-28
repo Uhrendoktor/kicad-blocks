@@ -50,7 +50,7 @@ The local implementation is stored under the project's `.kicad_blocks/local/` di
 
 1. Select the instance that is linked to a local copy.
 2. Run **Synchronize local copy** from the selected instance's KiCad Blocks action.
-3. Review the non-modal status line/log summary for what was published, pulled, or found to have converged.
+3. Review the direction for each file and setting. Choose **Synchronize** to apply this exact review or **Cancel** to keep both copies unchanged. If a file changed in the meantime, review again.
 
 Synchronization compares tracked assets with the common baseline:
 

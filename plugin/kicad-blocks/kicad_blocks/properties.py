@@ -159,7 +159,17 @@ class Inspector:
             self.select(active)
         if not self.pending:
             if active and not self.model:
-                model = read_symbol(editor.symbol(items[0]), items[0].uuid)
+                try:
+                    model = read_symbol(editor.symbol(items[0]), items[0].uuid)
+                except (ValueError, RuntimeError, OSError) as exc:
+                    # Selection is passive. Keep recovery in the Properties panel
+                    # even when the source library has been removed or moved.
+                    if self.ui.attach():
+                        self._render_unavailable(str(exc))
+                    elif self.focus:
+                        self.ui.error(str(exc))
+                    self.focus = False
+                    return
                 if model and self.ui.attach():
                     self._render(model)
                 elif self.focus:
@@ -202,6 +212,15 @@ class Inspector:
         elif result.get("reload"):
             self.message = result["message"]
             self.select(key)
+        elif "sync_review" in result and self.model:
+            self.ui.state("", False, False)
+            model = self.model
+            approved = self.ui.review(
+                "Synchronize local copy", f"{model['title']} · Changes affect shared files and cannot be undone in KiCad.",
+                ["Direction", "File or setting"], result["changes"], "Synchronize",
+            )
+            if approved and self.current == key and self.model is model:
+                self._start("synchronize-local-copy", review=result["sync_review"])
         elif "review" in result and self.model:
             self.ui.state("", False, False)
             prompt = (f"Update {self.model['title']} from the project catalog?\n\n"
@@ -255,9 +274,10 @@ class Inspector:
             output = self.ui.output(action == "recursive-bom")
             if output and self.model is model:
                 self._start(action, output=output)
-        elif action in ("make-local-copy", "synchronize-local-copy"):
-            prompt = ("Synchronize with the shared source? Local edits can be published to the library."
-                      if model["local"] else "Give this instance an independent project-local implementation?")
+        elif action == "synchronize-local-copy":
+            self._start("review-sync")
+        elif action == "make-local-copy":
+            prompt = "Give this instance an independent project-local implementation?"
             if self.ui.confirm(prompt) and self.model is model:
                 self._start(action)
         else:

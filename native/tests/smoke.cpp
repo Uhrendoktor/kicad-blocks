@@ -704,10 +704,10 @@ void probe(const char* path)
     grid->Append(new wxStringProperty("Value", wxPG_LABEL, "Buck Converter"));
     layout->Add(grid, 0, wxEXPAND);
     grid->SetMinSize(wxSize(-1, 165));
-    grid->SetSplitterPosition(145);
     properties_panel->SetSizer(layout);
     dock_manager->AddPane(properties_panel, wxAuiPaneInfo().Center().Caption("Properties").CaptionVisible());
     dock_manager->Update();
+    grid->SetSplitterPosition(127);
     auto notify = [](bool active) {
         check(selection_callback, "Missing selection observer");
         selected = active;
@@ -790,21 +790,11 @@ void probe(const char* path)
             memory.SelectObject(wxNullBitmap);
             check(image.SaveFile(file, wxBITMAP_TYPE_PNG), "Screenshot failed");
         };
-        capture(wxString::FromUTF8(output));
-        const auto initial_size = frame->GetClientSize();
-        painted = false;
-        frame->SetClientSize(610, 520);
-        dock_manager->Update();
-        block->Refresh();
-        wait_for([&] { return painted && frame->GetClientSize().GetWidth() < 700; }, "No constrained paint");
-        frame->Update();
         check(apply->IsShownOnScreen() && place->IsShownOnScreen() &&
                   apply->GetScreenRect().GetBottom() <= frame->GetScreenRect().GetBottom() &&
                   place->GetScreenRect().GetBottom() <= frame->GetScreenRect().GetBottom(),
               "Primary actions clipped at constrained size");
-        capture(wxString::FromUTF8(output).BeforeLast('.') + "-narrow.png");
-        frame->SetClientSize(initial_size);
-        dock_manager->Update();
+        capture(wxString::FromUTF8(output));
     }
     click_button(apply);
     wait_for([&] {
@@ -871,7 +861,7 @@ int main(int argc, char** argv)
     frame = new wxFrame(nullptr, wxID_ANY, "Test editor");
     frame->SetSize(wxSize(900, 600));
     frame->SetMenuBar(new wxMenuBar);
-    frame->SetClientSize(990, 640);
+    frame->SetClientSize(std::getenv("BLOCKS_NARROW") ? wxSize(610, 520) : wxSize(990, 640));
     canvas_panel = new wxPanel(frame, wxID_ANY);
     canvas_panel->SetSize(frame->GetClientSize());
     canvas_panel->Bind(wxEVT_RIGHT_UP, on_canvas_right_up);

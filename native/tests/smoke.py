@@ -78,18 +78,29 @@ if sys.argv[3] == 'instance':
     recorder.chmod(0o700)
     env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, KICAD_BLOCKS_LIBRARY=str(library),
                BLOCKS_SYMBOL=buck.manifest["symbol_name"], KICAD_BLOCKS_PYTHON=str(recorder))
-    subprocess.run([host, module], env=env, check=True)
-    assert (Path(home) / "applied").exists()
-    result = Path(home) / "result.json"
-    deadline = time.monotonic() + 5
-    while not result.exists() and time.monotonic() < deadline:
-        time.sleep(0.02)
-    theme, *args = json.loads(result.read_text())
-    expected = {"Adwaita": "light", "Adwaita:dark": "dark"}.get(env.get("GTK_THEME"))
-    assert theme in ("light", "dark") and (not expected or theme == expected), theme
-    assert args[:-2] == [
-        "-E", archive, "place", "/tmp/Power stage.kicad_sch", "/root", "", str(buck.path),
-        buck.manifest["block_id"], buck.manifest["revision"], "",
-    ], args
-    assert args[-2] == "--result-file", args
-    assert Path(args[-1]).name == "result.json", args
+    # Launch at each real client size. Resizing the top level and capturing
+    # before GTK finishes the configure/paint cycle can crop the previous frame.
+    for narrow in (False, True):
+        run_env = env.copy()
+        if narrow:
+            run_env["BLOCKS_NARROW"] = "1"
+            if "BLOCKS_SCREENSHOT" in run_env:
+                shot = Path(run_env["BLOCKS_SCREENSHOT"])
+                run_env["BLOCKS_SCREENSHOT"] = str(shot.with_stem(shot.stem + "-narrow"))
+        (Path(home) / "applied").unlink(missing_ok=True)
+        (Path(home) / "result.json").unlink(missing_ok=True)
+        subprocess.run([host, module], env=run_env, check=True)
+        assert (Path(home) / "applied").exists()
+        result = Path(home) / "result.json"
+        deadline = time.monotonic() + 5
+        while not result.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        theme, *args = json.loads(result.read_text())
+        expected = {"Adwaita": "light", "Adwaita:dark": "dark"}.get(env.get("GTK_THEME"))
+        assert theme in ("light", "dark") and (not expected or theme == expected), theme
+        assert args[:-2] == [
+            "-E", archive, "place", "/tmp/Power stage.kicad_sch", "/root", "", str(buck.path),
+            buck.manifest["block_id"], buck.manifest["revision"], "",
+        ], args
+        assert args[-2] == "--result-file", args
+        assert Path(args[-1]).name == "result.json", args

@@ -1351,9 +1351,14 @@ def _board_form(rows):
         if entry["layout"] not in dict(options):
             raise ValueError(f"Choose a layout for {row['reference']}.")
         entries.append(entry)
-        summary.append(f"{row['reference']} · {dict(options)[entry['layout']]} · {entry['angle']}°")
+        for i, pin in enumerate(row["pins"]):
+            summary.append([row["reference"], dict(options)[entry["layout"]],
+                            f"{entry['x']}, {entry['y']}", entry["angle"], pin, entry[f"net-{i}"]])
     output = _ui.save_board(str(board.with_name(board.stem + "_blocks.kicad_pcb")))
-    if not output or not _ui.confirm("Create a new board copy?\n\n" + "\n".join(summary) + f"\n\n{output}"):
+    if not output or not _ui.review(
+        "Review PCB layouts", f"Create a separate board copy of {board.name} at {output}",
+        ["Instance", "Layout", "Anchor (mm)", "Angle (°)", "Pin", "Board net"], summary, "Create copy",
+    ):
         return None
     return {"board": str(board), "output": output, "entries": entries, "review": rows}
 

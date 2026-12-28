@@ -1032,7 +1032,7 @@ def _show_selected_block_configuration(
     dialog.wait_window()
 
 
-def sync_selected_local(schematic, kicad, project_dir: Path, *, instance=None) -> dict:
+def sync_selected_local(schematic, kicad, project_dir: Path, *, instance=None, expected_review=None) -> dict:
     """Synchronize the local implementation linked to the selected symbol KIID."""
     if instance is None:
         instance = _selected_symbol(schematic)
@@ -1042,11 +1042,15 @@ def sync_selected_local(schematic, kicad, project_dir: Path, *, instance=None) -
             "The selected block instance does not have a project-local copy. "
             "Use the Local action first."
         )
+    if expected_review is not None:
+        current = publish_local_copy(local_record, review_only=True)
+        if current["digest"] != expected_review:
+            raise RuntimeError("Local or shared files changed. Review synchronization again.")
     library_roots = _library_roots_for()
     local_record = synchronize_block_dependencies(
         local_record, library_roots, find_kicad_cli()
     )["block"]
-    result = publish_local_copy(local_record)
+    result = publish_local_copy(local_record, expected_review=expected_review)
     _reload_symbol_library(kicad, LIBRARY_NICKNAME)
     return result
 
