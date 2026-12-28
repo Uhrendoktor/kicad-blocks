@@ -28,6 +28,7 @@
 #include <wx/timer.h>
 #include <wx/artprov.h>
 #include <wx/button.h>
+#include <wx/bmpbuttn.h>
 #include <wx/choice.h>
 #include <wx/dirdlg.h>
 #include <wx/frame.h>
@@ -142,16 +143,14 @@ struct Browser final
         });
         auto* tools = row();
         tools->Add(search.get(), 1, wxALIGN_CENTER_VERTICAL);
-        auto* refresh = button(tools, "Refresh", "Reload all registered libraries", [send] {
-            send("refresh", "");
-        });
-        refresh->SetName("Refresh libraries");
         const auto icon = wxArtProvider::GetBitmap(wxART_REFRESH, wxART_BUTTON, parent->FromDIP(wxSize(16, 16)));
-        if (icon.IsOk()) {
-            refresh->SetLabel("");
-            refresh->SetBitmap(icon);
-            refresh->SetMinSize(parent->FromDIP(wxSize(32, 32)));
-        }
+        wxButton* refresh = icon.IsOk()
+            ? new wxBitmapButton(parent, wxID_ANY, icon)
+            : new wxButton(parent, wxID_ANY, "Refresh", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+        refresh->SetName("Refresh libraries");
+        refresh->SetToolTip("Reload all registered libraries");
+        refresh->Bind(wxEVT_BUTTON, [send](wxCommandEvent&) { send("refresh", ""); });
+        tools->Add(refresh, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
 
         records = new wxListBox(parent, wxID_ANY);
         records->Bind(wxEVT_LISTBOX, [send](wxCommandEvent& e) {
