@@ -65,7 +65,8 @@ def _pcb_rows(schematic, items):
 
 def apply_boards(action, schematic, items, request):
     """Produce a review, or re-resolve it and merge only into a new board copy."""
-    if (len(items) != 1 if action == "apply-pcb-layout" else len(items) < 2):
+    single = action == "apply-pcb-layout"
+    if (single and len(items) != 1) or (not single and len(items) < 2):
         raise ValueError("Select one block for a single layout or at least two for batch placement.")
     rows, records = _pcb_rows(schematic, items)
     if request is None:

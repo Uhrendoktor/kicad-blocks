@@ -161,6 +161,7 @@ class Preview final : public wxEvtHandler
         toolbar->Add(selector.get(), 1, wxALIGN_CENTER_VERTICAL);
         auto button = [&](const char* label, const char* tip) {
             auto* b = new wxButton(owner, wxID_ANY, label, wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+            b->SetMinSize(owner->FromDIP(wxSize(36, -1)));
             b->SetToolTip(tip);
             b->SetName(tip);
             b->Bind(wxEVT_BUTTON, &Preview::camera, this);

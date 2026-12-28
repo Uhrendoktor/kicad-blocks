@@ -1169,7 +1169,7 @@ def test_native_facade_geometry_edits_project_catalog_and_queues_reload(monkeypa
     project_file, catalog = _project_facade_catalog(tmp_path, block)
     browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
     ui.choose.side_effect = [0, 2]  # First pin, then Close.
-    ui.form.return_value = dict(x="1.27", y="2.54", angle="90", length="2.54")
+    ui.form.return_value = {"x": "1.27", "y": "2.54", "angle": "90", "length": "2.54"}
 
     commands = native.Editor.call_args.args[1]
     assert any(item[0] == "edit-facade" for item in commands)
@@ -1198,7 +1198,7 @@ def test_native_facade_geometry_rejects_external_catalog_change(monkeypatch, tmp
             catalog.read_text(encoding="utf-8") + "\n",
             encoding="utf-8",
         )
-        return dict(x="1.27", y="2.54", angle="90", length="2.54")
+        return {"x": "1.27", "y": "2.54", "angle": "90", "length": "2.54"}
 
     ui.choose.side_effect = [0]
     ui.form.side_effect = change_catalog_during_prompt
@@ -1612,3 +1612,119 @@ def test_schematic_canvas_right_click_opens_native_context_menu(monkeypatch, tmp
         SimpleNamespace(event_kind="right-up", screen_x=10, screen_y=20)
     ) is False
     ui.close.assert_called_once()
+
+
+def test_native_preview_paths_order_and_invalid_assets(monkeypatch, tmp_path):
+    record = _make_native_profile_block(tmp_path)
+    browser, _native, ui, _command = _native_profile_browser(monkeypatch, tmp_path, record)
+    key, symbol, circuits, boards, _details, _reload = ui.previews.call_args.args
+    assert json.loads(key)[0] == str(record.path)
+    assert symbol == (str(record.symbol_library), record.manifest["symbol_name"], "")
+    assert len(circuits) == len(ui.details.call_args.args[1])
+    assert len(boards) == len(ui.details.call_args.args[2])
+    for project, filename, error in circuits + boards:
+        assert not error and Path(filename).is_file()
+        assert Path(project) == Path(filename).with_suffix(".kicad_pro")
+    assert circuits[0][1] == str(record.path / plugin.resolve_variant_implementation(record.manifest, ""))
+    assert boards[0][1] == str(record.path / record.manifest["layouts"][0]["file"])
+    record.manifest["layouts"][0]["file"] = "../base.kicad_pcb"
+    bad = browser["_preview_sources"](record)[3][0]
+    assert not bad[0] and not bad[1] and bad[2]
+    browser["_select"](None)
+    assert ui.previews.call_args.args[:4] == ("", ("", "", ""), [], [])
+    browser["on_editor_reset"]()
+
+
+def test_create_review_checks_live_source_before_creating(monkeypatch, tmp_path):
+    original = _make_native_profile_block(tmp_path)
+    source = tmp_path / "input.kicad_sch"
+    source.write_bytes(original.implementation.read_bytes())
+    selection = '(sheet (property "Sheetfile" "input.kicad_sch") (uuid "dddddddd-dddd-4ddd-8ddd-dddddddddddd"))'
+    schematic = SimpleNamespace(get_selection_as_string=lambda: selection)
+    root = tmp_path / "Destination"
+    root.mkdir()
+    args = (root, schematic, None, tmp_path, None)
+    review = plugin._create_and_place(*args, review_only=True)
+    assert [p["name"] for p in review["source"]["pins"]] == ["VIN", "VOUT"]
+    assert not list(root.iterdir())
+    before = source.read_bytes()
+    source.write_bytes(before + b"\n")
+    creation = dict(review, name="Custom block", description="Reviewed", parameters=[], profiles=[])
+    with pytest.raises(ValueError, match="source changed"):
+        plugin._create_and_place(*args, creation=creation)
+    assert not list(root.iterdir())
+    source.write_bytes(before)
+    monkeypatch.setattr(plugin, "_register_block", lambda project, record, *_: record)
+    monkeypatch.setattr(plugin, "synchronize_block_dependencies", lambda record, *_: {"block": record})
+    monkeypatch.setattr(plugin, "find_kicad_cli", lambda: None)
+    completed = plugin._create_and_place(*args, creation=creation)
+    assert Path(completed["created"]).is_dir()
+    assert plugin.list_blocks(root)[0].manifest["description"] == "Reviewed"
+    assert source.read_bytes() == before
+
+
+def test_native_cancel_review_does_not_dispatch_twice(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    command("create-block")
+    result = Path(native.launch_worker.call_args.args[0][-1])
+    review = {"roots": [str(block.path.parent)], "name": "Example",
+              "source": {"file": "sheet.kicad_sch", "kind": "sheet", "pins": block.manifest["pins"]}}
+    result.write_text(json.dumps({"ok": True, "create_review": review}), encoding="utf-8")
+
+    def cancel(*args):
+        browser["_poll_workers"]()
+
+    ui.form.side_effect = cancel
+    browser["_poll_workers"]()
+    ui.form.assert_called_once()
+    native.launch_worker.assert_called_once()
+    assert not result.exists()
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_native_board_copy_and_changed_layout(monkeypatch, tmp_path, count):
+    import shutil
+    import subprocess
+
+    pytest.importorskip("kipy")
+    from kicad_blocks import native_workflows as workflows
+
+    minimal = runpy.run_path(str(ROOT / "tests" / "test_pcb_layout.py"))["_minimal_board"]
+    target, layout = tmp_path / "main.kicad_pcb", tmp_path / "stored.kicad_pcb"
+    minimal(target)
+    minimal(layout)
+    before = target.read_bytes()
+    block = create_block(tmp_path / "Library", "Power", parse_pins("VIN:input, GND:passive"),
+                         layout_files=[{"id": "test", "name": "Test", "path": layout}])
+    items = [SimpleNamespace(definition=True, id=SimpleNamespace(value=str(i)), reference=f"X{i}")
+             for i in range(1, count + 1)]
+    monkeypatch.setattr(plugin, "_block_record_for_instance", lambda *_: block)
+    monkeypatch.setattr(plugin, "project_directory", lambda _: tmp_path)
+    monkeypatch.setattr(plugin, "_field_value", lambda *_: "")
+    monkeypatch.setattr(workflows.instance, "_variant", lambda *_: "")
+    action = "apply-pcb-layout" if count == 1 else "apply-multiple-pcb-layouts"
+    rows = workflows.apply_boards(action, None, items, None)["board_review"]
+    output = tmp_path / "generated.kicad_pcb"
+    entries = [{"layout": "0", "x": "100", "y": "100", "angle": "0", "net-0": "/PWR", "net-1": "GND"}
+               for _ in items]
+    request = {"board": str(target), "output": str(output), "entries": entries, "review": rows}
+    stored = block.path / rows[0]["layouts"][0]["file"]
+    saved = stored.read_bytes()
+    stored.write_bytes(saved + b"\n")
+    with pytest.raises(ValueError, match="changed"):
+        workflows.apply_boards(action, None, items, request)
+    assert not output.exists()
+    stored.write_bytes(saved)
+    result = workflows.apply_boards(action, None, items[::-1], request)
+    assert result["board"] == str(output)
+    assert target.read_bytes() == before
+    assert plugin.placement_manifest_path(output).is_file()
+    with pytest.raises(FileExistsError):
+        workflows.apply_boards(action, None, items, request)
+    if cli := shutil.which("kicad-cli"):
+        subprocess.run([cli, "pcb", "export", "svg", "--mode-multi", "--layers", "F.Cu,B.Cu",
+                        "--output", str(tmp_path / "render"), str(output)], check=True)
+        assert list((tmp_path / "render").glob("*.svg"))
