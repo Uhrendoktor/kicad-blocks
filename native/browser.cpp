@@ -67,6 +67,7 @@ using Send = std::function<void(const std::string&, const std::string&)>;
 
 } // namespace
 
+#include "action_menu.hpp"
 #include "instance_panel.hpp"
 #include "preview.hpp"
 #include "dialogs.hpp"
@@ -109,10 +110,7 @@ struct Browser final
     wxWeakRef<wxChoice> layouts;
     wxWeakRef<wxButton> open;
     wxWeakRef<wxButton> board;
-    wxWeakRef<wxButton> manage;
-    wxWeakRef<wxButton> layout_manage;
-    wxWeakRef<wxButton> profile_manage;
-    wxWeakRef<wxButton> publish;
+    wxWeakRef<blocks_ui::ActionMenu> manage;
     wxWeakRef<wxButton> place;
 
     std::unique_ptr<Preview> preview;
@@ -121,7 +119,7 @@ struct Browser final
     Browser(wxPanel* parent, const Send& send, const KUA_HostApi* host,
             kua::editor_frame_handle frame, kua::window_handle token) : panel(parent)
     {
-        const auto gap = parent->FromDIP(5);
+        const auto gap = parent->FromDIP(7);
         auto* body = new wxBoxSizer(wxVERTICAL);
         auto row = [&] {
             auto* s = new wxBoxSizer(wxHORIZONTAL);
@@ -137,18 +135,23 @@ struct Browser final
         };
 
         search = new wxSearchCtrl(parent, wxID_ANY);
-        search->SetDescriptiveText("Search blocks, pins and parameters");
+        search->SetDescriptiveText("Search blocks or pins");
+        search->SetToolTip("Search by block, pin or parameter");
         search->Bind(wxEVT_TEXT, [send](wxCommandEvent& e) {
             send("search", e.GetString().ToStdString(wxConvUTF8));
         });
-        body->Add(search.get(), 0, wxEXPAND | wxALL, gap);
         auto* tools = row();
-        auto* libraries = button(tools, "Libraries…", "Manage registered block libraries", [send] {
-            send("libraries", "");
+        tools->Add(search.get(), 1, wxALIGN_CENTER_VERTICAL);
+        auto* refresh = button(tools, "Refresh", "Reload all registered libraries", [send] {
+            send("refresh", "");
         });
-        libraries->SetName("kicad.blocks.manage-libraries");
-        tools->AddStretchSpacer();
-        button(tools, "Refresh", "Reload all registered libraries", [send] { send("refresh", ""); });
+        refresh->SetName("Refresh libraries");
+        const auto icon = wxArtProvider::GetBitmap(wxART_REFRESH, wxART_BUTTON, parent->FromDIP(wxSize(16, 16)));
+        if (icon.IsOk()) {
+            refresh->SetLabel("");
+            refresh->SetBitmap(icon);
+            refresh->SetMinSize(parent->FromDIP(wxSize(32, 32)));
+        }
 
         records = new wxListBox(parent, wxID_ANY);
         records->Bind(wxEVT_LISTBOX, [send](wxCommandEvent& e) {
@@ -157,12 +160,12 @@ struct Browser final
         records->SetMinSize(parent->FromDIP(wxSize(120, 55)));
         body->Add(records.get(), 2, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
         summary = new wxTextCtrl(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                                 wxTE_MULTILINE | wxTE_READONLY);
+                                 wxTE_MULTILINE | wxTE_READONLY | wxTE_RICH2 | wxBORDER_NONE);
         summary->SetMargins(gap, gap);
         summary->SetMinSize(parent->FromDIP(wxSize(120, 66)));
         preview = std::make_unique<Preview>(host, frame, token, parent, body, summary.get(), gap);
 
-        auto* assets = row();
+        auto* assets = new wxBoxSizer(wxHORIZONTAL);
         variants = new wxChoice(parent, wxID_ANY);
         variants->SetName("kicad.blocks.variant");
         variants->SetToolTip("Circuit implementation to preview and open");
@@ -175,7 +178,9 @@ struct Browser final
             send("implementation",
                  choice->GetSelection() == 0 ? "" : choice->GetStringSelection().ToStdString(wxConvUTF8));
         });
-        assets = row();
+        body->Add(assets, 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        auto* circuits = assets;
+        assets = new wxBoxSizer(wxHORIZONTAL);
         layouts = new wxChoice(parent, wxID_ANY);
         layouts->SetName("kicad.blocks.layout");
         layouts->SetToolTip("Stored PCB layout to preview and open");
@@ -186,30 +191,20 @@ struct Browser final
                 send("layout", std::to_string(choice->GetSelection()));
         });
 
-        preview->bind(variants.get(), layouts.get());
-        auto* management = row();
-        manage = button(management, "Implementations…",
-                        "Add, rename, choose the default, or remove implementation variants", [send] {
-                            send("manage-implementations", "");
-                        });
-        manage->SetName("kicad.blocks.manage-implementations");
-        layout_manage = button(management, "PCB layouts…",
-                               "Add, remove and assign stored PCB layouts", [send] {
-                                   send("manage-layouts", "");
-                               });
-        layout_manage->SetName("kicad.blocks.manage-layouts");
+        body->Add(assets, 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        preview->bind(variants.get(), layouts.get(), circuits, assets);
 
-        auto* profiles = row();
-        profile_manage = button(profiles, "Profiles…",
-                                "Add, edit or remove named configuration profiles", [send] {
-                                    send("manage-profiles", "");
-                                });
-        profile_manage->SetName("kicad.blocks.manage-profiles");
-
-        auto* actions = profiles;
-        publish = button(actions, "Publish…", "Publish changes and refresh compatible instances", [send] {
-            send("publish", "");
-        });
+        auto* actions = row();
+        manage = new blocks_ui::ActionMenu(parent, "kicad.blocks.manage", "Manage", send);
+        manage->SetToolTip("Library folders, implementations, PCB layouts, profiles and publishing");
+        manage->add("libraries", "Libraries…");
+        manage->separator();
+        manage->add("manage-implementations", "Implementations…");
+        manage->add("manage-layouts", "PCB layouts…");
+        manage->add("manage-profiles", "Profiles…");
+        manage->separator();
+        manage->add("publish", "Publish…");
+        actions->Add(manage.get(), 0, wxALIGN_CENTER_VERTICAL);
         actions->AddStretchSpacer();
         place = button(actions, "Place block", "Register the facade and place it in Eeschema", [send] {
             send("place", "");
@@ -275,16 +270,14 @@ struct Browser final
             control->Enable(has_implementations);
         if (auto* control = board.get())
             control->Enable(has_boards);
-        if (auto* control = manage.get())
-            control->Enable(has_block);
-        if (auto* control = layout_manage.get())
-            control->Enable(has_block);
-        if (auto* control = profile_manage.get())
-            control->Enable(has_block && can_manage_profiles);
-        if (auto* control = place.get())
-            control->Enable(has_implementations);
-        if (auto* control = publish.get())
-            control->Enable(has_implementations);
+        if (manage) {
+            manage->enable("manage-implementations", has_block);
+            manage->enable("manage-layouts", has_block);
+            manage->enable("manage-profiles", has_block && can_manage_profiles);
+            manage->enable("publish", has_implementations);
+        }
+        if (place)
+            place->Enable(has_implementations);
     }
 };
 

@@ -41,6 +41,8 @@ class Preview final : public wxEvtHandler
     wxWeakRef<wxChoice> selector, variants, layouts;
     wxWeakRef<wxButton> fit, minus, plus;
     wxBoxSizer* area;
+    wxBoxSizer* circuitRow = nullptr;
+    wxBoxSizer* boardRow = nullptr;
     std::array<Page, 3> pages;
     std::array<Assets, 3> assets;
     std::string identity;
@@ -48,14 +50,32 @@ class Preview final : public wxEvtHandler
 
     void controls(bool enabled)
     {
-        fit->Enable(enabled);
-        minus->Enable(enabled);
-        plus->Enable(enabled);
+        for (auto* button : {fit.get(), minus.get(), plus.get()}) {
+            button->Show(enabled);
+            button->Enable(enabled);
+        }
     }
 
     void message(const wxString& text)
     {
-        summary->ChangeValue(text);
+        if (summary->GetValue() != text) {
+            summary->ChangeValue(text);
+            // Keep the content selectable and respect the system font and
+            // colours. Emphasize the title and section headings only.
+            wxTextAttr heading;
+            heading.SetFontWeight(wxFONTWEIGHT_BOLD);
+            for (int line = 0; line < summary->GetNumberOfLines(); ++line) {
+                const auto content = summary->GetLineText(line);
+                if (line && !(content.StartsWith("Connections ·") || content == "Parameters" ||
+                              content.StartsWith("Circuit implementations ·") ||
+                              content.StartsWith("PCB layouts ·") || content.StartsWith("Profiles ·")))
+                    continue;
+                const long start = summary->XYToPosition(0, line);
+                if (start >= 0)
+                    summary->SetStyle(start, start + summary->GetLineLength(line), heading);
+            }
+            summary->ShowPosition(0);
+        }
         summary->Show();
         controls(false);
         panel->Layout();
@@ -66,6 +86,11 @@ class Preview final : public wxEvtHandler
         if (!panel || !selector || !summary)
             return;
         const int index = selector->GetSelection();
+        selector->Show(!identity.empty());
+        const bool circuit = !identity.empty() && index == 1 && !assets[1].empty();
+        const bool board = !identity.empty() && index == 2 && !assets[2].empty();
+        circuitRow->ShowItems(circuit);
+        boardRow->ShowItems(board);
         for (auto& page : pages)
             if (page.window)
                 page.window->Hide();
@@ -178,8 +203,12 @@ class Preview final : public wxEvtHandler
         body->Add(area, 4, wxEXPAND | wxLEFT | wxRIGHT, gap);
     }
 
-    void bind(wxChoice* variant, wxChoice* layout)
+    void bind(wxChoice* variant, wxChoice* layout, wxBoxSizer* circuits, wxBoxSizer* boards)
     {
+        circuitRow = circuits;
+        boardRow = boards;
+        circuitRow->ShowItems(false);
+        boardRow->ShowItems(false);
         variants = variant;
         layouts = layout;
         variant->Bind(wxEVT_CHOICE, &Preview::choose, this);

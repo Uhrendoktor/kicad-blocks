@@ -15,6 +15,7 @@
 #include <wx/modalhook.h>
 #include <wx/uiaction.h>
 #include <algorithm>
+#include "../action_menu.hpp"
 #include <cstdint>
 #include <iostream>
 #include <map>
@@ -600,6 +601,13 @@ void probe(const char* path)
     };
     const int initial_loads = loads[KUA_PREVIEW_SYMBOL];
     check(initial_loads > 0 && previews.size() == 1, "Facade did not load lazily");
+    auto shown = [&](const char* name) {
+        auto* item = wxWindow::FindWindowByName(name, panel);
+        return item && item->IsShown();
+    };
+    check(!shown("kicad.blocks.variant") && !shown("kicad.blocks.layout"), "Facade shows unrelated pickers");
+    choose("kicad.blocks.preview", 1);
+    check(shown("kicad.blocks.variant") && !shown("kicad.blocks.layout"), "Wrong schematic controls");
     choose("kicad.blocks.variant", 0);
     check(loads[KUA_PREVIEW_SCHEMATIC] == 1, "Schematic did not load");
     camera("Zoom in");
@@ -607,11 +615,12 @@ void probe(const char* path)
     camera("Fit preview");
     check(scale == 1, "Preview fit was not forwarded");
     reject_board = true;
-    choose("kicad.blocks.layout", 0);
+    choose("kicad.blocks.preview", 2);
+    check(!shown("kicad.blocks.variant") && shown("kicad.blocks.layout"), "Wrong board controls");
     check(!previews.count(KUA_PREVIEW_PCB_LAYOUT) && !previews.at(KUA_PREVIEW_SCHEMATIC)->IsShown(),
           "Failed load left stale graphics visible");
     reject_board = false;
-    choose("kicad.blocks.preview", 2);
+    choose("kicad.blocks.layout", 0);
     check(loads[KUA_PREVIEW_PCB_LAYOUT] == 2 && previews.size() == 3, "PCB retry failed");
     choose("kicad.blocks.preview", 0);
     check(loads[KUA_PREVIEW_SYMBOL] == initial_loads, "Camera lost on view switch");
@@ -622,21 +631,25 @@ void probe(const char* path)
     auto* place = wxWindow::FindWindowByLabel("Place block", panel);
     check(records->IsEmpty() && place && !place->IsEnabled(), "Stale selection");
     check(previews.empty(), "Filter retained a stale preview");
+    auto* manage = static_cast<blocks_ui::ActionMenu*>(wxWindow::FindWindowByName("kicad.blocks.manage", panel));
+    check(manage && manage->IsEnabled(), "Manage not available for an empty library");
+    auto command = [&](const char* label, bool enabled) {
+        const auto id = manage->items().FindItem(wxString::FromUTF8(label));
+        check(id != wxNOT_FOUND && manage->items().IsEnabled(id) == enabled, "Missing or mis-gated Manage action");
+        return id;
+    };
+    command("Libraries…", true);
+    command("Publish…", false);
+    command("PCB layouts…", false);
     search->Clear();
     wxYield();
     choose("kicad.blocks.preview", 3);  // Never capture a simulated drawing.
-    auto* implementations = wxWindow::FindWindowByName("kicad.blocks.manage-implementations", panel);
-    check(implementations && implementations->IsEnabled(),
-          "Missing native implementation manager button");
-    auto* layout_manager_button = wxWindow::FindWindowByName("kicad.blocks.manage-layouts", panel);
-    check(layout_manager_button && layout_manager_button->IsEnabled(),
-          "Missing native PCB layout manager button");
-    auto* profile_manager_button =
-        wxWindow::FindWindowByName("kicad.blocks.manage-profiles", panel);
-    check(profile_manager_button && profile_manager_button->IsEnabled(),
-          "Missing native Profiles manager button");
-    wxCommandEvent open_layout_manager(wxEVT_BUTTON, layout_manager_button->GetId());
-    layout_manager_button->GetEventHandler()->ProcessEvent(open_layout_manager);
+    check(!shown("Zoom in") && !shown("Fit preview") && !shown("kicad.blocks.layout") &&
+              !shown("kicad.blocks.variant"), "Details still shows preview controls");
+    command("Implementations…", true);
+    command("Profiles…", true);
+    command("Publish…", true);
+    manage->choose(command("PCB layouts…", true));
     wxYield();
     auto* layout_dialog = wxWindow::FindWindowByName("kicad.blocks.layout-manager", frame);
     auto* layout_rows = wxDynamicCast(
@@ -663,10 +676,7 @@ void probe(const char* path)
     wxYield();
     check(!layout_dialog->IsShown(), "Native PCB layout manager did not hide on Close");
 
-    auto* library_button = wxWindow::FindWindowByName("kicad.blocks.manage-libraries", panel);
-    check(library_button && library_button->IsEnabled(), "Missing native library manager button");
-    wxCommandEvent open_library_manager(wxEVT_BUTTON, library_button->GetId());
-    library_button->GetEventHandler()->ProcessEvent(open_library_manager);
+    manage->choose(command("Libraries…", true));
     wxYield();
     auto* library_dialog = wxWindow::FindWindowByName("kicad.blocks.library-manager", frame);
     auto* library_rows = wxDynamicCast(
@@ -769,7 +779,12 @@ void probe(const char* path)
         wxCommandEvent event(wxEVT_BUTTON, control->GetId());
         control->GetEventHandler()->ProcessEvent(event);
     };
+    auto* actions = static_cast<blocks_ui::ActionMenu*>(find("kicad.blocks.actions"));
+    check(actions && actions->items().FindItem("Open implementation") != wxNOT_FOUND &&
+              actions->items().FindItem("Refresh") != wxNOT_FOUND, "Missing instance actions");
     voltage->SetValue("1.8");
+    check(!actions->items().IsEnabled(actions->items().FindItem("Open implementation")) &&
+              actions->items().IsEnabled(actions->items().FindItem("Refresh")), "Draft did not gate instance actions");
     check(apply->IsEnabled(), "No staged change");
     // Simulate KiCad rebuilding its own grid while the selection is unchanged.
     properties_delete(kPropertiesGrid, "kicad_blocks_selection");

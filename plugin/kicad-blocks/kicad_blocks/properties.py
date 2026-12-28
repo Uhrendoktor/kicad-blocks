@@ -42,8 +42,14 @@ def _fields(model):
         ]
     for p in model["parameters"]:
         choices = [("true", "Yes"), ("false", "No")] if p["type"] == "boolean" else []
-        tip = f"{p.get('description', '')}  Default: {p['default']}".strip()
-        yield parameter_field_name(p["name"]), f"{p['name']} ({p['type']})", tip, choices
+        code = p["name"]
+        label = code.replace("_", " ")
+        if "_" in code and code.isupper():
+            label = label.capitalize()
+        tip = f"{code} ({p['type']}) · Default {p['default']}".strip()
+        if p.get("description"):
+            tip += "\n" + p["description"]
+        yield parameter_field_name(code), label, tip, choices
     if model["layouts"]:
         yield LAYOUT, "PCB layout", "Stored board for this instance", [
             (x.get("id") or "", x.get("name") or x["file"]) for x in model["layouts"]
@@ -273,7 +279,7 @@ class Inspector:
                 self.drafts[self.current] = model["identity"], values
             else:
                 self.drafts.pop(self.current, None)
-            self.ui.state("Unapplied changes" if dirty else "", dirty, False)
+            self.ui.state("", dirty, False)
         elif action == "revert":
             self.drafts.pop(self.current, None)
             self._render(model)
