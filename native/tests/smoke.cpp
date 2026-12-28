@@ -544,6 +544,13 @@ void probe(const char* path)
 
     check(bar->GetMenuCount() == 1, "Missing menu");
     auto* menu = bar->GetMenu(0);
+    check(menu->GetMenuItemCount() == 9, "Unexpected top-level Blocks command count");
+    for (const auto* section : {"Library tools", "Local copy", "Reports", "PCB layouts"}) {
+        const int group = menu->FindItem(section);
+        check(group != wxNOT_FOUND && menu->FindItem(group)->IsSubMenu() &&
+                  menu->FindItem(group)->GetSubMenu()->GetMenuItemCount() >= 2,
+              "Missing grouped Blocks commands");
+    }
     int id = menu->FindItem("Browse and place blocks");
     check(id != wxNOT_FOUND, "Missing browser action");
     wxCommandEvent click(wxEVT_MENU, id);
@@ -646,6 +653,10 @@ void probe(const char* path)
     choose("kicad.blocks.preview", 3);  // Never capture a simulated drawing.
     check(!shown("Zoom in") && !shown("Fit preview") && !shown("kicad.blocks.layout") &&
               !shown("kicad.blocks.variant"), "Details still shows preview controls");
+    auto* summary = wxWindow::FindWindowByName("kicad.blocks.details", panel);
+    check(summary && summary->IsShown() && wxWindow::FindWindowByLabel("Parameter defaults", summary) &&
+              wxWindow::FindWindowByLabel("VIN", summary) && wxWindow::FindWindowByLabel("Input", summary),
+          "Block details did not show parameter defaults and connections");
     command("Implementations…", true);
     command("Profiles…", true);
     command("Publish…", true);

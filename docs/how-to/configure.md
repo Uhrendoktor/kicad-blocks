@@ -9,6 +9,8 @@ A configuration belongs to one facade symbol instance. Changing it does not edit
 3. Choose a named profile or edit the variant, parameter values, and PCB layout.
 4. Choose **Apply** to save or **Revert** to discard the draft.
 
+An asterisk on **Block** marks a draft. **Source and pins** lists the implementation, revision and connections. **Actions** opens or updates the saved instance and offers local copy and reporting commands. Use **Actions → Refresh** to read the current source again.
+
 The configuration is stored in KiCad symbol fields on that instance. You can also inspect or edit the fields through KiCad's **Symbol Properties → Fields** page.
 
 ## Understand the fields

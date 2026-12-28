@@ -15,9 +15,11 @@ Enable the KiCad API in **Preferences → Plugins** in each editor you use. Save
 
 Launch **Blocks → Browse and place blocks** from Eeschema to open the native dockable pane. Closing the pane hides it; the menu shows the same pane again. The KUA build bundles the Python entry and its declared pure-Python dependencies beside the shared library. There is one user-facing KUA plugin entrypoint.
 
-The dock offers **Libraries…**, **Implementations…**, **PCB layouts…** and **Profiles…**. Use **Shift+right-click** on the schematic canvas for Blocks commands on the current selection. Ordinary right-click stays with KiCad. Select one registered facade to see its source and applied implementation in the Properties grid and edit its settings below. Choose **Apply** to commit or **Revert** to discard changes.
+Choose **Facade**, **Schematic**, **PCB layout** or **Details** below the results. The dock displays zoom controls when a drawing is available. The **Schematic** and **PCB layout** views each offer a selector and a button to open the corresponding stored file. **Manage** groups library folders, implementations, PCB layouts, profiles and publishing. The refresh button beside search reloads the catalog.
 
-**Blocks → Open block implementation** uses the verified schematic selection. It opens the linked local copy when present and resolves the placed variant using sheet and project variables. The browser's implementation button instead opens the variant of the highlighted library record. Both paths use the KiCad document API without creating a separate window.
+The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. Find publishing, facade geometry and validation in **Library tools**, project synchronization in **Local copy**, BOM and ERC in **Reports**, and board import commands in **PCB layouts**.
+
+Select a placed facade to edit it in **Properties → Block**. The asterisk indicates unsaved changes. Choose **Apply** or **Revert** before switching to an action that uses saved values. Use **Source and pins** for the file and connections. **Actions → Open implementation** resolves the selected instance's local copy, variant and project variables. **Shift+right-click** on the canvas opens commands for the current selection. Ordinary right-click stays with KiCad.
 
 ## Check the supported environment
 
@@ -86,7 +88,7 @@ The older `plugin/kicad-blocks/plugin.json` package is retained temporarily for 
 
 ## Register a shared library folder
 
-In the KUA native browser, choose **Libraries…** to manage registered roots. Add an existing folder, create a named library, change a registered folder, unregister it without deleting files, or set the default destination. A `KICAD_BLOCKS_LIBRARY` environment override is shown as fixed, and the final registered root cannot be removed.
+In the KUA native browser, choose **Manage → Libraries…** to manage registered roots. Add an existing folder, create a named library, change a registered folder, unregister it without deleting files, or set the default destination. A `KICAD_BLOCKS_LIBRARY` environment override is shown as fixed, and the final registered root cannot be removed.
 
 New blocks go to `~/Documents/KiCad/Blocks/` by default. To override that destination, set `KICAD_BLOCKS_LIBRARY` before launching KiCad. Continue with the [first-block tutorial](tutorials/first-block.md).
 
@@ -95,7 +97,7 @@ New blocks go to `~/Documents/KiCad/Blocks/` by default. To override that destin
 | Symptom | Check |
 | --- | --- |
 | Missing **Blocks** menu | Verify that the proxy, wxWidgets metadata and KiCad build match. Check that you installed the staged KUA manifest. |
-| A workflow reports that it is not yet available natively | It has not been migrated from the legacy visual implementation. Do not enable a Tk fallback; track the missing native surface in issue #72. |
+| Preview reports a missing GAL factory | Check that both KiCad modules include the [native preview overlay](#enable-native-previews). **Details** remains available. |
 | Empty library | Check the registered folder for `.kicad_block` directories and complete the native library registration workflow. |
 | PCB actions unavailable | Enable the PCB Editor API and check the block's stored layouts and the destination board's layers. |
 

@@ -33,7 +33,7 @@ This page describes exact action names, files, instance fields, parameter syntax
 
 ## Action map
 
-In the [KUA extension](getting-started.md#what-kicad-loads), **Blocks → Browse and place blocks** opens the dock. The [preview-enabled build](getting-started.md#enable-native-previews) displays the facade, schematic or PCB using KiCad's own renderer. **Open schematic** and **Open PCB** use the adjacent selectors. **Place block** inserts the facade. Select the placed instance to edit it in Properties.
+In the [KUA extension](getting-started.md#what-kicad-loads), **Blocks → Browse and place blocks** opens the dock. The [preview-enabled build](getting-started.md#enable-native-previews) displays the facade, schematic or PCB using KiCad's own renderer. Choose **Schematic** or **PCB layout** to see its selector and Open button. Use **Manage** for library and block maintenance. **Place block** inserts the facade. Select the placed instance to edit it in Properties.
 
 The legacy IPC integration registers these Eeschema toolbar actions.
 

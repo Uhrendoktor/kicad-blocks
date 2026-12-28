@@ -26,6 +26,7 @@ class ActionMenu final : public wxButton
                    wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT), send(dispatch)
     {
         SetName(wxString::FromUTF8(name));
+        SetMinSize(FromDIP(wxSize(90, 31)));
         reset();
         Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             wxWeakRef<ActionMenu> owner(this);

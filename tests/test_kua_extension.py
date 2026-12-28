@@ -770,7 +770,7 @@ def test_native_profiles_manager_adds_typed_profile_and_layout(monkeypatch, tmp_
         "parameters": {"GAIN": "2.5", "ENABLE": "false"},
         "layout": "base",
     }]
-    assert "Profiles · 1" in ui.details.call_args.args[0]
+    assert dict(ui.previews.call_args.args[4][2])["Profiles · 1"] == [("Low gain", "Quiet low-gain profile")]
     ui.error.assert_not_called()
     browser["on_editor_reset"]()
 
@@ -1583,6 +1583,10 @@ def test_native_preview_paths_order_and_invalid_assets(monkeypatch, tmp_path):
     key, symbol, circuits, boards, _details, _reload = ui.previews.call_args.args
     assert json.loads(key)[0] == str(record.path)
     assert symbol == (str(record.symbol_library), record.manifest["symbol_name"], "")
+    title, _description, groups = _details
+    assert title == record.name
+    assert [file for _, file in dict(groups)["Schematics"]] == [Path(asset[1]).name for asset in circuits]
+    assert [file for _, file in dict(groups)["PCB layouts"]] == [Path(asset[1]).name for asset in boards]
     assert len(circuits) == len(ui.details.call_args.args[1])
     assert len(boards) == len(ui.details.call_args.args[2])
     for project, filename, error in circuits + boards:

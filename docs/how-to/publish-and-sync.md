@@ -4,19 +4,17 @@ Use a shared implementation when a change should be available to every project t
 
 ## Edit the default implementation or a variant
 
-1. Open **Browse and Place Functional Blocks** and select the block, or select a placed facade and choose **Open Block Implementation**.
-2. In the browser, choose **Implementations**.
-3. Select the **Default** row or a named variant.
-4. Choose **Edit default** or **Edit variant**.
-5. Edit the schematic in Eeschema and save it.
+1. Choose **Blocks → Browse and place blocks** and select a block.
+2. Choose **Schematic** below the results. Select **Default** or the variant you need.
+3. Choose **Open schematic**, edit in Eeschema and save.
 
-The manager shows exactly one **Default** row for the active default schematic, followed by the named alternatives. It does not expose a second Base row. **Edit default** opens the schematic currently represented by the Default row.
+For an already placed block, choose **Actions → Open implementation** in Properties to follow the instance's applied configuration.
 
-To add a named implementation, choose **Add variant** in the Implementations dialog. Give it a unique variant value and select an existing schematic, create a blank schematic, or copy another library implementation. The accepted operation is saved immediately and the new row appears at once. There is no separate save step. A failed write is shown in the manager and Close retries it; the window stays open until the change is stored.
+Choose **Manage → Implementations…** in the dock to import another schematic, choose the default or edit a variant. **Add implementation…** asks for a unique selector and a source schematic. Choose an existing selector to rename it, replace its schematic or remove the variant.
 
 ## Edit facade pin geometry
 
-1. Open **Browse and Place Functional Blocks** and select the block.
+1. Open **Blocks → Browse and place blocks** and select the block.
 2. Choose **Edit facade pin geometry**.
 3. Select a pin and enter its X/Y position, angle, and length in the native editor.
 4. The project catalog is written atomically and KiCad's project library reload is queued. There is no separate save step.
@@ -27,9 +25,9 @@ The current Eeschema IPC API cannot launch a GUI Symbol Editor and select an exa
 
 ## Publish a shared implementation and facade
 
-1. Open the block's implementation from the browser, or select the **Default** or named implementation in **Implementations**.
+1. In the **Schematic** view, select the implementation and choose **Open schematic**.
 2. Edit the schematic in Eeschema and save it.
-3. Return to **Functional Block Library**. The block remains selected; click **Publish**.
+3. Return to **Functional Block Library**. Confirm the block is selected and choose **Manage → Publish…**.
 4. The browser reports the new revision, how many placed instances were refreshed, and whether any pin migrations are required.
 
 The same **Publish** action incorporates facade pin-layout edits saved to the project catalog. Publishing updates the shared library revision, synchronizes facade pins from the implementation's root hierarchical labels, rebuilds child dependencies, and updates the project catalog.

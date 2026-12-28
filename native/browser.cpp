@@ -70,6 +70,7 @@ using Send = std::function<void(const std::string&, const std::string&)>;
 
 #include "action_menu.hpp"
 #include "instance_panel.hpp"
+#include "catalog_details.hpp"
 #include "preview.hpp"
 #include "dialogs.hpp"
 
@@ -106,7 +107,7 @@ struct Browser final
     wxWeakRef<wxPanel> panel;
     wxWeakRef<wxSearchCtrl> search;
     wxWeakRef<wxListBox> records;
-    wxWeakRef<wxTextCtrl> summary;
+    wxWeakRef<CatalogDetails> summary;
     wxWeakRef<wxChoice> variants;
     wxWeakRef<wxChoice> layouts;
     wxWeakRef<wxButton> open;
@@ -158,10 +159,7 @@ struct Browser final
         });
         records->SetMinSize(parent->FromDIP(wxSize(120, 55)));
         body->Add(records.get(), 2, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
-        summary = new wxTextCtrl(parent, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                                 wxTE_MULTILINE | wxTE_READONLY | wxTE_RICH2 | wxBORDER_NONE);
-        summary->SetMargins(gap, gap);
-        summary->SetMinSize(parent->FromDIP(wxSize(120, 66)));
+        summary = new CatalogDetails(parent);
         preview = std::make_unique<Preview>(host, frame, token, parent, body, summary.get(), gap);
 
         auto* assets = new wxBoxSizer(wxHORIZONTAL);
@@ -209,6 +207,7 @@ struct Browser final
             send("place", "");
         });
         place->SetBitmap(wxArtProvider::GetBitmap(wxART_PLUS, wxART_BUTTON));
+        place->SetMinSize(parent->FromDIP(wxSize(112, 31)));
 
         parent->SetSizer(body);
         parent->SetMinSize(parent->FromDIP(wxSize(300, 420)));
@@ -928,10 +927,31 @@ class Editor final : public wxEvtHandler
 
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) { send("tick", ""); });
         auto owned = std::make_unique<wxMenu>();
+        // Keep the four everyday schematic actions directly accessible. The
+        // PCB editor only registers a single action and needs no submenus.
+        const std::map<std::string, std::string> sections = {
+            {"edit-facade", "Library tools"}, {"publish-block", "Library tools"},
+            {"validate-libraries", "Library tools"},
+            {"make-local-copy", "Local copy"}, {"synchronize-local-copy", "Local copy"},
+            {"recursive-bom", "Reports"}, {"recursive-erc", "Reports"},
+            {"apply-pcb-layout", "PCB layouts"}, {"apply-multiple-pcb-layouts", "PCB layouts"},
+        };
+        std::map<std::string, wxMenu*> groups;
         for (const auto& [action, label, tip] : commands) {
-            auto* item = owned->Append(wxID_ANY, wxString::FromUTF8(label), wxString::FromUTF8(tip));
+            wxMenu* target = owned.get();
+            if (const auto group = sections.find(action); group != sections.end()) {
+                auto& submenu = groups[group->second];
+                if (!submenu) {
+                    if (groups.size() == 1 && owned->GetMenuItemCount())
+                        owned->AppendSeparator();
+                    submenu = new wxMenu();
+                    owned->AppendSubMenu(submenu, wxString::FromUTF8(group->second));
+                }
+                target = submenu;
+            }
+            auto* item = target->Append(wxID_ANY, wxString::FromUTF8(label), wxString::FromUTF8(tip));
             items.emplace(action, item);
-            owned->Bind(
+            target->Bind(
                 wxEVT_MENU, [emit = send, command = action](wxCommandEvent&) { emit(command, ""); }, item->GetId());
         }
         if (!frame->GetMenuBar()->Append(owned.get(), "&Blocks"))
@@ -1142,12 +1162,14 @@ class Editor final : public wxEvtHandler
     void details(const std::string& text, const Strings& implementations, const Strings& layouts,
                  bool has_block, bool can_manage_profiles)
     {
-        if (browser)
+        if (browser && browser->alive()) {
+            browser->summary->selection_info(text);
             browser->details(implementations, layouts, has_block, can_manage_profiles);
+        }
     }
 
     void previews(const std::string& key, const Asset& symbol, const Assets& circuits,
-                  const Assets& boards, const std::string& text, bool reload)
+                  const Assets& boards, const CatalogInfo& text, bool reload)
     {
         if (browser && browser->alive()) {
             if (key != browser->selected_key) {

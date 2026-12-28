@@ -37,7 +37,7 @@ class Preview final : public wxEvtHandler
     kua::preview_client client;
     kua::window_handle parent;
     wxWeakRef<wxPanel> panel;
-    wxWeakRef<wxTextCtrl> summary;
+    wxWeakRef<CatalogDetails> summary;
     wxWeakRef<wxChoice> selector, variants, layouts;
     wxWeakRef<wxButton> fit, minus, plus;
     wxBoxSizer* area;
@@ -46,7 +46,7 @@ class Preview final : public wxEvtHandler
     std::array<Page, 3> pages;
     std::array<Assets, 3> assets;
     std::string identity;
-    wxString details;
+    CatalogInfo details;
 
     void controls(bool enabled)
     {
@@ -58,24 +58,7 @@ class Preview final : public wxEvtHandler
 
     void message(const wxString& text)
     {
-        if (summary->GetValue() != text) {
-            summary->ChangeValue(text);
-            // Keep the content selectable and respect the system font and
-            // colours. Emphasize the title and section headings only.
-            wxTextAttr heading;
-            heading.SetFontWeight(wxFONTWEIGHT_BOLD);
-            for (int line = 0; line < summary->GetNumberOfLines(); ++line) {
-                const auto content = summary->GetLineText(line);
-                if (line && !(content.StartsWith("Connections ·") || content == "Parameters" ||
-                              content.StartsWith("Circuit implementations ·") ||
-                              content.StartsWith("PCB layouts ·") || content.StartsWith("Profiles ·")))
-                    continue;
-                const long start = summary->XYToPosition(0, line);
-                if (start >= 0)
-                    summary->SetStyle(start, start + summary->GetLineLength(line), heading);
-            }
-            summary->ShowPosition(0);
-        }
+        summary->render({"Preview unavailable", text.ToStdString(wxConvUTF8), {}});
         summary->Show();
         controls(false);
         panel->Layout();
@@ -94,8 +77,13 @@ class Preview final : public wxEvtHandler
         for (auto& page : pages)
             if (page.window)
                 page.window->Hide();
-        if (index < 0 || index >= 3 || identity.empty())
-            return message(details);
+        if (index < 0 || index >= 3 || identity.empty()) {
+            summary->render(details);
+            summary->Show();
+            controls(false);
+            panel->Layout();
+            return;
+        }
 
         int choice = index == 1 ? variants->GetSelection() : index == 2 ? layouts->GetSelection() : 0;
         if (choice < 0 || static_cast<size_t>(choice) >= assets[index].size())
@@ -173,7 +161,7 @@ class Preview final : public wxEvtHandler
 
   public:
     Preview(const KUA_HostApi* api, kua::editor_frame_handle frame, kua::window_handle token,
-            wxPanel* owner, wxBoxSizer* body, wxTextCtrl* info, int gap)
+            wxPanel* owner, wxBoxSizer* body, CatalogDetails* info, int gap)
         : host(api), client(api, frame), parent(token), panel(owner), summary(info)
     {
         auto* toolbar = new wxBoxSizer(wxHORIZONTAL);
@@ -216,7 +204,7 @@ class Preview final : public wxEvtHandler
     }
 
     void update(const std::string& key, const Asset& symbol, const Assets& circuits,
-                const Assets& boards, const std::string& text, bool refresh)
+                const Assets& boards, const CatalogInfo& text, bool refresh)
     {
         if (!panel)
             return;
@@ -225,7 +213,7 @@ class Preview final : public wxEvtHandler
                 page.clear();
         identity = key;
         assets = {Assets{symbol}, circuits, boards};
-        details = wxString::FromUTF8(text);
+        details = text;
         show();
     }
 

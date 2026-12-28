@@ -5,7 +5,7 @@ A block can store multiple named pre-routed PCB layouts. A layout can be associa
 ## Add a stored layout
 
 1. Open **Blocks → Browse and place blocks** and select the block.
-2. Choose **PCB layouts…**.
+2. Choose **Manage → PCB layouts…**.
 3. Choose **Add layout**.
 4. Enter a layout name.
 5. Choose **Create a new empty board** or **Choose an existing PCB file**.
@@ -29,7 +29,7 @@ Each accepted Add, Remove, Assign, or Set default operation is persisted immedia
 
 **Default** is used when `KB_VARIANT` is empty. A named variant can use its own linked layout. Every stored layout remains associated with at least one implementation; there is no unlinked-layout state.
 
-The browser's **Open PCB** action opens a stored board for inspection. **PCB layouts…** changes the library's stored files and implementation links. These are separate operations.
+The **Open PCB** button in the browser's **PCB layout** view opens a stored board for inspection. **Manage → PCB layouts…** changes the library's stored files and implementation links. These are separate operations.
 
 Before starting the native move tool, KiCad Blocks resolves every item UUID recorded for the imported group against the active board. A missing or duplicate match stops the operation before movement begins; the action does not move only the subset it could resolve.
 

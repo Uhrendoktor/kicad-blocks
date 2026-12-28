@@ -149,6 +149,33 @@ def _preview_sources(record):
     return key, symbol, circuits, boards
 
 
+def _catalog_info(record, variants, layouts):
+    """Send display rows to the native dock, independent of the canvas selection."""
+    if record is None:
+        if _search_query:
+            return "No matching blocks", "Try another name, pin or parameter.", []
+        return "No blocks available", "Choose Manage → Libraries to add a library folder.", []
+
+    manifest = record.manifest
+    pins = [(pin["name"], pin.get("electrical_type", "passive").replace("_", " ").title())
+            for pin in manifest.get("pins", [])]
+    defaults = [(properties.parameter_label(item["name"]), str(item.get("default", "")))
+                for item in manifest.get("parameters", [])]
+    profiles = [(item["name"], item.get("description") or "") for item in manifest.get("profiles", [])]
+    groups = [
+        (f"Connections · {len(pins)}", pins),
+        ("Parameter defaults", defaults),
+        ("Schematics", [(label, plugin.resolve_variant_implementation(manifest, value))
+                        for label, value in zip(variants, ["", *variants[1:]], strict=True)]),
+        ("PCB layouts", [(label, layout["file"]) for label, layout in
+                         zip(layouts, plugin._layout_choices(record), strict=True)]),
+        (f"Profiles · {len(profiles)}", profiles),
+        ("Source", [("Library", record.path.parent.name), ("Version", str(manifest["version"])),
+                    ("Revision", manifest["revision"][:12])]),
+    ]
+    return record.name, manifest.get("description") or "", [(title, rows) for title, rows in groups if rows]
+
+
 def _refresh_details(items=None, *, selection_unavailable=False, reload=False):
     """Keep live editor selection context visible beside the selected catalog block."""
     if _ui is None:
@@ -170,16 +197,8 @@ def _refresh_details(items=None, *, selection_unavailable=False, reload=False):
     layouts = []
     has_block = _selected is not None
     profile_capable = False
-    if _selected is None:
-        block_text = "No block selected. Choose a block from the library to inspect it."
-    else:
+    if _selected is not None:
         manifest = _selected.manifest
-        block_text = "\n\n".join(filter(None, (
-            _selected.name,
-            manifest.get("description"),
-            plugin._block_overview_text(_selected),
-            f"Version {manifest['version']}  ·  Revision {manifest['revision'][:12]}",
-        )))
         default = manifest.get("default_variant")
         variants = [item["value"] for item in manifest.get("variants", []) if item["value"] != default]
         variants = [f"Default · {default}" if default else "Default", *variants]
@@ -190,13 +209,13 @@ def _refresh_details(items=None, *, selection_unavailable=False, reload=False):
         )
 
     _ui.details(
-        f"{selection_text}\n\n{block_text}",
+        selection_text,
         variants,
         layouts,
         has_block,
         profile_capable,
     )
-    _ui.previews(*_preview_sources(_selected), f"{block_text}\n\n{selection_text}", reload)
+    _ui.previews(*_preview_sources(_selected), _catalog_info(_selected, variants, layouts), reload)
 
 
 def on_canvas_input(event):

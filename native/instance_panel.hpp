@@ -71,6 +71,7 @@ class InstancePanel final : public wxPanel
     {
         auto* b = new wxButton(owner, wxID_ANY, wxString::FromUTF8(caption), wxDefaultPosition,
                                wxDefaultSize, wxBU_EXACTFIT);
+        b->SetMinSize(FromDIP(wxSize(65, 31)));
         b->SetName("kicad.blocks." + wxString::FromUTF8(action));
         b->Bind(wxEVT_BUTTON, [emit = send, action](wxCommandEvent&) { emit(action, ""); });
         row->Add(b, 0, wxALL, FromDIP(2));

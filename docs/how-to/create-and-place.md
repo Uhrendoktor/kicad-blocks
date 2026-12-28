@@ -20,7 +20,7 @@ The source project is left unchanged. Open the generated block in the browser an
 
 ## Register an existing library
 
-Open **Browse and Place Functional Blocks**, then choose **Manage Libraries**.
+Open **Blocks → Browse and place blocks**, then choose **Manage → Libraries…**.
 
 - Choose **Add library** to register an existing folder.
 - Choose **Create library** to create an empty folder.
@@ -33,12 +33,12 @@ The browser searches all registered libraries. A folder that contains no valid `
 ## Find and place a block
 
 1. Open a saved project in Eeschema.
-2. Choose **Blocks → Browse and place blocks** or the **Browse and Place Functional Blocks** toolbar action.
+2. Choose **Blocks → Browse and place blocks** in Eeschema.
 3. Type in the search field. Search covers the block name, description, pin names, declared parameters, variants, and layout names.
 4. Select a result to inspect its description, facade, pins, configurable settings, implementations, profiles, and PCB layout options.
 5. Choose **Place block**. For a different configuration, [edit the placed instance](configure.md).
 
-To maintain named presets for a library block, select it in the native browser and choose **Profiles…**. Add, edit or remove profiles that link an implementation variant, typed parameter overrides and a PCB layout. Removing a profile does not rewrite fields on instances that already use it.
+To maintain named presets for a library block, select it in the native browser and choose **Manage → Profiles…**. Add, edit or remove profiles that link an implementation variant, typed parameter overrides and a PCB layout. Removing a profile does not rewrite fields on instances that already use it.
 
 KiCad Blocks inserts the selected facade at the active sheet's page center, focuses it in Eeschema, selects it, and saves. You can reposition the selected facade using Eeschema's normal Move command. The native cursor-attached placement flow awaits a supported schematic interactive-move API; no keyboard injection or platform-specific window automation is used.
 
@@ -48,7 +48,7 @@ The project receives a combined `KBlocks.kicad_sym` catalog and `.kicad_blocks/`
 
 The browser has two distinct actions:
 
-- **Open PCB layout** opens a stored board asset in PCB Editor for inspection.
-- **Manage PCB layouts** opens the block's layout manager, where you can add, remove, set defaults, and link layouts to implementations.
+- **PCB layout → Open PCB** opens a stored board asset in PCB Editor for inspection.
+- **Manage → PCB layouts…** opens the block's layout manager, where you can add, remove, set defaults, and link layouts to implementations.
 
 To apply a stored board layout to a project, use the **Apply selected PCB layout** task. Follow [manage and apply PCB layouts](pcb-layouts.md) for the full process.

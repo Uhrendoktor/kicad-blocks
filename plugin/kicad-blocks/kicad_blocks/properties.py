@@ -30,6 +30,12 @@ def target(editor, items):
     return path, sheet, item.uuid, document
 
 
+def parameter_label(code):
+    """Keep short identifiers such as VIN intact and format longer names for display."""
+    words = code.replace("_", " ")
+    return words.capitalize() if len(code) > 4 and code.isupper() else words
+
+
 def _fields(model):
     if model["profiles"]:
         yield PROFILE, "Profile", "Choose a preset or edit individual settings.", [
@@ -43,9 +49,7 @@ def _fields(model):
     for p in model["parameters"]:
         choices = [("true", "Yes"), ("false", "No")] if p["type"] == "boolean" else []
         code = p["name"]
-        label = code.replace("_", " ")
-        if "_" in code and code.isupper():
-            label = label.capitalize()
+        label = parameter_label(code)
         tip = f"{code} ({p['type']}) · Default {p['default']}".strip()
         if p.get("description"):
             tip += "\n" + p["description"]
