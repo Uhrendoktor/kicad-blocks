@@ -4,18 +4,18 @@ Turn selected schematic circuit items or a hierarchical sheet into a reusable ci
 
 [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
 
-The KUA-native browser shows registered blocks and their implementation choices. Use **Libraries…**, **Implementations…**, **PCB layouts…** and **Profiles…** to manage library roots and a block's variants, typed parameters, stored boards and named configurations. Native preview and exact facade editing are being integrated only as their KUA APIs become available.
+Open **Blocks → Browse and place blocks** to search the library. With the [preview-enabled KiCad build](docs/getting-started.md#build-the-kua-extension), switch between **Facade**, **Schematic** and **PCB layout** in the dock. **Details** shows pins, parameters and selection context. Select a placed block to edit that instance in Eeschema's **Properties** panel.
 
 <a href="docs/visual-evidence.md">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark.png">
-    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Docked native Blocks catalog and placement browser; no embedded GAL preview canvas" width="810">
+    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Native Blocks browser with placement controls and selected instance in Properties" width="810">
   </picture>
 </a>
 
 ## Install
 
-Install the **KUA C++ and Python extension** built for your exact KiCad and wxWidgets build. It is the sole supported user-facing integration: **Blocks → Browse and place blocks** opens the native dockable browser. The legacy external IPC plugin is not required and is not the UI fallback; its remaining Tk workflows are being retired as their native equivalents land.
+Build the **KUA C++ and Python extension** for your exact KiCad and wxWidgets build. Use the same KUA revision for the SDK, proxy and preview modules. Leave the legacy IPC toolbar plugin disabled.
 
 The [loading guide](docs/getting-started.md#what-kicad-loads) explains the native extension, embedded Python and the private headless document-operation worker.
 

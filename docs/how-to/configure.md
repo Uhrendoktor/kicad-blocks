@@ -5,9 +5,9 @@ A configuration belongs to one facade symbol instance. Changing it does not edit
 ## Configure the selected instance
 
 1. Select exactly one placed facade symbol in Eeschema.
-2. Choose **Configure selected instance** from **Blocks** or **KiCad Blocks Tasks**.
+2. Use the **Block** tab in Properties. **Blocks → Configure selected instance** brings it into focus.
 3. Choose a named profile or edit the variant, parameter values, and PCB layout.
-4. Save the configuration.
+4. Choose **Apply** to save or **Revert** to discard the draft.
 
 The configuration is stored in KiCad symbol fields on that instance. You can also inspect or edit the fields through KiCad's **Symbol Properties → Fields** page.
 
@@ -20,7 +20,7 @@ The configuration is stored in KiCad symbol fields on that instance. You can als
 | `KB_LAYOUT` | Selects the associated PCB layout ID. |
 | `KB_PARAM_<NAME>` | Stores a typed override for a declared block parameter. |
 
-Changing a field that is linked to a profile makes the configuration custom and clears `KB_PROFILE`. Matching variant names are case-insensitive but otherwise exact. If a block defines variants, an empty or unknown value is an error; the plugin does not guess which implementation you intended.
+Changing a field that is linked to a profile makes the configuration custom and clears `KB_PROFILE`. Matching variant names are case-insensitive but otherwise exact. An empty value uses the default implementation. An unknown explicit value is an error.
 
 Parameters support text, number, integer, and boolean values. Tokens in supported quoted implementation text fields are expanded for recursive BOM/ERC processing. Parameter values do not evaluate arbitrary expressions, alter connectivity, or dynamically reconfigure the top-level schematic.
 

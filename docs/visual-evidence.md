@@ -2,7 +2,7 @@
 
 This gallery deliberately separates current KUA-native evidence from screenshots of the retired Tk compatibility interface. Historical images are retained to document earlier workflows and test fixtures; they are **not** screenshots of the current production UI and do not imply that a corresponding native workflow is available.
 
-The KUA browser and its native controls are implemented in C++/wxWidgets. The current native browser capture below is produced by the packaged KUA host smoke. The Library, Implementations, Profiles and PCB Layout managers are covered by native wx host and Python/KUA interaction tests; their live production-editor acceptance remains tracked separately in [the migration workflow](explanation/native-workflows.md).
+The standalone wx test uses the packaged extension and a test editor. Its screenshot shows **Details**. The test drives preview requests against a substitute service, including load failure, retry, Fit, zoom and cleanup. It cannot verify GAL drawing in KiCad. Use the [matching build](getting-started.md#enable-native-previews) for live checks.
 
 ## Current KUA-native evidence
 

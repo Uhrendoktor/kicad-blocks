@@ -1,6 +1,6 @@
 # Native Blocks workflow and migration plan
 
-This is the target for the [KUA migration](https://github.com/Uhrendoktor/kicad-blocks/issues/70) and the [mixed C++/Python architecture](https://github.com/Uhrendoktor/kicad-blocks/issues/72). The KUA extension is the sole intended user-facing integration: C++/wxWidgets owns every visual surface and Python owns the domain/application layer. **No production workflow may fall back to Tk/Tcl.** The current browser, selected-instance Properties form, modeless library-root manager, implementation-variant and typed-parameter managers, modeless PCB-layout manager, configuration-profile manager and project-local facade pin-geometry editor are native. Exact Symbol Editor player targeting, profile collection during block creation, batch PCB review, and some reporting surfaces still need native replacements. The KUA menu and worker deliberately do not route these unported actions through the legacy Tk dispatcher. The [gallery](../visual-evidence.md) labels historical Tk captures separately from KUA-native evidence.
+This page tracks the [KUA migration](https://github.com/Uhrendoktor/kicad-blocks/issues/70) and [mixed C++/Python architecture](https://github.com/Uhrendoktor/kicad-blocks/issues/72). The native entry point routes all schematic menu actions and PCB placement through editor-owned wxWidgets controls. The worker returns data for creation, batch layout review and reports. The [gallery](../visual-evidence.md) distinguishes standalone wx tests from historical Tk captures. The sections below also describe acceptance goals that require live-editor verification.
 
 ## Two places to work
 
@@ -8,7 +8,7 @@ This is the target for the [KUA migration](https://github.com/Uhrendoktor/kicad-
 
 **Open the Blocks dock to work on definitions.** Search, create, place and manage registered library assets here. Browsing another record never retargets Properties. Selecting X2 never changes the browser search. **Show in library** explicitly locates the source, preserving the instance selection. After placement the new facade becomes the Properties target.
 
-Menu entries, shortcuts and canvas commands call the same actions. **Configure selected instance** reveals Properties and focuses the first editable field. Ordinary selection respects the user's pane visibility, active tab and keyboard focus. No automatic dialogs.
+Menu entries and canvas commands call the same actions. **Configure selected instance** reveals Properties and focuses the form. Ordinary selection respects pane visibility. Use **Shift+right-click** for the selected block's commands.
 
 ## Properties → Block
 
@@ -74,7 +74,17 @@ Extend the [existing integration](architecture.md#native-ui-and-python-service-b
 4. **Replace rendering and tool workarounds as capabilities land.** Require isolated KiCad GAL views for facade, multi-sheet schematic and PCB with pan, zoom and fit. Preserve the active viewport, selection and undo stack. Offer hover and context actions only on a verified hit. Keep ordinary KiCad input untouched. Retain page-centre placement and normal Move until a supported schematic tool can snap, confirm, cancel cleanly and undo in one step. Verify PCB move and exact Symbol Editor targeting independently.
 5. **Retire compatibility UI.** Run every mapped action with Tk unavailable in the installed KUA extension. Drop the separate IPC plugin manifest/action scripts and Tk dependencies from the supported package when native feature parity and exact-build acceptance are met. Keep one KUA extension entry point; retain only a private headless document-operation worker where KiCad IPC still requires another process.
 
-Track generic editor gaps in [KUA #31](https://github.com/Uhrendoktor/kicad-unstable-api/issues/31). Project-local pin geometry is editable through the native fallback, but exact facade editing in Symbol Editor still requires a player-scoped library-item open/save/revert service. Native preview rendering is separately gated on [KUA #530](https://github.com/Uhrendoktor/kicad-unstable-api/pull/530), which must pass exact-source live-editor validation before Blocks adopts it. Test each shipped capability against the pinned SDK.
+### Remaining KiCad and KUA integration gaps
+
+| Capability | Current behavior | Remaining work |
+| --- | --- | --- |
+| Native preview factories | The dock calls [KUA's preview API](https://github.com/Uhrendoktor/kicad-unstable-api/pull/560). Both KIFACEs need the overlay. | Verify real GAL rendering, sheet switching, input and clean shutdown across platforms. |
+| Native Properties | A block-only read-only category and a staged child form coexist with the original grid. | A supported extension slot would avoid relying on the panel's sizer and simplify rebuilding the form when KiCad recreates the grid. |
+| Native library chooser | The Blocks dock lists its own catalog. | KUA needs a provider for extension records in the built-in KiCad chooser. |
+| Context and placement | Shift+right-click uses the existing selection. Placement inserts and selects the facade at sheet center. | Authoritative topmost canvas picking and an Eeschema interactive placement transaction with cancel and undo. |
+| Facade editing | Native fields edit the project catalog's pin geometry. | Opening a specific library item, handling an already dirty player and observing save or revert in Symbol Editor. |
+
+Follow [KUA #31](https://github.com/Uhrendoktor/kicad-unstable-api/issues/31) for shared API gaps. Preserve the existing KiCad object ownership boundaries when adding these services.
 
 ## Release evidence
 

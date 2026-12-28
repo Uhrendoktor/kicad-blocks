@@ -33,9 +33,9 @@ This page describes exact action names, files, instance fields, parameter syntax
 
 ## Action map
 
-In the [KUA extension](getting-started.md#what-kicad-loads), the **Blocks** menu exposes the schematic commands. **Browse and place blocks** opens the wxWidgets catalog/action pane. Its **Edit…** action hands off to the separate management workflow; the dock itself does not embed a GAL-backed preview. **Open schematic** and **Open PCB** use the adjacent selectors. **Place block** inserts the facade. Configure the placed instance separately.
+In the [KUA extension](getting-started.md#what-kicad-loads), **Blocks → Browse and place blocks** opens the dock. The [preview-enabled build](getting-started.md#enable-native-previews) displays the facade, schematic or PCB using KiCad's own renderer. **Open schematic** and **Open PCB** use the adjacent selectors. **Place block** inserts the facade. Select the placed instance to edit it in Properties.
 
-The IPC integration registers these Eeschema toolbar actions.
+The legacy IPC integration registers these Eeschema toolbar actions.
 
 | Entry point | Action | Context |
 | --- | --- | --- |

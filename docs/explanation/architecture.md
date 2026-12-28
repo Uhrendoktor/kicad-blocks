@@ -11,7 +11,7 @@ The KUA native extension is the sole intended user-facing integration. It separa
 - `native/extension.py` runs in the editor-scoped Python subinterpreter. It owns the filtered library-record snapshot, business-layer references and command orchestration. The native binding owns controls and the GUI-thread event loop. Only copied values, choice models and stable identifiers cross the C++/Python boundary.
 - `native/ipc_worker.py` is a private, one-shot document-operation adapter for calls that must execute outside the editor GUI thread because KiCad must service its IPC request on that same thread. It rechecks active document path, hierarchy sheet instance, selected item UUIDs, block ID and library revision before side effects. Results/errors and native choice models return as bounded structured data for the owning editor to display; the worker creates no windows and calls no visual dispatcher.
 
-The worker is not a general-purpose socket bridge, a second plugin or a UI process. It receives no native pointers or KUA handles. The Python package remains authoritative for block formats, repository operations, validation, variants, profiles, publishing, synchronization and PCB policy. The native layer owns every visual surface and the editor integration. Library registration, implementation variants, typed parameters, profiles and PCB layouts are managed with KUA-owned wxWidgets controls while Python retains the existing repository and manifest transactions. Facade editing remains gated on a player-scoped KUA Symbol Editor API: opening or reusing the Symbol Editor root does not target an exact library item. Native preview rendering is separately gated on the KUA preview-context provider and a Blocks consumer validation.
+The Python package handles block formats, validation, variants, profiles, publishing, synchronization and PCB policy. For creation and board imports the first request returns a review model. The second request checks the active sheet, selected UUIDs and source identity again. Cancelling the review leaves the inputs untouched. The worker receives only data and file paths.
 
 The legacy external IPC plugin remains only as a temporary compatibility package while feature parity is migrated. It is not the KUA UI fallback and is not the target architecture.
 
@@ -20,11 +20,11 @@ See the [native workflow and migration plan](native-workflows.md) for how the do
 
 ## Native preview boundary
 
-The docked wxWidgets browser is a catalog/action surface: it lists library blocks, shows copied details and exposes workflow controls. It does not embed a GAL-backed symbol, schematic or PCB preview widget. The current **Edit…** action hands off to the separate management workflow; it must not be described as a preview embedded in the native dock.
+The [preview client](../../native/preview.hpp) creates KUA child windows on demand. **Facade** addresses the block's catalog and symbol directly. **Schematic** follows the implementation selector, including its default. **PCB layout** follows the stored board selector. **Details** uses the same catalog record and copied selection context.
 
-A true in-dock preview must use KiCad-owned native widgets and their own model/view state, camera and lifetime. The required surfaces are the facade symbol, the hierarchical schematic implementation and the complete PCB layout. Each must preserve KiCad's native pan, zoom and fit behavior without changing the active editor's viewport, document, selection or undo state. The current KUA host does not expose the factories needed to create those preview surfaces under an extension-owned parent window, so this remains an integration gap.
+KiCad owns drawing and input. Each child has its own document snapshot, viewport and Fit control. Switching views keeps loaded cameras. Changing an asset, refreshing the library, filtering the record away or resetting the editor releases obsolete views. A failed load hides the old drawing and leaves an inline diagnostic. No screenshot or CLI export supplies the dock image.
 
-Do not fill that gap with a screenshot, bitmap, CLI-exported SVG/PNG or a lookalike renderer. Such assets can document an example, but they are not an interactive native preview and cannot replace KiCad's GAL-backed widgets.
+[Build both KIFACEs with the overlay](../getting-started.md#enable-native-previews). The wx test host exercises preview requests, layout, camera commands and teardown with a substitute API. Real GAL drawing requires validation inside the matching KiCad build.
 
 ## Facade and implementation
 

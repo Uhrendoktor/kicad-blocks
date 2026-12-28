@@ -15,7 +15,7 @@ Enable the KiCad API in **Preferences → Plugins** in each editor you use. Save
 
 Launch **Blocks → Browse and place blocks** from Eeschema to open the native dockable pane. Closing the pane hides it; the menu shows the same pane again. The KUA build bundles the Python entry and its declared pure-Python dependencies beside the shared library. There is one user-facing KUA plugin entrypoint.
 
-The native menu exposes the KUA-owned browser, Create Block, Open implementation and selected-instance configuration workflows. In the browser, **Libraries…** opens the native registered-library table; **Implementations…** manages variants and typed parameter declarations; **PCB layouts…** manages stored boards and their implementation availability; and **Profiles…** manages named configurations for blocks with parameters, variants or layouts. These wxWidgets surfaces call the existing Python repository and manifest transactions, which remain responsible for validation, rollback, revisions and persistence. Actions that still require an unported Tk window are intentionally not routed through the old dialog dispatcher. Those workflows remain migration work tracked in [architecture issue #72](https://github.com/Uhrendoktor/kicad-blocks/issues/72).
+The dock offers **Libraries…**, **Implementations…**, **PCB layouts…** and **Profiles…**. Use **Shift+right-click** on the schematic canvas for Blocks commands on the current selection. Ordinary right-click stays with KiCad. Select one registered facade to see its source and applied implementation in the Properties grid and edit its settings below. Choose **Apply** to commit or **Revert** to discard changes.
 
 **Blocks → Open block implementation** uses the verified schematic selection. It opens the linked local copy when present and resolves the placed variant using sheet and project variables. The browser's implementation button instead opens the variant of the highlighted library record. Both paths use the KiCad document API without creating a separate window.
 
@@ -32,12 +32,27 @@ cd kicad-blocks
 
 ## Build the KUA extension
 
+### Enable native previews
+
+For GAL views, build KiCad from the [matching source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23) with the [KUA overlay](https://github.com/Uhrendoktor/kicad-unstable-api/pull/560). Use the KUA commit pinned in [CMakeLists.txt](../native/CMakeLists.txt). Add the following argument to the **KiCad** CMake configuration, with an absolute path to that checkout.
+
+~~~bash
+-DCMAKE_PROJECT_INCLUDE="$KUA_SOURCE/cmake/kicad-native-preview-inject.cmake"
+~~~
+
+Build both targets `eeschema_kiface` and `pcbnew_kiface` and use those modules in the matching KiCad installation. Build the KUA proxies against that same source, build tree and wxWidgets runtime. Installing only the proxy and Blocks on stock KiCad leaves the renderer unavailable. The dock explains a missing factory, and **Details** remains usable.
+
+### Build and load Blocks
+
 Use a C++17 compiler, CMake and CPython development files. **Tk/Tcl and wxPython are not build or production UI dependencies.** Set `KUA_WX_BUILD_CONFIG` to the wxWidgets metadata JSON from the **matching KiCad build**. The build fetches the [pinned KUA SDK](../native/CMakeLists.txt). The canonical `native/kua-plugin.toml` manifest declares `python-entry = "extension"`, which must match the CMake `ENTRY extension.py` module name; the pinned KUA revision validates this link during native-header generation, archive packaging and plugin loading.
 
 ~~~bash
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install uv==0.13.15 pybind11==3.1.0
+# Install the pinned IPC bindings in the worker interpreter on Linux x86_64.
+python -m pip install -r plugin/kicad-blocks/requirements.txt
+export KICAD_BLOCKS_PYTHON="$VIRTUAL_ENV/bin/python"
 cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release \
   -DKUA_WX_BUILD_CONFIG="$KUA_WX_BUILD_CONFIG" -DPython3_EXECUTABLE="$(command -v python)"
 python -m pip install -r build/native/_deps/kua-src/tools/python-sdk-codegen-requirements.txt
@@ -55,13 +70,13 @@ from kicad_unstable_api.plugin import install_plugin_now
 install_plugin_now(
     install_dir=os.environ["KICAD_KIFACE_DIR"],
     proxy_dir=os.environ["KUA_PROXY_DIR"],
-    kua_version="0.1.0",
+    kua_version="0.1.3",
     plugin_manifest="build/native/plugins/kicad_blocks_native/kua-plugin.toml",
 )
 PY
 ~~~
 
-Keep the build interpreter and its base Python installation available. The private IPC worker uses the interpreter provisioned by KUA; `KICAD_BLOCKS_PYTHON` can override it when a separate environment with the required KiCad IPC dependencies is needed. Restart KiCad and open **Blocks → Browse and place blocks**.
+Keep the build interpreter and its base Python installation available. Launch KiCad with `KICAD_BLOCKS_PYTHON` pointing to the environment containing the pinned KiCad IPC bindings. These bindings run in a separate worker process. Restart KiCad and open **Blocks → Browse and place blocks**.
 
 For a standalone GUI test, configure a separate build directory with `-DBLOCKS_TEST_HOST=ON` in place of the wxWidgets metadata argument. This requires CMake 3.27 or newer and wxWidgets development libraries. Use that build only for the [native browser tests and image export](visual-evidence.md#regenerate-the-visual-evidence-locally).
 
