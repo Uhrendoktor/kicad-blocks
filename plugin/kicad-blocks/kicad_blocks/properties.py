@@ -74,7 +74,7 @@ class Inspector:
     def __init__(self, ui, launch):
         self.ui = ui
         self.launch = launch
-        self.current = self.model = self.pending = None
+        self.current = self.model = self.pending = self.last_symbol = None
         self.drafts = {}
         self.focus = False
         self.message = ""
@@ -92,6 +92,7 @@ class Inspector:
         self.focus |= focus
         self.current = key
         self.model = None
+        self.last_symbol = None
         self.ui.visible(False, False)
         if key:
             # Coalesce rapid selection changes before looking up the source on disk.
@@ -118,6 +119,7 @@ class Inspector:
         path, _, revision, _ = model["identity"]
         lines = [f"Version {model['version']} · {revision[:12]}", path, model["implementation"]]
         lines.extend(f"{p['number']} · {p['name']} · {p['electrical_type']}" for p in model["pins"])
+        self.summary = title, lines[:3]
         self.ui.render(title, list(_fields(model)), values, lines, actions, not model["missing"] and not conflict)
         self.ui.visible(True, self.focus)
         self.focus = False
@@ -125,6 +127,7 @@ class Inspector:
         if model["missing"]:
             warning = "Missing fields: " + ", ".join(model["missing"])
         self.ui.state(self.message or warning, bool(saved), False)
+        self.ui.schedule(900)
         self.message = ""
 
     def _render_unavailable(self, message):
@@ -158,10 +161,22 @@ class Inspector:
         if active != self.current:
             self.select(active)
         if not self.pending:
-            if active and not self.model:
+            if active and not (self.model and self.model.get("unavailable")):
                 try:
-                    model = read_symbol(editor.symbol(items[0]), items[0].uuid)
-                except (ValueError, RuntimeError, OSError) as exc:
+                    # Selection notifications only cover identity. Undo, redo and
+                    # native property edits can change this same symbol in place.
+                    symbol = editor.symbol(items[0])
+                    signature = (symbol.root_file, symbol.library, symbol.name,
+                                 symbol.reference, tuple(symbol.fields)) if symbol else None
+                    if self.model and signature == self.last_symbol:
+                        if self.ui.restore_summary(*self.summary):
+                            self.ui.schedule(900)
+                        elif self.ui.attach():
+                            self._render(self.model)
+                        return
+                    self.last_symbol = signature
+                    model = read_symbol(symbol, items[0].uuid)
+                except (ValueError, RuntimeError, OSError, KeyError) as exc:
                     # Selection is passive. Keep recovery in the Properties panel
                     # even when the source library has been removed or moved.
                     if self.ui.attach():
@@ -172,9 +187,12 @@ class Inspector:
                     return
                 if model and self.ui.attach():
                     self._render(model)
-                elif self.focus:
-                    self.focus = False
-                    self.ui.error("Open Properties and select a registered block.")
+                else:
+                    self.model = None
+                    self.ui.visible(False, False)
+                    if self.focus:
+                        self.focus = False
+                        self.ui.error("Open Properties and select a registered block.")
             return
         directory, key, started = self.pending
         path = Path(directory.name) / "reply.json"
@@ -196,6 +214,8 @@ class Inspector:
             if self.current:
                 self.ui.schedule(1)
             return
+        if self.model and not self.model.get("unavailable"):
+            self.ui.schedule(900)
         if result.get("stale"):
             self.message = result.get("reason") or result.get("message") or "Library changed"
             refreshed = result.get("snapshot")
@@ -260,6 +280,9 @@ class Inspector:
         elif action == "reread":
             self.select(self.current)
         elif action == "apply":
+            saved = self.drafts.get(self.current)
+            if not saved or saved[0] != model["identity"] or model["missing"]:
+                return
             values = self.ui.values()
             try:
                 for p in model["parameters"]:

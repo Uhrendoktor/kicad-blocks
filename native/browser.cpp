@@ -1207,6 +1207,19 @@ class Editor final : public wxEvtHandler
         }
     }
 
+    // A native grid rebuild can discard the category without a selection
+    // notification. Leave the live form (including focus and draft) untouched.
+    bool restore_summary(const std::string& title, const Strings& info)
+    {
+        if (!block || block->IsBeingDeleted())
+            return false;
+        const kua::properties_client client(host);
+        const auto grid = client.grid_for(properties);
+        if (grid && !client.property_index(*grid, category))
+            show_selection_properties(host, editor_frame, title, info);
+        return true;
+    }
+
     void schedule(int ms) { timer.StartOnce(ms); }
 
     void clear_search()
@@ -1387,6 +1400,7 @@ void kua_bind_plugin(py::module_& module)
         .def("visible", &Editor::visible)
         .def("schedule", &Editor::schedule)
         .def("render", &Editor::render)
+        .def("restore_summary", &Editor::restore_summary)
         .def("state", &Editor::state)
         .def("values", &Editor::values)
         .def("set_values", &Editor::set_values)

@@ -12,6 +12,8 @@ Menu entries and canvas commands call the same actions. **Configure selected ins
 
 ## Properties → Block
 
+While a registered instance is selected, Blocks compares the current symbol fields and reference with its last snapshot every 900 ms. This catches edits, undo and redo that preserve the selected UUID. An unchanged snapshot skips library I/O. If KiCad rebuilt the grid, Blocks restores the missing summary rows without replacing the form. A changed field conflicts with a pending draft and disables **Apply** until **Revert**. Use **Refresh** to reread the library after external file changes.
+
 Use one scrollable form with collapsible groups. Keep the instance name, scope, **Open implementation** and **Update this instance** visible at narrow widths. When dirty, pin **Apply** and **Revert**. KiCad's existing properties remain available for ordinary symbol fields and geometry.
 
 | Group | What the selected instance shows or does |

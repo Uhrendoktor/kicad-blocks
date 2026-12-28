@@ -454,11 +454,12 @@ void probe(const char* path)
         return 1;
     };
     editor.ui_document_get_builtin_field_value = builtin_field_value;
+    static bool undone = false;
     editor.ui_schematic_read_symbol = [](uint64_t, const char*, const char*, const char* uuid,
                                         KUA_SchematicSymbolVisitor visit, void* context) -> int32_t {
         if (std::string(uuid) != "x1")
             return 0;
-        const bool applied = wxFileExists(wxGetHomeDir() + "/applied");
+        const bool applied = !undone && wxFileExists(wxGetHomeDir() + "/applied");
         const KUA_SymbolFieldView fields[] = {{"KB_PARAM_OUTPUT_VOLTAGE", applied ? "1.8" : "3.3"},
                                               {"KB_PARAM_ENABLE", "true"},
                                               {"KB_PROFILE", applied ? "" : "standard"},
@@ -770,6 +771,11 @@ void probe(const char* path)
     };
     voltage->SetValue("1.8");
     check(apply->IsEnabled(), "No staged change");
+    // Simulate KiCad rebuilding its own grid while the selection is unchanged.
+    properties_delete(kPropertiesGrid, "kicad_blocks_selection");
+    wait_for([&] { return properties_category && properties_read_only.size() == 3; }, "Lost grid rows");
+    check(voltage == find("KB_PARAM_OUTPUT_VOLTAGE") && voltage->GetValue() == "1.8" && apply->IsEnabled(),
+          "Rebuilding summary rows discarded the draft or replaced its control");
     click_button(revert);
     voltage = wxDynamicCast(find("KB_PARAM_OUTPUT_VOLTAGE"), wxTextCtrl);
     check(voltage && voltage->GetValue() == "3.3" && !apply->IsEnabled(), "Revert failed");
@@ -801,6 +807,11 @@ void probe(const char* path)
         auto* current = wxDynamicCast(find("KB_PARAM_OUTPUT_VOLTAGE"), wxTextCtrl);
         return current && current->IsEnabled() && current->GetValue() == "1.8" && !apply->IsEnabled();
     }, "Saved values did not reload");
+    undone = true;
+    wait_for([&] {
+        auto* current = wxDynamicCast(find("KB_PARAM_OUTPUT_VOLTAGE"), wxTextCtrl);
+        return current && current->GetValue() == "3.3" && !apply->IsEnabled();
+    }, "External field change on unchanged selection was ignored");
     notify(false);
     check(!block->IsShown() && grid->IsShown(), "Deselection left a stale form");
     check(!properties_category && properties_values.empty() && grid->GetPropertyByName("Reference") &&

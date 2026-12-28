@@ -237,7 +237,9 @@ def test_unavailable_source_stays_in_properties_on_selection(monkeypatch):
     inspector = Inspector(ui, launch)
     inspector.select(key)
     editor = _editor_for(key)
-    editor.symbol = Mock()
+    editor.symbol = Mock(return_value=SimpleNamespace(
+        root_file=key[0], library="KBlocks", name="Buck", reference="U1", fields=[]
+    ))
     monkeypatch.setattr(properties, "read_symbol", Mock(side_effect=FileNotFoundError("Library moved")))
     inspector.tick(editor)
     ui.error.assert_not_called()
@@ -296,3 +298,46 @@ def test_synchronization_confirmation_dispatches_only_reviewed_changes(tmp_path,
         request = json.loads((followup / "request.json").read_text())
         assert request["action"] == "synchronize-local-copy" and request["review"] == "current"
     inspector.close()
+
+
+def test_same_selection_external_edit_conflicts_with_draft_without_rereading_unchanged_files(monkeypatch):
+    from kicad_blocks import properties
+
+    key = ("/project/design.kicad_sch", "/root", "symbol-uuid", "document-uuid")
+    ui, launch = Mock(), Mock()
+    editor = _editor_for(key)
+    field = "KB_PARAM_OUTPUT_VOLTAGE"
+    symbol = SimpleNamespace(root_file=key[0], library="KBlocks", name="Buck",
+                             reference="U1", fields=[(field, "3.3")])
+    editor.symbol = lambda _item: symbol
+    old, changed = _model("original"), _model("original")
+    changed["identity"][3][field] = changed["values"][field] = "2.5"
+    read = Mock(side_effect=[old, changed, None])
+    monkeypatch.setattr(properties, "read_symbol", read)
+    inspector = Inspector(ui, launch)
+    inspector.select(key)
+    inspector.tick(editor)
+    ui.values.return_value = {field: "1.8"}
+    inspector.command("draft", field)
+    inspector.tick(editor)
+    read.assert_called_once()
+    ui.restore_summary.assert_called_once()
+    ui.render.assert_called_once()
+    assert inspector.drafts[key][1][field] == "1.8"
+
+    symbol.fields[0] = field, "2.5"
+    inspector.tick(editor)
+    assert inspector.model == changed
+    assert ui.render.call_args.args[-1] is False
+    ui.state.assert_called_with("Source changed. Revert the old draft before editing.", True, False)
+    inspector.command("apply", "")
+    launch.assert_not_called()
+    inspector.command("revert", "")
+    assert ui.render.call_args.args[2][field] == "2.5"
+    assert key not in inspector.drafts
+
+    # An external symbol replacement can leave the same UUID selected.
+    symbol.library = "Device"
+    inspector.tick(editor)
+    assert inspector.model is None
+    ui.visible.assert_called_with(False, False)
