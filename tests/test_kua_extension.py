@@ -747,13 +747,15 @@ def _native_profile_browser(monkeypatch, tmp_path, block):
 def test_native_profiles_manager_adds_typed_profile_and_layout(monkeypatch, tmp_path):
     block = _make_native_profile_block(tmp_path)
     browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
-    ui.prompt.side_effect = [
-        (True, "Low gain"),
-        (True, "Quiet low-gain profile"),
-        (True, "GAIN=2.5, ENABLE=false"),
-    ]
-    # Add profile, choose Fast, choose Base, then close the refreshed list.
-    ui.choose.side_effect = [0, 0, 0, 2]
+    ui.form.return_value = {
+        "name": "Low gain",
+        "description": "Quiet low-gain profile",
+        "variant": "Fast",
+        "layout": "base",
+        "param-GAIN": "2.5",
+        "param-ENABLE": "false",
+    }
+    ui.choose.side_effect = [0, 2]
 
     command("manage-profiles")
 
@@ -785,13 +787,15 @@ def test_native_profiles_manager_edits_and_removes_profile(monkeypatch, tmp_path
         }],
     )
     browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
-    ui.prompt.side_effect = [
-        (True, "Updated profile"),
-        (True, "Updated description"),
-        (True, "GAIN=3.0, ENABLE=true"),
-    ]
-    # Select Original, edit it, select it again, remove it, then close.
-    ui.choose.side_effect = [1, 0, 0, 0, 1, 1, 1]
+    ui.form.return_value = {
+        "name": "Updated profile",
+        "description": "Updated description",
+        "variant": "Fast",
+        "layout": "base",
+        "param-GAIN": "3.0",
+        "param-ENABLE": "true",
+    }
+    ui.choose.side_effect = [1, 0, 1, 1, 1]
     ui.confirm.return_value = True
 
     command("manage-profiles")
@@ -809,29 +813,18 @@ def test_native_profiles_manager_rejects_external_revision_during_edit(monkeypat
     block = _make_native_profile_block(tmp_path)
     browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
 
-    def update_block_during_prompt(_title, _message, _initial):
+
+    def edit_while_open(*_args):
         external_source = tmp_path / "external.kicad_sch"
         external_source.write_text("(kicad_sch)", encoding="utf-8")
         variants = [dict(item) for item in block.manifest.get("variants", [])]
         variants.append({"value": "External", "source": str(external_source)})
         plugin._save_block_variants(block, variants, default_variant=None)
-        return True, "Stale profile"
+        return {"name": "Stale", "description": "", "variant": "Fast", "layout": "base",
+                "param-GAIN": "2.0", "param-ENABLE": ""}
 
-    remaining_prompts = iter([
-        (True, "Must not be written"),
-        (True, "GAIN=2.0"),
-    ])
-    race_prompt_pending = [True]
-
-    def prompt_with_concurrent_update(title, message, initial):
-        if race_prompt_pending[0]:
-            race_prompt_pending[0] = False
-            return update_block_during_prompt(title, message, initial)
-        return next(remaining_prompts)
-
-    ui.prompt.side_effect = prompt_with_concurrent_update
-    # Add profile, choose its implementation and layout after the external update.
-    ui.choose.side_effect = [0, 0, 0]
+    ui.form.side_effect = edit_while_open
+    ui.choose.side_effect = [0]
 
     command("manage-profiles")
 
@@ -848,13 +841,13 @@ def test_native_profiles_manager_rejects_external_revision_during_edit(monkeypat
 def test_native_implementation_menu_adds_typed_parameter(monkeypatch, tmp_path):
     block = _make_native_profile_block(tmp_path)
     browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
-    ui.prompt.side_effect = [
-        (True, "CHANNELS"),
-        (True, "4"),
-        (True, "Number of output channels"),
-    ]
-    # Implementation menu -> Manage parameters -> Add -> integer -> Close twice.
-    ui.choose.side_effect = [2, 0, 2, 4, 4]
+    ui.form.return_value = {
+        "name": "CHANNELS",
+        "type": "integer",
+        "default": "4",
+        "description": "Number of output channels",
+    }
+    ui.choose.side_effect = [2, 0, 4, 4]
 
     command("manage-implementations")
 
@@ -902,29 +895,17 @@ def test_native_parameter_manager_rejects_stale_revision_during_prompt(monkeypat
     block = _make_native_profile_block(tmp_path)
     browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
 
-    def update_block_during_prompt(_title, _message, _initial):
+
+    def edit_while_open(*_args):
         external_source = tmp_path / "external.kicad_sch"
         external_source.write_text("(kicad_sch)", encoding="utf-8")
         variants = [dict(item) for item in block.manifest.get("variants", [])]
         variants.append({"value": "External", "source": str(external_source)})
         plugin._save_block_variants(block, variants, default_variant=None)
-        return True, "CHANNELS"
+        return {"name": "CHANNELS", "type": "string", "default": "2", "description": ""}
 
-    remaining_prompts = iter([
-        (True, "2"),
-        (True, "External channel count"),
-    ])
-    race_prompt_pending = [True]
-
-    def prompt_with_concurrent_update(title, message, initial):
-        if race_prompt_pending[0]:
-            race_prompt_pending[0] = False
-            return update_block_during_prompt(title, message, initial)
-        return next(remaining_prompts)
-
-    ui.prompt.side_effect = prompt_with_concurrent_update
-    # Implementation menu -> Manage parameters -> Add -> string.
-    ui.choose.side_effect = [2, 0, 0]
+    ui.form.side_effect = edit_while_open
+    ui.choose.side_effect = [2, 0]
 
     command("manage-implementations")
 
@@ -941,13 +922,13 @@ def test_native_parameter_manager_rejects_stale_revision_during_prompt(monkeypat
 def test_native_parameter_manager_edits_existing_typed_default(monkeypatch, tmp_path):
     block = _make_native_profile_block(tmp_path)
     browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
-    ui.prompt.side_effect = [
-        (True, "GAIN"),
-        (True, "2.25"),
-        (True, "Updated gain default"),
-    ]
-    # Implementation menu -> Manage parameters -> GAIN -> Edit -> number -> Close twice.
-    ui.choose.side_effect = [2, 1, 0, 0, 3, 4]
+    ui.form.return_value = {
+        "name": "GAIN",
+        "type": "number",
+        "default": "2.25",
+        "description": "Updated gain default",
+    }
+    ui.choose.side_effect = [2, 1, 0, 3, 4]
 
     command("manage-implementations")
 
@@ -983,33 +964,24 @@ def test_native_parameter_manager_rejects_profile_only_metadata_update(monkeypat
     before = read_manifest(block.path)
     before_version = before["version"]
     before_revision = before["revision"]
-    remaining_prompts = iter([
-        (True, "2"),
-        (True, "Additional channels"),
-    ])
-    first_prompt = [True]
 
-    def concurrent_profile_update(_title, _message, _initial):
-        if first_prompt[0]:
-            first_prompt[0] = False
-            external = [dict(item) for item in before["profiles"]]
-            external[0]["description"] = "External metadata update"
-            plugin._save_block_profiles(
-                block,
-                external,
-                expected_revision=before_revision,
-                expected_block_id=before["block_id"],
-                expected_version=before_version,
-            )
-            after = read_manifest(block.path)
-            assert after["revision"] == before_revision
-            assert after["version"] == before_version + 1
-            return True, "CHANNELS"
-        return next(remaining_prompts)
+    def edit_while_open(*_args):
+        external = [dict(item) for item in before["profiles"]]
+        external[0]["description"] = "External metadata update"
+        plugin._save_block_profiles(
+            block,
+            external,
+            expected_revision=before_revision,
+            expected_block_id=before["block_id"],
+            expected_version=before_version,
+        )
+        after = read_manifest(block.path)
+        assert after["revision"] == before_revision
+        assert after["version"] == before_version + 1
+        return {"name": "CHANNELS", "type": "string", "default": "2", "description": ""}
 
-    ui.prompt.side_effect = concurrent_profile_update
-    # Implementation menu -> Manage parameters -> Add -> string.
-    ui.choose.side_effect = [2, 0, 0]
+    ui.form.side_effect = edit_while_open
+    ui.choose.side_effect = [2, 0]
 
     command("manage-implementations")
 
@@ -1038,13 +1010,13 @@ def test_native_parameter_manager_can_add_first_parameter_without_implementation
     assert details[3] is True  # A block is selected.
     assert details[4] is True  # Parameters make profiles available too.
 
-    ui.prompt.side_effect = [
-        (True, "CHANNELS"),
-        (True, "4"),
-        (True, "Number of channels"),
-    ]
-    # Manage parameters -> Add -> integer; close parameter and implementation menus.
-    ui.choose.side_effect = [2, 0, 2, 3, 3]
+    ui.form.return_value = {
+        "name": "CHANNELS",
+        "type": "integer",
+        "default": "4",
+        "description": "Number of channels",
+    }
+    ui.choose.side_effect = [2, 0, 3, 3]
 
     command("manage-implementations")
 
@@ -1080,34 +1052,25 @@ def test_native_profiles_manager_rejects_profile_only_metadata_update(monkeypatc
     before = read_manifest(block.path)
     before_version = before["version"]
     before_revision = before["revision"]
-    prompt_results = iter([
-        (True, "Stale profile"),
-        (True, "Stale description"),
-        (True, "GAIN=2.0"),
-    ])
-    first_prompt = [True]
 
-    def concurrent_profile_update(title, message, initial):
-        if first_prompt[0]:
-            first_prompt[0] = False
-            external = [dict(item) for item in before["profiles"]]
-            external[0]["description"] = "External metadata update"
-            plugin._save_block_profiles(
-                block,
-                external,
-                expected_revision=before_revision,
-                expected_block_id=before["block_id"],
-                expected_version=before_version,
-            )
-            after = read_manifest(block.path)
-            assert after["revision"] == before_revision
-            assert after["version"] == before_version + 1
-        return next(prompt_results)
+    def edit_while_open(*_args):
+        external = [dict(item) for item in before["profiles"]]
+        external[0]["description"] = "External metadata update"
+        plugin._save_block_profiles(
+            block,
+            external,
+            expected_revision=before_revision,
+            expected_block_id=before["block_id"],
+            expected_version=before_version,
+        )
+        after = read_manifest(block.path)
+        assert after["revision"] == before_revision
+        assert after["version"] == before_version + 1
+        return {"name": "Stale", "description": "", "variant": "Fast", "layout": "base",
+                "param-GAIN": "2.0", "param-ENABLE": ""}
 
-    ui.prompt.side_effect = concurrent_profile_update
-    # Select Original, edit it, choose Fast and Base. Save must reject the stale
-    # manifest version even though the asset revision did not change.
-    ui.choose.side_effect = [1, 0, 0, 0]
+    ui.form.side_effect = edit_while_open
+    ui.choose.side_effect = [1, 0]
 
     command("manage-profiles")
 
@@ -1134,12 +1097,12 @@ def test_native_profiles_manager_is_available_for_parameter_only_block(monkeypat
     assert details[3] is True  # A block is selected.
     assert details[4] is True  # Parameters alone are enough to define a profile.
 
-    ui.prompt.side_effect = [
-        (True, "Quiet"),
-        (True, "Default gain for quiet operation"),
-        (True, "GAIN=0.5"),
-    ]
-    ui.choose.side_effect = [0, 2]  # Add profile, then close.
+    ui.form.return_value = {
+        "name": "Quiet",
+        "description": "Default gain for quiet operation",
+        "param-GAIN": "0.5",
+    }
+    ui.choose.side_effect = [0, 2]
 
     command("manage-profiles")
 

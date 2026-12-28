@@ -12,6 +12,7 @@
 #include <wx/srchctrl.h>
 #include <wx/listctrl.h>
 #include <wx/timer.h>
+#include <wx/modalhook.h>
 #include <wx/uiaction.h>
 #include <algorithm>
 #include <cstdint>
@@ -151,6 +152,7 @@ int32_t properties_append_category(uint64_t grid, const char* label, const char*
     if (grid != kPropertiesGrid || !label || !name || std::string(name) != "kicad_blocks_selection" ||
         properties_category)
         return -1;
+    properties_grid->Append(new wxPropertyCategory(wxString::FromUTF8(label), wxString::FromUTF8(name)));
     properties_category = true;
     return 1;
 }
@@ -161,6 +163,9 @@ int32_t properties_append_string(uint64_t grid, const char* category, const char
     if (grid != kPropertiesGrid || !category || !label || !name || !value ||
         std::string(category) != "kicad_blocks_selection" || !properties_category)
         return -1;
+    properties_grid->AppendIn(properties_grid->GetPropertyByName(wxString::FromUTF8(category)),
+                              new wxStringProperty(wxString::FromUTF8(label), wxString::FromUTF8(name),
+                                                   wxString::FromUTF8(value)));
     return properties_values.emplace(name, value).second ? 1 : -1;
 }
 
@@ -194,6 +199,7 @@ int32_t properties_set_read_only(uint64_t grid, const char* name, int32_t read_o
 {
     if (grid != kPropertiesGrid || !name || properties_values.find(name) == properties_values.end())
         return -1;
+    properties_grid->SetPropertyReadOnly(wxString::FromUTF8(name), read_only != 0);
     properties_read_only[name] = read_only != 0;
     return 1;
 }
@@ -205,6 +211,7 @@ int32_t properties_delete(uint64_t grid, const char* name)
     if (std::string(name) == "kicad_blocks_selection") {
         if (!properties_category)
             return 0;
+        properties_grid->DeleteProperty(wxString::FromUTF8(name));
         properties_category = false;
         properties_values.clear();
         properties_read_only.clear();
@@ -213,6 +220,7 @@ int32_t properties_delete(uint64_t grid, const char* name)
     const auto found = properties_values.find(name);
     if (found == properties_values.end())
         return 0;
+    properties_grid->DeleteProperty(wxString::FromUTF8(name));
     properties_read_only.erase(name);
     properties_values.erase(found);
     return 1;
@@ -511,6 +519,9 @@ void probe(const char* path)
     check(canvas_input_callback(kEditorHandle, &unhandled_event, canvas_input_user_data) == 0,
           "Blocks consumed a canvas event that should pass through");
 
+    unhandled_event.event_kind = KUA_UI_CANVAS_RIGHT_UP;
+    check(canvas_input_callback(kEditorHandle, &unhandled_event, canvas_input_user_data) == 0,
+          "Blocks consumed KiCad's right-click");
     // Exercise the real wxPopupMenu nested event loop through the KUA callback,
     // embedded Python hook and pybind11 Editor binding. Escape dismisses the
     // popup without dispatching a document-changing command.
@@ -692,7 +703,8 @@ void probe(const char* path)
     grid->Append(new wxStringProperty("Reference", wxPG_LABEL, "X1"));
     grid->Append(new wxStringProperty("Value", wxPG_LABEL, "Buck Converter"));
     layout->Add(grid, 0, wxEXPAND);
-    grid->SetMinSize(wxSize(-1, 100));
+    grid->SetMinSize(wxSize(-1, 165));
+    grid->SetSplitterPosition(145);
     properties_panel->SetSizer(layout);
     dock_manager->AddPane(properties_panel, wxAuiPaneInfo().Center().Caption("Properties").CaptionVisible());
     dock_manager->Update();
@@ -709,6 +721,31 @@ void probe(const char* path)
         }
         check(predicate(), message);
     };
+    // Exercise the real asynchronous review window without committing a block.
+    class ReviewHook final : public wxModalDialogHook
+    {
+      public:
+        bool seen = false;
+        int Enter(wxDialog* dialog) override
+        {
+            check(dialog->GetTitle() == "Create block" && dialog->GetParent() == frame, "Wrong review owner");
+            auto* name = wxDynamicCast(wxWindow::FindWindowByName("name", dialog), wxTextCtrl);
+            auto* root = wxDynamicCast(wxWindow::FindWindowByName("root", dialog), wxChoice);
+            check(name && name->GetValue() == "New power stage" && root && root->GetSelection() == 0,
+                  "Create review lost its source or library");
+            seen = true;
+            return wxID_CANCEL;
+        }
+    };
+    {
+        ReviewHook review;
+        review.Register();
+        const int create = menu->FindItem("Create block from selection or sheet");
+        check(create != wxNOT_FOUND, "Missing creation command");
+        wxCommandEvent event(wxEVT_MENU, create);
+        menu->GetEventHandler()->ProcessEvent(event);
+        wait_for([&] { return review.seen; }, "No native creation review");
+    }
     notify(true);
     auto find = [](const char* name) { return wxWindow::FindWindowByName(name, properties_panel); };
     wait_for([&] { return find("KB_PARAM_OUTPUT_VOLTAGE") != nullptr; }, "No live Properties fields");
@@ -745,12 +782,29 @@ void probe(const char* path)
     wait_for([&] { return painted; }, "Properties form did not paint");
     frame->Update();
     if (const char* output = std::getenv("BLOCKS_SCREENSHOT")) {
-        wxClientDC dc(frame);
-        wxBitmap image(dc.GetSize());
-        wxMemoryDC memory(image);
-        memory.Blit({}, dc.GetSize(), &dc, {});
-        memory.SelectObject(wxNullBitmap);
-        check(image.SaveFile(output, wxBITMAP_TYPE_PNG), "Screenshot failed");
+        auto capture = [&](const wxString& file) {
+            wxClientDC dc(frame);
+            wxBitmap image(dc.GetSize());
+            wxMemoryDC memory(image);
+            memory.Blit({}, dc.GetSize(), &dc, {});
+            memory.SelectObject(wxNullBitmap);
+            check(image.SaveFile(file, wxBITMAP_TYPE_PNG), "Screenshot failed");
+        };
+        capture(wxString::FromUTF8(output));
+        const auto initial_size = frame->GetClientSize();
+        painted = false;
+        frame->SetClientSize(610, 520);
+        dock_manager->Update();
+        block->Refresh();
+        wait_for([&] { return painted && frame->GetClientSize().GetWidth() < 700; }, "No constrained paint");
+        frame->Update();
+        check(apply->IsShownOnScreen() && place->IsShownOnScreen() &&
+                  apply->GetScreenRect().GetBottom() <= frame->GetScreenRect().GetBottom() &&
+                  place->GetScreenRect().GetBottom() <= frame->GetScreenRect().GetBottom(),
+              "Primary actions clipped at constrained size");
+        capture(wxString::FromUTF8(output).BeforeLast('.') + "-narrow.png");
+        frame->SetClientSize(initial_size);
+        dock_manager->Update();
     }
     click_button(apply);
     wait_for([&] {
@@ -759,7 +813,8 @@ void probe(const char* path)
     }, "Saved values did not reload");
     notify(false);
     check(!block->IsShown() && grid->IsShown(), "Deselection left a stale form");
-    check(!properties_category && properties_values.empty(), "Unrelated Properties contain stale block data");
+    check(!properties_category && properties_values.empty() && grid->GetPropertyByName("Reference") &&
+              !grid->GetPropertyByName("kicad_blocks_selection"), "Properties cleanup touched unrelated fields");
     dock_manager->DetachPane(properties_panel);
     properties_panel->Hide();
     dock_manager->Update();

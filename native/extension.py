@@ -308,100 +308,56 @@ def _save_implementation_variants(record, variants, default_variant):
 
 
 def _profile_details(record, existing=None):
-    """Collect one profile using editor-owned native prompts and choices."""
-
-    existing = dict(existing or {})
-    manifest = record.manifest
-    accepted, name = _ui.prompt(
-        "Configuration profile",
-        "Enter the profile name:",
-        str(existing.get("name") or "New profile"),
-    )
-    if not accepted:
-        return None
-    accepted, description = _ui.prompt(
-        "Profile description",
-        "Enter a short description (optional):",
-        str(existing.get("description") or ""),
-    )
-    if not accepted:
-        return None
-
-    variant = None
-    variants = [str(item["value"]) for item in manifest.get("variants", [])]
-    if variants:
-        current_variant = str(existing.get("variant") or "")
-        ordered_variants = (
-            ([current_variant] if current_variant in variants else [])
-            + [value for value in variants if value != current_variant]
-        )
-        index = _ui.choose(
-            "Profile implementation",
-            "Choose the implementation variant for this profile:",
-            ordered_variants,
-        )
-        if not 0 <= index < len(ordered_variants):
-            return None
-        variant = ordered_variants[index]
-
-    parameters = list(manifest.get("parameters") or [])
-    parameter_values = {}
-    if parameters:
-        current = existing.get("parameters") or {}
-        initial = ", ".join(
-            f"{item['name']}={current[item['name']]}"
-            for item in parameters
-            if item["name"] in current
-        )
-        accepted, parameter_text = _ui.prompt(
-            "Profile parameter overrides",
-            "Enter optional typed overrides as NAME=VALUE, separated by commas. "
-            "Omitted parameters inherit their block defaults.",
-            initial,
-        )
-        if not accepted:
-            return None
-        parameter_values = plugin._parse_profile_parameter_overrides(
-            parameter_text, parameters
-        )
-
+    """Edit a preset in one form, with one control per typed override."""
     from kicad_blocks.model import slugify
 
-    layouts = [dict(item) for item in plugin._layout_choices(record)]
-    for item in layouts:
-        item["id"] = str(
-            item.get("id")
-            or slugify(str(item.get("name") or Path(str(item.get("file") or "")).stem))
-        ).casefold()
-    layout_id = None
-    if layouts:
-        current_layout = str(existing.get("layout") or "").casefold()
-        layouts.sort(
-            key=lambda item: (
-                str(item.get("id") or "").casefold() != current_layout,
-                str(item.get("name") or item.get("id") or "").casefold(),
-            )
-        )
-        labels = [
-            f"{item.get('name') or item.get('id')}  [{item.get('id')}]"
-            for item in layouts
-        ]
-        index = _ui.choose(
-            "Profile PCB layout",
-            "Choose the PCB layout associated with this profile:",
-            labels,
-        )
-        if not 0 <= index < len(layouts):
-            return None
-        layout_id = str(layouts[index].get("id") or "").casefold()
+    existing = existing or {}
+    manifest = record.manifest
+    fields = [
+        ("name", "Profile name", "A unique name for this configuration", []),
+        ("description", "Description", "Optional summary", []),
+    ]
+    values = {"name": existing.get("name", "New profile"), "description": existing.get("description", "")}
+    variants = [item["value"] for item in manifest.get("variants", [])]
+    if variants:
+        fields.append(("variant", "Implementation", "Schematic variant", [(v, v) for v in variants]))
+        values["variant"] = existing.get("variant") or manifest.get("default_variant") or variants[0]
 
+    layouts = []
+    for layout in plugin._layout_choices(record):
+        label = layout.get("name") or Path(layout["file"]).stem
+        identifier = (layout.get("id") or slugify(label)).casefold()
+        layouts.append((identifier, label))
+    if layouts:
+        fields.append(("layout", "PCB layout", "Stored board for this profile", layouts))
+        linked = next((v.get("layout_id") for v in manifest.get("variants", [])
+                       if v["value"] == values.get("variant")), None)
+        values["layout"] = existing.get("layout") or linked or manifest.get("default_layout") or layouts[0][0]
+
+    parameters = manifest.get("parameters", [])
+    for item in parameters:
+        name, kind = item["name"], item["type"]
+        key = f"param-{name}"
+        choices = []
+        if kind == "boolean":
+            choices = [("", f"Inherit ({item['default']})"), ("true", "Yes"), ("false", "No")]
+        fields.append((key, f"{name} ({kind})", f"Default: {item['default']}", choices))
+        values[key] = str(existing.get("parameters", {}).get(name, ""))
+
+    result = _ui.form("Configuration profile", "Leave overrides empty to inherit block defaults.",
+                      fields, values, "Use profile")
+    if result is None:
+        return None
+    overrides = {}
+    for item in parameters:
+        name = item["name"]
+        raw = result[f"param-{name}"]
+        if raw:
+            overrides[name] = raw
     return {
-        "id": str(existing.get("id") or ""),
-        "name": str(name).strip(),
-        "description": str(description).strip(),
-        "variant": variant,
-        "parameters": parameter_values,
-        "layout": layout_id,
+        "id": existing.get("id", ""), "name": result["name"].strip(),
+        "description": result["description"].strip(), "variant": result.get("variant"),
+        "parameters": overrides, "layout": result.get("layout"),
     }
 
 
@@ -912,53 +868,17 @@ def _manage_facade_geometry():
 
 
 def _parameter_details(existing=None):
-    """Collect one typed parameter declaration through parented native dialogs."""
+    """Collect a declaration as a single unit before changing the schema."""
+    from kicad_blocks.model import PARAMETER_TYPES
 
-    existing = dict(existing or {})
-    accepted, name = _ui.prompt(
-        "Block parameter",
-        "Enter the parameter name:",
-        str(existing.get("name") or ""),
-    )
-    if not accepted:
-        return None
-
-    kinds = ["string", "number", "integer", "boolean"]
-    current_kind = str(existing.get("type") or "string").casefold()
-    ordered_kinds = (
-        ([current_kind] if current_kind in kinds else [])
-        + [kind for kind in kinds if kind != current_kind]
-    )
-    kind_index = _ui.choose(
-        "Parameter type",
-        "Choose the parameter value type:",
-        ordered_kinds,
-    )
-    if not 0 <= kind_index < len(ordered_kinds):
-        return None
-
-    accepted, default = _ui.prompt(
-        "Parameter default",
-        "Enter the default value for this parameter:",
-        str(existing.get("default") or ""),
-    )
-    if not accepted:
-        return None
-
-    accepted, description = _ui.prompt(
-        "Parameter description",
-        "Enter a short description (optional):",
-        str(existing.get("description") or ""),
-    )
-    if not accepted:
-        return None
-
-    return {
-        "name": str(name).strip(),
-        "type": ordered_kinds[kind_index],
-        "default": str(default),
-        "description": str(description).strip(),
-    }
+    fields = [
+        ("name", "Name", "Parameter identifier, for example GAIN", []),
+        ("type", "Type", "Expected value type", [(kind, kind.capitalize()) for kind in PARAMETER_TYPES]),
+        ("default", "Default", "Used when there is no override", []),
+        ("description", "Description", "Optional summary", []),
+    ]
+    return _ui.form("Block parameter", "Define the value used by new instances and profiles.",
+                    fields, existing or {"type": "string"}, "Use parameter")
 
 
 def _manage_parameters(record):

@@ -38,7 +38,18 @@ with tempfile.TemporaryDirectory() as home:
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
         "from pathlib import Path\n"
-        """if sys.argv[3] == 'instance':
+        """if sys.argv[3] == 'create-block':
+    assert sys.argv[7] == '--result-file'
+    path = Path(sys.argv[-1])
+    payload = {'ok': True, 'create_review': {
+        'name': 'New power stage', 'roots': [os.environ['KICAD_BLOCKS_LIBRARY']],
+        'source': {'kind': 'active sheet', 'file': sys.argv[4], 'pins': [
+            {'name': 'VIN', 'electrical_type': 'input'}]},
+    }}
+    path.with_suffix('.tmp').write_text(json.dumps(payload))
+    path.with_suffix('.tmp').replace(path)
+    sys.exit(0)
+if sys.argv[3] == 'instance':
     assert sys.argv[4:7] == ['/tmp/Power stage.kicad_sch', '/root', 'x1']
     directory = Path(sys.argv[7])
     request = json.loads((directory / 'request.json').read_text())
