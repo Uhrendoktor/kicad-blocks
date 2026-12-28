@@ -112,6 +112,7 @@ class Preview final : public wxEvtHandler
                 return message("KUA did not return a child of this browser.");
             }
             page.window = child;
+            child->SetName("kicad.blocks.preview.canvas");
             summary->Hide();
             area->Add(child, 1, wxEXPAND);
             child->Show();
