@@ -9,6 +9,7 @@ and block-revision identities cross that process boundary.
 """
 
 import json
+import logging
 import os
 import tempfile
 import time
@@ -32,6 +33,7 @@ _workers = []
 _layout_manager_target = None
 _WORKER_RESULT_LIMIT = 512_000
 _WORKER_TIMEOUT_SECONDS = 120
+_LOG = logging.getLogger(__name__)
 
 
 def _live_trace(message):
@@ -41,7 +43,7 @@ def _live_trace(message):
     try:
         kua.host.core().log(1, f"[blocks-live-python] {message}")
     except Exception:  # noqa: BLE001 - diagnostics must never change plugin behavior.
-        pass
+        _LOG.debug("Could not write live-capture lifecycle diagnostic", exc_info=True)
 
 
 def initialize(native):
