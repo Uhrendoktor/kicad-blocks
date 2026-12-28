@@ -34,6 +34,16 @@ _WORKER_RESULT_LIMIT = 512_000
 _WORKER_TIMEOUT_SECONDS = 120
 
 
+def _live_trace(message):
+    """Emit lifecycle diagnostics only in the disposable live-preview CI capture."""
+    if not os.environ.get("BLOCKS_LIVE_CAPTURE_DIR"):
+        return
+    try:
+        kua.host.core().log(1, f"[blocks-live-python] {message}")
+    except Exception:  # noqa: BLE001 - diagnostics must never change plugin behavior.
+        pass
+
+
 def initialize(native):
     """Store the plugin-specific C++ binding for this editor's interpreter.
 
@@ -42,6 +52,7 @@ def initialize(native):
     """
     global _native
     _native = native
+    _live_trace("initialize completed")
 
 
 def on_editor_created():
@@ -53,7 +64,12 @@ def on_editor_created():
     """
     global _ui, _inspector
     kind = kua.current_editor.kind()
+    _live_trace(
+        f"on_editor_created kind={kind!r} schematic={kind == kua.EditorKind.schematic} "
+        f"pcb={kind == kua.EditorKind.pcb}"
+    )
     if kind not in (kua.EditorKind.schematic, kua.EditorKind.pcb):
+        _live_trace("on_editor_created ignored unsupported editor kind")
         return
     commands = (
         [("place-imported-layout", "Place imported layout", "Move an imported layout at the cursor")]
@@ -64,9 +80,11 @@ def on_editor_created():
         ]
     )
     _ui = _native.Editor(on_command, commands)
+    _live_trace(f"native Editor constructed; menu command count={len(commands)}")
     if kind == kua.EditorKind.schematic:
         _inspector = properties.Inspector(_ui, _launch)
     on_selection_changed()
+    _live_trace("initial selection refresh completed")
 
 
 def on_selection_changed():
