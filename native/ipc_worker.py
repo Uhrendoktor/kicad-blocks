@@ -112,10 +112,35 @@ def run(action, filename, sheet_path="", selection="", *choice):
     ordinary plugin action or resolving a revision-bound library operation.
     """
     path = Path(filename)
+    if action == "validate-libraries":
+        from kicad_blocks.native_workflows import validate_libraries
+        return validate_libraries(path)
+    if action == "reload-facade-library":
+        from kipy import KiCad
+
+        with KiCad(timeout_ms=30000) as client:
+            schematic = client.get_schematic()
+            if schematic is None:
+                raise RuntimeError("The active Eeschema document is no longer available.")
+            active_sheet, _sheet_uuid = plugin._active_sheet_source(
+                schematic, plugin.project_directory(schematic)
+            )
+            if active_sheet.resolve() != path.resolve():
+                raise RuntimeError(
+                    "The active schematic changed before the facade library reload started."
+                )
+            if not plugin._reload_symbol_library(client, plugin.LIBRARY_NICKNAME):
+                raise RuntimeError(
+                    plugin._LAST_LIBRARY_RELOAD_WARNING
+                    or "Eeschema could not reload the project-local KBlocks catalog."
+                )
+        return {"message": "Reloaded the project-local KBlocks symbol library."}
+
     if action == "place-imported-layout":
-        from kicad_blocks.pcb_action import main
-        main(expected_board=path)
-        return
+        from kicad_blocks.pcb_action import run_native_placement as place_layout
+        # The third positional argument is the stable placement ID returned by
+        # the previous worker round-trip after the native wx chooser is shown.
+        return place_layout(expected_board=path, placement_id=sheet_path or None)
 
     selected = sorted(filter(None, selection.casefold().split(",")))
     if action == "instance":
@@ -124,7 +149,39 @@ def run(action, filename, sheet_path="", selection="", *choice):
             _properties_request(directory, path, sheet_path, selected)
         return
     with _scoped_client(path, sheet_path, selected) as (client, schematic, items):
-        if action == "open-implementation":
+        if action in ("create-block", "apply-pcb-layout", "apply-multiple-pcb-layouts", "open-copy"):
+            request = None
+            if choice:
+                file = Path(choice[0])
+                if (len(choice) != 1 or not file.is_absolute() or file.name != "request.json"
+                        or not file.parent.name.startswith("kicad-blocks-worker-")
+                        or file.stat().st_size > 512_000):
+                    raise ValueError("Invalid native review request.")
+                request = json.loads(file.read_text(encoding="utf-8"))
+            if action == "create-block":
+                roots = plugin.configured_library_roots()
+                if not roots:
+                    raise ValueError("Register a destination library first.")
+                root = plugin.default_library_root() if request is None else Path(request["root"])
+                if root not in roots:
+                    raise ValueError("The destination library is no longer registered.")
+                result = plugin._create_and_place(
+                    root, schematic, client, plugin.project_directory(schematic), None,
+                    review_only=request is None, creation=request,
+                )
+                if request is None:
+                    return {"create_review": dict(result, roots=[str(root), *[str(p) for p in roots if p != root]])}
+                return result
+            if action == "open-copy":
+                from kicad_blocks.model import sha256_file
+                output = Path(request["board"])
+                if output.suffix != ".kicad_pcb" or sha256_file(output) != request["hash"]:
+                    raise ValueError("The generated PCB copy changed.")
+                plugin._open_generated_pcb_copy(client, output)
+                return
+            from kicad_blocks.native_workflows import apply_boards
+            return apply_boards(action, schematic, items, request)
+        elif action == "open-implementation":
             # Use the exact occurrence checked above, even if the user clicks
             # another symbol while this worker resolves the implementation.
             if len(items) != 1 or not hasattr(items[0], "definition"):
@@ -134,9 +191,12 @@ def run(action, filename, sheet_path="", selection="", *choice):
                 plugin.project_directory(schematic), items[0],
             )
         elif choice:
-            _catalog_action(client, schematic, action, *choice)
+            return _catalog_action(client, schematic, action, *choice)
         else:
-            plugin.run_action(action, client=client)
+            raise RuntimeError(
+                f"The {action!r} workflow is not yet available in the KUA-native editor. "
+                "No legacy Tk window was opened. See KiCad Blocks architecture issue #72."
+            )
 
 
 def _catalog_action(client, schematic, action, folder, block_id, revision, option):
@@ -150,9 +210,7 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
     if record is None or (record.manifest["block_id"], record.manifest["revision"]) != (block_id, revision):
         raise RuntimeError("The block changed in the library. Refresh the browser and try again.")
     project = plugin.project_directory(schematic)
-    if action == "manage-block":
-        plugin.run_action("manage-library", client=client, initial_record=record)
-    elif action == "place":
+    if action == "place":
         if plugin.place_library_record(record, client, project, roots) is None:
             raise RuntimeError(plugin._LAST_LIBRARY_RELOAD_WARNING or "Eeschema could not reload the library.")
     elif action == "implementation":
@@ -163,19 +221,67 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
         plugin._launch_block_asset(client, plugin.block_asset(record, option, ".kicad_pcb"), "PCB layout")
     elif action == "publish":
         result = plugin._publish_record(roots, record, client, project, schematic)
+        instances = result["instances"]
+        message = (
+            f"Published {record.name} · version {result['refresh']['version']}\n"
+            f"Changed files — {', '.join(result['refresh']['changed']) or 'none'}\n"
+            f"Refreshed {len(instances['updated'])} placements. "
+            f"Skipped for pin changes — {', '.join(instances['topology_skipped']) or 'none'}"
+        )
         if result["sync_error"]:
-            raise RuntimeError(result["sync_error"])
+            message += f"\nLibrary saved. Placement refresh failed. {result['sync_error']}"
+        return {"message": message}
+    elif action in ("recursive-bom", "recursive-erc"):
+        cli = plugin.find_kicad_cli()
+        source = plugin.synchronize_block_dependencies(record, roots, cli)["block"]
+        if action == "recursive-bom":
+            result = plugin.export_block_bom(source, Path(option), cli, source.path.parent)
+            return {"message": f"Exported {result['row_count']} BOM rows to {option}"}
+        reports = plugin.validate_block_tree(source, Path(option), cli, source.path.parent)
+        count = sum(bool(report["violations"]) for report in reports)
+        return {"message": f"{count} of {len(reports)} implementations have violations. Reports in {option}"}
     else:
         raise ValueError(f"Unknown catalog action {action!r}")
 
 
-def main(argv=None):
-    """Run one worker command and report failures without opening a GUI window."""
+def _write_worker_result(result_file: Path, result: dict) -> None:
+    """Atomically publish a small status payload for the owning native editor."""
+
+    payload = json.dumps(result, ensure_ascii=False)
+    if len(payload.encode("utf-8")) > 512_000:
+        payload = json.dumps({"ok": False, "error": "The worker result exceeded its size limit."})
+    temporary = result_file.with_suffix(result_file.suffix + ".tmp")
     try:
-        run(*(sys.argv[1:] if argv is None else argv))
-    except Exception as error:  # noqa: BLE001 - keep failures inside the worker boundary.
-        print(f"KiCad Blocks worker failed: {error}", file=sys.stderr)
+        temporary.write_text(payload, encoding="utf-8")
+        temporary.replace(result_file)
+    except FileNotFoundError:
+        # The editor may have reset and removed its private result directory.
+        pass
+
+
+def main(argv=None) -> int:
+    """Run one worker action and return a bounded result to the native KUA UI."""
+
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    result_file = None
+    if len(arguments) >= 2 and arguments[-2] == "--result-file":
+        result_file = Path(arguments[-1])
+        arguments = arguments[:-2]
+
+    try:
+        data = run(*arguments)
+    except Exception as error:  # noqa: BLE001 - errors cross back as data, never as a worker-owned dialog.
+        if result_file is not None:
+            _write_worker_result(result_file, {"ok": False, "error": str(error)[:8192]})
+        else:
+            print(f"KiCad Blocks worker failed: {error}", file=sys.stderr)
         return 1
+
+    if result_file is not None:
+        payload = {"ok": True}
+        if isinstance(data, dict):
+            payload.update(data)
+        _write_worker_result(result_file, payload)
     return 0
 
 

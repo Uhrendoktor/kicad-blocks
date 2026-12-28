@@ -12,6 +12,8 @@ Open the source schematic in Eeschema and choose one of these modes before click
 
 Do not mix a hierarchical sheet symbol with ordinary circuit items in one selection. For circuit selection, include the labels that should be exposed as block pins; KiCad Blocks does not infer an electrical interface from wire endpoints alone.
 
+You can also right-click the Eeschema canvas to open the native Blocks context menu. It offers **Create block from selection or sheet** and **Browse and place blocks**. The create action uses the current selection, or the open sheet when nothing is selected; right-clicking does not automatically select the object under the pointer. Select the circuit items first. The context menu is available in Eeschema; other canvas events continue through KiCad's normal handling.
+
 There is no naming or confirmation dialog. A circuit selection is named from the active sheet filename with Selection appended; sheet-based creation uses the source sheet filename. If the name already exists in the default library, KiCad Blocks adds a numeric suffix rather than overwriting the existing block. The configured default library is the destination; change it beforehand through **Browse and Place Functional Blocks → Manage Libraries → Set default**.
 
 The source project is left unchanged. Open the generated block in the browser and review its pin list and implementation before sharing it. See [facade pin rules](../reference.md#facade-pins).
@@ -35,6 +37,8 @@ The browser searches all registered libraries. A folder that contains no valid `
 3. Type in the search field. Search covers the block name, description, pin names, declared parameters, variants, and layout names.
 4. Select a result to inspect its description, facade, pins, configurable settings, implementations, profiles, and PCB layout options.
 5. Choose **Place block**. For a different configuration, [edit the placed instance](configure.md).
+
+To maintain named presets for a library block, select it in the native browser and choose **Profiles…**. Add, edit or remove profiles that link an implementation variant, typed parameter overrides and a PCB layout. Removing a profile does not rewrite fields on instances that already use it.
 
 KiCad Blocks inserts the selected facade at the active sheet's page center, focuses it in Eeschema, selects it, and saves. You can reposition the selected facade using Eeschema's normal Move command. The native cursor-attached placement flow awaits a supported schematic interactive-move API; no keyboard injection or platform-specific window automation is used.
 

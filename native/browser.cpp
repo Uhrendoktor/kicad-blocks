@@ -24,6 +24,7 @@
 #include <kicad_unstable_api/properties_client.hpp>
 #include <wx/choicdlg.h>
 #include <wx/filedlg.h>
+#include <wx/filename.h>
 #include <wx/timer.h>
 #include <wx/artprov.h>
 #include <wx/button.h>
@@ -31,12 +32,16 @@
 #include <wx/dirdlg.h>
 #include <wx/frame.h>
 #include <wx/listbox.h>
+#include <wx/dialog.h>
+#include <wx/listctrl.h>
+#include <wx/stattext.h>
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/srchctrl.h>
 #include <wx/textctrl.h>
+#include <wx/textdlg.h>
 #include <wx/weakref.h>
 
 #include <cstdint>
@@ -46,6 +51,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace py = pybind11;
@@ -55,11 +61,15 @@ namespace
 {
 using Strings = std::vector<std::string>;
 using Command = std::tuple<std::string, std::string, std::string>;
+using LayoutRow = std::tuple<std::string, std::string, std::string, bool>;
+using LibraryRow = std::tuple<std::string, std::string, std::string, std::string, bool, bool, bool>;
 using Send = std::function<void(const std::string&, const std::string&)>;
 
 } // namespace
 
 #include "instance_panel.hpp"
+#include "preview.hpp"
+#include "dialogs.hpp"
 
 namespace
 {
@@ -100,12 +110,18 @@ struct Browser final
     wxWeakRef<wxButton> open;
     wxWeakRef<wxButton> board;
     wxWeakRef<wxButton> manage;
+    wxWeakRef<wxButton> layout_manage;
+    wxWeakRef<wxButton> profile_manage;
     wxWeakRef<wxButton> publish;
     wxWeakRef<wxButton> place;
 
-    explicit Browser(wxPanel* parent, const Send& send) : panel(parent)
+    std::unique_ptr<Preview> preview;
+    std::string selected_key;
+
+    Browser(wxPanel* parent, const Send& send, const KUA_HostApi* host,
+            kua::editor_frame_handle frame, kua::window_handle token) : panel(parent)
     {
-        const auto gap = parent->FromDIP(8);
+        const auto gap = parent->FromDIP(5);
         auto* body = new wxBoxSizer(wxVERTICAL);
         auto row = [&] {
             auto* s = new wxBoxSizer(wxHORIZONTAL);
@@ -127,9 +143,10 @@ struct Browser final
         });
         body->Add(search.get(), 0, wxEXPAND | wxALL, gap);
         auto* tools = row();
-        button(tools, "Libraries…", "Add, remove or change the default library", [send] {
+        auto* libraries = button(tools, "Libraries…", "Manage registered block libraries", [send] {
             send("libraries", "");
         });
+        libraries->SetName("kicad.blocks.manage-libraries");
         tools->AddStretchSpacer();
         button(tools, "Refresh", "Reload all registered libraries", [send] { send("refresh", ""); });
 
@@ -143,11 +160,12 @@ struct Browser final
                                  wxTE_MULTILINE | wxTE_READONLY);
         summary->SetMargins(gap, gap);
         summary->SetMinSize(parent->FromDIP(wxSize(120, 66)));
-        body->Add(summary.get(), 3, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        preview = std::make_unique<Preview>(host, frame, token, parent, body, summary.get(), gap);
 
         auto* assets = row();
         variants = new wxChoice(parent, wxID_ANY);
-        variants->SetToolTip("Circuit implementation to open");
+        variants->SetName("kicad.blocks.variant");
+        variants->SetToolTip("Circuit implementation to preview and open");
         assets->Add(variants.get(), 1, wxALIGN_CENTER_VERTICAL);
         const wxWeakRef<wxChoice> implementation_choice = variants;
         open = button(assets, "Open schematic", "Open the selected implementation", [implementation_choice, send] {
@@ -159,7 +177,8 @@ struct Browser final
         });
         assets = row();
         layouts = new wxChoice(parent, wxID_ANY);
-        layouts->SetToolTip("Stored PCB layout to open");
+        layouts->SetName("kicad.blocks.layout");
+        layouts->SetToolTip("Stored PCB layout to preview and open");
         assets->Add(layouts.get(), 1, wxALIGN_CENTER_VERTICAL);
         const wxWeakRef<wxChoice> layout_choice = layouts;
         board = button(assets, "Open PCB", "Open the selected stored layout", [layout_choice, send] {
@@ -167,11 +186,27 @@ struct Browser final
                 send("layout", std::to_string(choice->GetSelection()));
         });
 
-        auto* actions = row();
-        manage = button(actions, "Edit…",
-                        "Preview this block and edit implementations, profiles and PCB layouts", [send] {
-                            send("manage-block", "");
+        preview->bind(variants.get(), layouts.get());
+        auto* management = row();
+        manage = button(management, "Implementations…",
+                        "Add, rename, choose the default, or remove implementation variants", [send] {
+                            send("manage-implementations", "");
                         });
+        manage->SetName("kicad.blocks.manage-implementations");
+        layout_manage = button(management, "PCB layouts…",
+                               "Add, remove and assign stored PCB layouts", [send] {
+                                   send("manage-layouts", "");
+                               });
+        layout_manage->SetName("kicad.blocks.manage-layouts");
+
+        auto* profiles = row();
+        profile_manage = button(profiles, "Profiles…",
+                                "Add, edit or remove named configuration profiles", [send] {
+                                    send("manage-profiles", "");
+                                });
+        profile_manage->SetName("kicad.blocks.manage-profiles");
+
+        auto* actions = profiles;
         publish = button(actions, "Publish…", "Publish changes and refresh compatible instances", [send] {
             send("publish", "");
         });
@@ -216,14 +251,19 @@ struct Browser final
      * @details The Python service supplies display strings only. Selection
      * actions are resolved against its own current record snapshot.
      */
-    void details(const std::string& text, const Strings& implementations, const Strings& boards)
+    void details(const Strings& implementations, const Strings& boards,
+                 bool has_block, bool can_manage_profiles)
     {
-        if (auto* control = summary.get())
-            control->ChangeValue(wxString::FromUTF8(text));
-        if (auto* control = variants.get())
-            fill(*control, implementations);
-        if (auto* control = layouts.get())
-            fill(*control, boards.empty() ? Strings{"No PCB layout"} : boards);
+        auto replace = [&](wxChoice* control, const Strings& labels) {
+            if (!control)
+                return;
+            const auto previous = control->GetStringSelection();
+            fill(*control, labels);
+            if (!selected_key.empty() && !previous.empty())
+                control->SetStringSelection(previous);
+        };
+        replace(variants.get(), implementations);
+        replace(layouts.get(), boards.empty() ? Strings{"No PCB layout"} : boards);
 
         const bool has_implementations = !implementations.empty();
         const bool has_boards = !boards.empty();
@@ -236,11 +276,453 @@ struct Browser final
         if (auto* control = board.get())
             control->Enable(has_boards);
         if (auto* control = manage.get())
-            control->Enable(has_implementations);
+            control->Enable(has_block);
+        if (auto* control = layout_manage.get())
+            control->Enable(has_block);
+        if (auto* control = profile_manage.get())
+            control->Enable(has_block && can_manage_profiles);
         if (auto* control = place.get())
             control->Enable(has_implementations);
         if (auto* control = publish.get())
             control->Enable(has_implementations);
+    }
+};
+
+/**
+ * @brief Modeless native manager for one block's stored PCB layouts.
+ *
+ * @details Python owns the validated manifest transaction. This dialog owns
+ * only copied display strings and stable row indexes; every button routes a
+ * fresh command to the editor-scoped Python service, which re-resolves the
+ * selected block and its revision before writing.
+ */
+struct LayoutManagerDialog final
+{
+    wxWeakRef<wxDialog> dialog;
+    wxWeakRef<wxListCtrl> rows;
+    wxWeakRef<wxChoice> implementation;
+    wxWeakRef<wxButton> remove;
+    wxWeakRef<wxButton> make_default;
+    wxWeakRef<wxButton> assign;
+    Send send;
+
+    explicit LayoutManagerDialog(wxWindow* parent, const Send& callback) : send(callback)
+    {
+        const auto gap = parent->FromDIP(8);
+        auto* window = new wxDialog(parent, wxID_ANY, "PCB layouts",
+                                    wxDefaultPosition, wxDefaultSize,
+                                    wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+        dialog = window;
+        window->SetName("kicad.blocks.layout-manager");
+        window->SetMinSize(parent->FromDIP(wxSize(640, 300)));
+
+        auto* body = new wxBoxSizer(wxVERTICAL);
+        auto* heading = new wxStaticText(
+            window, wxID_ANY,
+            "Manage the stored PCB boards and the implementations that can use them."
+        );
+        body->Add(heading, 0, wxEXPAND | wxALL, gap);
+
+        rows = new wxListCtrl(window, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                              wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES | wxLC_VRULES);
+        rows->SetName("kicad.blocks.layout-manager.rows");
+        rows->InsertColumn(0, "Layout", wxLIST_FORMAT_LEFT, window->FromDIP(190));
+        rows->InsertColumn(1, "Available to", wxLIST_FORMAT_LEFT, window->FromDIP(220));
+        rows->InsertColumn(2, "PCB file", wxLIST_FORMAT_LEFT, window->FromDIP(330));
+        body->Add(rows.get(), 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+
+        auto make_button = [&](wxSizer* target, const char* label, const char* name, auto click) {
+            auto* control = new wxButton(window, wxID_ANY, wxString::FromUTF8(label));
+            control->SetName(name);
+            control->Bind(wxEVT_BUTTON, [click](wxCommandEvent&) { click(); });
+            target->Add(control, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
+            return control;
+        };
+
+        auto* actions = new wxBoxSizer(wxHORIZONTAL);
+        make_button(actions, "Add layout…", "kicad.blocks.layout-manager.add", [emit = send] {
+            emit("manage-layout-add", "");
+        });
+        const wxWeakRef<wxListCtrl> rows_for_remove = rows;
+        remove = make_button(actions, "Remove", "kicad.blocks.layout-manager.remove",
+                             [emit = send, rows_for_remove] {
+            auto* control = rows_for_remove.get();
+            if (!control)
+                return;
+            const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+            if (index != wxNOT_FOUND)
+                emit("manage-layout-remove", std::to_string(index));
+        });
+        const wxWeakRef<wxListCtrl> rows_for_default = rows;
+        make_default = make_button(actions, "Set default", "kicad.blocks.layout-manager.default",
+                                   [emit = send, rows_for_default] {
+            auto* control = rows_for_default.get();
+            if (!control)
+                return;
+            const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+            if (index != wxNOT_FOUND)
+                emit("manage-layout-default", std::to_string(index));
+        });
+        body->Add(actions, 0, wxEXPAND | wxALL, gap);
+
+        auto* assignment = new wxBoxSizer(wxHORIZONTAL);
+        assignment->Add(new wxStaticText(window, wxID_ANY, "Make selected layout available to"),
+                        0, wxALIGN_CENTER_VERTICAL);
+        implementation = new wxChoice(window, wxID_ANY);
+        implementation->SetName("kicad.blocks.layout-manager.implementation");
+        assignment->Add(implementation.get(), 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
+        const wxWeakRef<wxListCtrl> rows_for_assign = rows;
+        const wxWeakRef<wxChoice> implementation_for_assign = implementation;
+        assign = make_button(assignment, "Assign", "kicad.blocks.layout-manager.assign",
+                             [emit = send, rows_for_assign, implementation_for_assign] {
+            auto* list = rows_for_assign.get();
+            auto* choice = implementation_for_assign.get();
+            if (!list || !choice || choice->GetSelection() == wxNOT_FOUND)
+                return;
+            const long index = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+            if (index != wxNOT_FOUND)
+                emit("manage-layout-assign", std::to_string(index));
+        });
+        body->Add(assignment, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+        auto* footer = new wxBoxSizer(wxHORIZONTAL);
+        footer->AddStretchSpacer();
+        const wxWeakRef<wxDialog> dialog_for_close = window;
+        make_button(footer, "Close", "kicad.blocks.layout-manager.close",
+                    [emit = send, dialog_for_close] {
+            if (auto* control = dialog_for_close.get())
+                control->Hide();
+            emit("manage-layout-close", "");
+        });
+        body->Add(footer, 0, wxEXPAND | wxALL, gap);
+
+        window->SetSizer(body);
+        window->SetSize(parent->FromDIP(wxSize(780, 430)));
+        window->CentreOnParent();
+        const wxWeakRef<wxDialog> dialog_for_window_close = window;
+        window->Bind(wxEVT_CLOSE_WINDOW, [emit = send, dialog_for_window_close](wxCloseEvent& event) {
+            if (auto* control = dialog_for_window_close.get())
+                control->Hide();
+            emit("manage-layout-close", "");
+            event.Veto();
+        });
+
+        const wxWeakRef<wxListCtrl> rows_for_actions = rows;
+        const wxWeakRef<wxChoice> implementation_for_actions = implementation;
+        const wxWeakRef<wxButton> remove_for_actions = remove;
+        const wxWeakRef<wxButton> default_for_actions = make_default;
+        const wxWeakRef<wxButton> assign_for_actions = assign;
+        auto refresh_action_states = [rows_for_actions, implementation_for_actions,
+                                      remove_for_actions, default_for_actions, assign_for_actions] {
+            auto* list = rows_for_actions.get();
+            auto* choice = implementation_for_actions.get();
+            const bool has_selection = list &&
+                list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED) != wxNOT_FOUND;
+            const bool can_assign = has_selection && choice && choice->GetSelection() != wxNOT_FOUND;
+            if (auto* control = remove_for_actions.get())
+                control->Enable(has_selection);
+            if (auto* control = default_for_actions.get())
+                control->Enable(has_selection);
+            if (auto* control = assign_for_actions.get())
+                control->Enable(can_assign);
+        };
+        rows->Bind(wxEVT_LIST_ITEM_SELECTED, [refresh_action_states](wxListEvent&) {
+            refresh_action_states();
+        });
+        rows->Bind(wxEVT_LIST_ITEM_DESELECTED, [refresh_action_states](wxListEvent&) {
+            refresh_action_states();
+        });
+        implementation->Bind(wxEVT_CHOICE, [refresh_action_states](wxCommandEvent&) {
+            refresh_action_states();
+        });
+        refresh_action_states();
+    }
+
+    ~LayoutManagerDialog() { destroy(); }
+
+    bool alive() const noexcept { return dialog.get() != nullptr; }
+
+    int selected_index() const
+    {
+        const auto* control = rows.get();
+        if (!control)
+            return -1;
+        const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+        return index == wxNOT_FOUND ? -1 : static_cast<int>(index);
+    }
+
+    std::string implementation_value() const
+    {
+        const auto* control = implementation.get();
+        if (!control || control->GetSelection() == wxNOT_FOUND)
+            return {};
+        return control->GetStringSelection().ToStdString(wxConvUTF8);
+    }
+
+    void refresh_actions()
+    {
+        const bool selected = selected_index() >= 0;
+        if (auto* control = remove.get())
+            control->Enable(selected);
+        if (auto* control = make_default.get())
+            control->Enable(selected);
+        if (auto* control = assign.get())
+            control->Enable(selected && !implementation_value().empty());
+    }
+
+    void update(const std::vector<LayoutRow>& values, const Strings& implementations,
+                int selected = -1)
+    {
+        auto* list = rows.get();
+        if (!list)
+            return;
+        list->DeleteAllItems();
+        for (size_t index = 0; index < values.size(); ++index) {
+            const auto& row = values[index];
+            auto name = std::get<0>(row);
+            if (std::get<3>(row))
+                name += " (default)";
+            const long item = list->InsertItem(
+                static_cast<long>(index), wxString::FromUTF8(name)
+            );
+            list->SetItem(item, 1, wxString::FromUTF8(std::get<1>(row)));
+            list->SetItem(item, 2, wxString::FromUTF8(std::get<2>(row)));
+        }
+        if (auto* control = implementation.get())
+            fill(*control, implementations, implementations.empty() ? -1 : 0);
+        if (selected >= 0 && selected < static_cast<int>(values.size()))
+            list->SetItemState(selected, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
+        refresh_actions();
+    }
+
+    void show()
+    {
+        if (auto* control = dialog.get()) {
+            control->Show();
+            control->Raise();
+        }
+    }
+
+    void hide()
+    {
+        if (auto* control = dialog.get())
+            control->Hide();
+    }
+
+    void destroy()
+    {
+        if (auto* control = dialog.get()) {
+            dialog = nullptr;
+            control->Destroy();
+        }
+    }
+};
+
+/**
+ * @brief Modeless native manager for registered block-library roots.
+ *
+ * @details Python owns settings persistence and the existing repository rules.
+ * The dialog displays copied rows and sends stable absolute folder paths back
+ * to the per-editor Python service; row indexes are never used as identity.
+ */
+struct LibraryManagerDialog final
+{
+    wxWeakRef<wxDialog> dialog;
+    wxWeakRef<wxListCtrl> rows;
+    wxWeakRef<wxButton> change;
+    wxWeakRef<wxButton> unregister;
+    wxWeakRef<wxButton> make_default;
+    std::shared_ptr<std::vector<std::tuple<bool, bool, bool>>> permissions =
+        std::make_shared<std::vector<std::tuple<bool, bool, bool>>>();
+    std::function<void()> refresh_action_states;
+    Send send;
+
+    explicit LibraryManagerDialog(wxWindow* parent, const Send& callback) : send(callback)
+    {
+        const auto gap = parent->FromDIP(8);
+        auto* window = new wxDialog(parent, wxID_ANY, "Block libraries",
+                                    wxDefaultPosition, wxDefaultSize,
+                                    wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+        dialog = window;
+        window->SetName("kicad.blocks.library-manager");
+        window->SetMinSize(parent->FromDIP(wxSize(680, 320)));
+
+        auto* body = new wxBoxSizer(wxVERTICAL);
+        auto* heading = new wxStaticText(
+            window, wxID_ANY,
+            "Register shared block folders. Unregistering a folder never deletes its files."
+        );
+        body->Add(heading, 0, wxEXPAND | wxALL, gap);
+
+        rows = new wxListCtrl(window, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                              wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES | wxLC_VRULES);
+        rows->SetName("kicad.blocks.library-manager.rows");
+        rows->InsertColumn(0, "Library", wxLIST_FORMAT_LEFT, window->FromDIP(170));
+        rows->InsertColumn(1, "Blocks", wxLIST_FORMAT_RIGHT, window->FromDIP(70));
+        rows->InsertColumn(2, "Use", wxLIST_FORMAT_LEFT, window->FromDIP(145));
+        rows->InsertColumn(3, "Registered folder", wxLIST_FORMAT_LEFT, window->FromDIP(390));
+        body->Add(rows.get(), 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+
+        auto make_button = [&](wxSizer* target, const char* label, const char* name, auto click) {
+            auto* control = new wxButton(window, wxID_ANY, wxString::FromUTF8(label));
+            control->SetName(name);
+            control->Bind(wxEVT_BUTTON, [click](wxCommandEvent&) { click(); });
+            target->Add(control, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
+            return control;
+        };
+
+        auto* add_actions = new wxBoxSizer(wxHORIZONTAL);
+        make_button(add_actions, "Add library…", "kicad.blocks.library-manager.add",
+                    [emit = send] { emit("library-add", ""); });
+        make_button(add_actions, "Create library…", "kicad.blocks.library-manager.create",
+                    [emit = send] { emit("library-create", ""); });
+        body->Add(add_actions, 0, wxEXPAND | wxALL, gap);
+
+        auto* selected_actions = new wxBoxSizer(wxHORIZONTAL);
+        const wxWeakRef<wxListCtrl> rows_for_change = rows;
+        change = make_button(selected_actions, "Change folder",
+                             "kicad.blocks.library-manager.change",
+                             [emit = send, rows_for_change] {
+            auto* control = rows_for_change.get();
+            if (!control)
+                return;
+            const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+            if (index != wxNOT_FOUND)
+                emit("library-change", control->GetItemText(index, 3).ToStdString(wxConvUTF8));
+        });
+        const wxWeakRef<wxListCtrl> rows_for_remove = rows;
+        unregister = make_button(selected_actions, "Unregister",
+                                 "kicad.blocks.library-manager.unregister",
+                                 [emit = send, rows_for_remove] {
+            auto* control = rows_for_remove.get();
+            if (!control)
+                return;
+            const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+            if (index != wxNOT_FOUND)
+                emit("library-remove", control->GetItemText(index, 3).ToStdString(wxConvUTF8));
+        });
+        const wxWeakRef<wxListCtrl> rows_for_default = rows;
+        make_default = make_button(selected_actions, "Set default",
+                                   "kicad.blocks.library-manager.default",
+                                   [emit = send, rows_for_default] {
+            auto* control = rows_for_default.get();
+            if (!control)
+                return;
+            const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+            if (index != wxNOT_FOUND)
+                emit("library-default", control->GetItemText(index, 3).ToStdString(wxConvUTF8));
+        });
+        const wxWeakRef<wxDialog> dialog_for_close = window;
+        selected_actions->AddStretchSpacer();
+        make_button(selected_actions, "Close", "kicad.blocks.library-manager.close",
+                    [emit = send, dialog_for_close] {
+            if (auto* control = dialog_for_close.get())
+                control->Hide();
+            emit("library-close", "");
+        });
+        body->Add(selected_actions, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+        window->SetSizer(body);
+        window->SetSize(parent->FromDIP(wxSize(880, 500)));
+        window->CentreOnParent();
+        const wxWeakRef<wxDialog> dialog_for_window_close = window;
+        window->Bind(wxEVT_CLOSE_WINDOW, [emit = send, dialog_for_window_close](wxCloseEvent& event) {
+            if (auto* control = dialog_for_window_close.get())
+                control->Hide();
+            emit("library-close", "");
+            event.Veto();
+        });
+
+        const wxWeakRef<wxListCtrl> rows_for_actions = rows;
+        const wxWeakRef<wxButton> change_for_actions = change;
+        const wxWeakRef<wxButton> unregister_for_actions = unregister;
+        const wxWeakRef<wxButton> default_for_actions = make_default;
+        const auto row_permissions = permissions;
+        refresh_action_states = [row_permissions, rows_for_actions, change_for_actions,
+                                  unregister_for_actions, default_for_actions] {
+            auto* control = rows_for_actions.get();
+            const long index = control
+                ? control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED)
+                : wxNOT_FOUND;
+            const bool valid = index != wxNOT_FOUND && index >= 0 &&
+                               static_cast<size_t>(index) < row_permissions->size();
+            const auto flags = valid ? (*row_permissions)[static_cast<size_t>(index)]
+                                     : std::tuple<bool, bool, bool>{false, false, false};
+            if (auto* button = change_for_actions.get())
+                button->Enable(std::get<0>(flags));
+            if (auto* button = unregister_for_actions.get())
+                button->Enable(std::get<1>(flags));
+            if (auto* button = default_for_actions.get())
+                button->Enable(std::get<2>(flags));
+        };
+        rows->Bind(wxEVT_LIST_ITEM_SELECTED, [refresh = refresh_action_states](wxListEvent&) {
+            refresh();
+        });
+        rows->Bind(wxEVT_LIST_ITEM_DESELECTED, [refresh = refresh_action_states](wxListEvent&) {
+            refresh();
+        });
+        refresh_action_states();
+    }
+
+    ~LibraryManagerDialog() { destroy(); }
+
+    bool alive() const noexcept { return dialog.get() != nullptr; }
+
+    std::string selected_path() const
+    {
+        const auto* control = rows.get();
+        if (!control)
+            return {};
+        const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+        return index == wxNOT_FOUND
+                   ? std::string{}
+                   : control->GetItemText(index, 3).ToStdString(wxConvUTF8);
+    }
+
+    void update(const std::vector<LibraryRow>& values, const std::string& selected)
+    {
+        auto* control = rows.get();
+        if (!control)
+            return;
+        control->DeleteAllItems();
+        permissions->clear();
+        permissions->reserve(values.size());
+        for (size_t index = 0; index < values.size(); ++index) {
+            const auto& row = values[index];
+            const long item = control->InsertItem(
+                static_cast<long>(index), wxString::FromUTF8(std::get<0>(row))
+            );
+            control->SetItem(item, 1, wxString::FromUTF8(std::get<1>(row)));
+            control->SetItem(item, 2, wxString::FromUTF8(std::get<2>(row)));
+            control->SetItem(item, 3, wxString::FromUTF8(std::get<3>(row)));
+            permissions->emplace_back(std::get<4>(row), std::get<5>(row), std::get<6>(row));
+            if (std::get<3>(row) == selected)
+                control->SetItemState(item, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
+        }
+        if (refresh_action_states)
+            refresh_action_states();
+    }
+
+    void show()
+    {
+        if (auto* control = dialog.get()) {
+            control->Show();
+            control->Raise();
+        }
+    }
+
+    void hide()
+    {
+        if (auto* control = dialog.get())
+            control->Hide();
+    }
+
+    void destroy()
+    {
+        if (auto* control = dialog.get()) {
+            dialog = nullptr;
+            control->Destroy();
+        }
     }
 };
 
@@ -283,6 +765,53 @@ void detach_and_destroy_panel(const kua::aui_client& docking, const kua::window_
     (void)windows.destroy(window);
 }
 
+// Keep KiCad's grid and all its built-in fields intact. Only install these
+// rows after the same typed instance snapshot has populated the staged form.
+constexpr const char* category = "kicad_blocks_selection";
+constexpr std::array<const char*, 3> block_rows{
+    "kicad_blocks_instance", "kicad_blocks_revision", "kicad_blocks_implementation"};
+
+void clear_selection_properties(const KUA_HostApi* host, kua::editor_frame_handle frame) noexcept
+{
+    const kua::properties_client properties(host);
+    const auto panel = properties.panel_for(frame);
+    if (!panel)
+        return;
+    const auto grid = properties.grid_for(*panel);
+    if (!grid || !properties.property_index(*grid, category))
+        return;
+    for (const char* name : block_rows)
+        (void)properties.remove(*grid, name);
+    (void)properties.remove(*grid, category);
+}
+
+void show_selection_properties(const KUA_HostApi* host, kua::editor_frame_handle frame,
+                               const std::string& title, const Strings& info)
+{
+    clear_selection_properties(host, frame);
+    if (info.size() < 3)
+        return;
+    const kua::properties_client properties(host);
+    const auto panel = properties.panel_for(frame);
+    if (!panel)
+        return;
+    const auto grid = properties.grid_for(*panel);
+    if (!grid || properties.append_category(*grid, "KiCad Blocks", category) !=
+                     kua::property_operation_result::applied)
+        return;
+    const char* labels[] = {"Instance", "Source", "Implementation"};
+    const char* values[] = {title.c_str(), info[0].c_str(), info[2].c_str()};
+    for (size_t i = 0; i < block_rows.size(); ++i) {
+        const auto* name = block_rows[i];
+        if (properties.append_string_in_category(*grid, category, labels[i], name, values[i]) !=
+                kua::property_operation_result::applied ||
+            properties.set_read_only(*grid, name, true) != kua::property_operation_result::applied) {
+            clear_selection_properties(host, frame);
+            return;
+        }
+    }
+}
+
 /**
  * @brief Own one editor's Blocks menu and dockable Functional Block Library pane.
  *
@@ -294,6 +823,7 @@ void detach_and_destroy_panel(const kua::aui_client& docking, const kua::window_
 class Editor final : public wxEvtHandler
 {
     wxTimer timer{this};
+    std::unique_ptr<Results> activity = std::make_unique<Results>();
     wxWeakRef<InstancePanel> block;
     kua::window_handle properties;
     wxWeakRef<wxFrame> frame;
@@ -305,6 +835,8 @@ class Editor final : public wxEvtHandler
     kua::window_handle browser_panel_handle;
     wxWeakRef<wxMenu> menu;
     std::unique_ptr<Browser> browser;
+    std::unique_ptr<LayoutManagerDialog> layout_manager;
+    std::unique_ptr<LibraryManagerDialog> library_manager;
 
     /**
      * @brief Create, register and attach the native panel to the current editor's AUI manager.
@@ -369,7 +901,7 @@ class Editor final : public wxEvtHandler
         }
 
         try {
-            browser = std::make_unique<Browser>(panel, send);
+            browser = std::make_unique<Browser>(panel, send, host, editor_frame, *panel_handle);
             if (docking.update(*manager) != kua::aui_operation_result::applied)
                 throw std::runtime_error("KiCad could not lay out the Blocks browser controls");
         } catch (...) {
@@ -428,6 +960,8 @@ class Editor final : public wxEvtHandler
     void close()
     {
         timer.Stop();
+        activity.reset();
+        clear_selection_properties(host, editor_frame);
         if (block) {
             auto* parent = block->GetParent();
             if (parent && parent->GetSizer())
@@ -438,6 +972,8 @@ class Editor final : public wxEvtHandler
             if (parent && !parent->IsBeingDeleted())
                 parent->Layout();
         }
+        library_manager.reset();
+        layout_manager.reset();
         browser.reset();
         if (browser_panel_handle) {
             const kua::aui_client docking(host);
@@ -490,6 +1026,67 @@ class Editor final : public wxEvtHandler
         return browser->search_text();
     }
 
+    /** @brief Show the selected block's modeless native PCB layout manager. */
+    void show_layout_manager()
+    {
+        if (!frame)
+            throw std::runtime_error("The editor closed");
+        if (!layout_manager || !layout_manager->alive())
+            layout_manager = std::make_unique<LayoutManagerDialog>(frame.get(), send);
+        layout_manager->show();
+    }
+
+    /** @brief Replace the layout manager with a copied manifest snapshot. */
+    void layout_manager_rows(const std::vector<LayoutRow>& rows, const Strings& implementations,
+                             int selected)
+    {
+        if (layout_manager)
+            layout_manager->update(rows, implementations, selected);
+    }
+
+    /** @brief Return the selected implementation label from the native chooser. */
+    std::string layout_manager_implementation() const
+    {
+        return layout_manager ? layout_manager->implementation_value() : std::string{};
+    }
+
+    /** @brief Hide the modeless dialog without changing its owning editor. */
+    void close_layout_manager()
+    {
+        if (layout_manager)
+            layout_manager->hide();
+    }
+
+    /** @brief Show the editor-owned native library-root manager. */
+    void show_library_manager()
+    {
+        if (!frame)
+            throw std::runtime_error("The editor closed");
+        if (!library_manager || !library_manager->alive())
+            library_manager = std::make_unique<LibraryManagerDialog>(frame.get(), send);
+        library_manager->show();
+    }
+
+    /** @brief Replace the library manager with copied registered-folder rows. */
+    void library_manager_rows(const std::vector<LibraryRow>& rows, const std::string& selected)
+    {
+        if (library_manager)
+            library_manager->update(rows, selected);
+    }
+
+    /** @brief Return the selected absolute folder path from the native table. */
+    std::string library_manager_selection() const
+    {
+        return library_manager ? library_manager->selected_path() : std::string{};
+    }
+
+    /** @brief Hide the modeless library manager without destroying its editor owner. */
+    void close_library_manager()
+    {
+        if (library_manager)
+            library_manager->hide();
+    }
+
     /** @brief Enable native menu actions based on the copied current selection summary. */
     void selection(int count, int symbols, bool sheet)
     {
@@ -507,6 +1104,41 @@ class Editor final : public wxEvtHandler
         }
     }
 
+    /**
+     * @brief Show a Blocks context menu at the screen position of a native canvas event.
+     *
+     * @details Uses the same command identifiers and enablement state as the editor
+     * menu. The menu and its command bindings are scoped to this native popup; no
+     * wxWidgets object or pointer crosses the Python boundary.
+     */
+    bool popup_context_menu(const std::vector<Command>& commands, std::int32_t screen_x, std::int32_t screen_y)
+    {
+        auto* owner = frame.get();
+        if (!owner || commands.empty())
+            return false;
+
+        wxMenu popup;
+        for (const auto& [action, label, tip] : commands) {
+            auto* entry = popup.Append(wxID_ANY, wxString::FromUTF8(label), wxString::FromUTF8(tip));
+            if (!entry)
+                continue;
+
+            const auto existing = items.find(action);
+            if (existing != items.end() && existing->second)
+                entry->Enable(existing->second->IsEnabled());
+
+            popup.Bind(
+                wxEVT_MENU, [emit = send, command = action](wxCommandEvent&) { emit(command, ""); }, entry->GetId());
+        }
+
+        if (popup.GetMenuItemCount() == 0)
+            return false;
+
+        const auto client_position = owner->ScreenToClient(wxPoint(screen_x, screen_y));
+        (void)owner->PopupMenu(&popup, client_position);
+        return true;
+    }
+
     /** @brief Replace visible rows with the Python service's filtered result snapshot. */
     void results(const Strings& labels, int index)
     {
@@ -515,10 +1147,26 @@ class Editor final : public wxEvtHandler
     }
 
     /** @brief Replace the detail text and available implementation/layout choices. */
-    void details(const std::string& text, const Strings& implementations, const Strings& layouts)
+    void details(const std::string& text, const Strings& implementations, const Strings& layouts,
+                 bool has_block, bool can_manage_profiles)
     {
         if (browser)
-            browser->details(text, implementations, layouts);
+            browser->details(implementations, layouts, has_block, can_manage_profiles);
+    }
+
+    void previews(const std::string& key, const Asset& symbol, const Assets& circuits,
+                  const Assets& boards, const std::string& text, bool reload)
+    {
+        if (browser && browser->alive()) {
+            if (key != browser->selected_key) {
+                if (browser->variants->GetCount())
+                    browser->variants->SetSelection(0);
+                if (browser->layouts->GetCount())
+                    browser->layouts->SetSelection(0);
+            }
+            browser->selected_key = key;
+            browser->preview->update(key, symbol, circuits, boards, text, reload);
+        }
     }
 
     // Only the child is ours. KiCad keeps the panel, its own grid and the
@@ -544,6 +1192,8 @@ class Editor final : public wxEvtHandler
     {
         if (!block)
             return;
+        if (!show)
+            clear_selection_properties(host, editor_frame);
         block->Show(show);
         auto* parent = block->GetParent();
         parent->Layout();
@@ -568,8 +1218,10 @@ class Editor final : public wxEvtHandler
     void render(const std::string& title, const std::vector<Field>& fields, const Values& values,
                 const Strings& info, const Choices& actions, bool editable)
     {
-        if (block)
+        if (block) {
+            show_selection_properties(host, editor_frame, title, info);
             block->render(title, fields, values, info, actions, editable);
+        }
     }
 
     void state(const std::string& text, bool dirty, bool busy)
@@ -585,28 +1237,28 @@ class Editor final : public wxEvtHandler
             block->set_values(values);
     }
 
-    void libraries(const Strings& paths)
+
+    std::optional<Values> form(const std::string& title, const std::string& intro,
+                               const std::vector<Field>& fields, const Values& initial,
+                               const std::string& accept)
     {
-        wxMenu popup;
-        popup.Append(wxID_ADD, "Add library...");
-        popup.Append(wxID_PREFERENCES, "Set default...");
-        popup.Append(wxID_REMOVE, "Remove library...")->Enable(paths.size() > 1);
-        int action = frame->GetPopupMenuSelectionFromUser(popup);
-        if (action == wxID_ADD) {
-            wxDirDialog directory(frame.get(), "Add block library");
-            if (directory.ShowModal() == wxID_OK)
-                send("add-library", directory.GetPath().ToStdString(wxConvUTF8));
-        } else if (action == wxID_PREFERENCES || action == wxID_REMOVE) {
-            bool remove = action == wxID_REMOVE;
-            wxArrayString choices;
-            for (const auto& path : paths)
-                choices.Add(wxString::FromUTF8(path));
-            wxSingleChoiceDialog dialog(frame.get(), remove ? "Unregister this folder without deleting its files"
-                                                          : "Choose the default folder for new blocks",
-                                        remove ? "Remove library" : "Set default library", choices);
-            if (dialog.ShowModal() == wxID_OK)
-                send(remove ? "remove-library" : "default-library", paths.at(dialog.GetSelection()));
-        }
+        return edit_form(frame.get(), title, intro, fields, initial, accept);
+    }
+
+    void report(const std::string& text, bool running)
+    {
+        if (activity)
+            activity->update(frame.get(), text, running);
+    }
+
+    std::string save_board(const std::string& path)
+    {
+        if (!frame)
+            return {};
+        wxFileName file(wxString::FromUTF8(path));
+        wxFileDialog save(frame.get(), "Save merged PCB copy", file.GetPath(), file.GetFullName(),
+                          "KiCad PCB (*.kicad_pcb)|*.kicad_pcb", wxFD_SAVE);
+        return save.ShowModal() == wxID_OK ? save.GetPath().ToStdString(wxConvUTF8) : "";
     }
 
     bool confirm(const std::string& prompt)
@@ -624,6 +1276,75 @@ class Editor final : public wxEvtHandler
         }
         wxDirDialog directory(frame.get(), "Select the folder for recursive ERC reports");
         return directory.ShowModal() == wxID_OK ? directory.GetPath().ToStdString(wxConvUTF8) : "";
+    }
+
+    /** @brief Choose an existing directory in a native dialog owned by this editor. */
+    std::string directory_dialog(const std::string& title, const std::string& initial)
+    {
+        if (!frame)
+            return {};
+        wxDirDialog dialog(
+            frame.get(), wxString::FromUTF8(title), wxString::FromUTF8(initial),
+            wxDD_DEFAULT_STYLE | wxDD_NEW_DIR_BUTTON
+        );
+        return dialog.ShowModal() == wxID_OK
+                   ? dialog.GetPath().ToStdString(wxConvUTF8)
+                   : std::string{};
+    }
+
+    /** @brief Ask for one short value using a parented native wxWidgets dialog. */
+    std::pair<bool, std::string> prompt(
+        const std::string& title, const std::string& message, const std::string& initial
+    )
+    {
+        if (!frame)
+            return {false, {}};
+        wxTextEntryDialog dialog(
+            frame.get(), wxString::FromUTF8(message), wxString::FromUTF8(title),
+            wxString::FromUTF8(initial)
+        );
+        if (dialog.ShowModal() != wxID_OK)
+            return {false, {}};
+        return {true, dialog.GetValue().ToStdString(wxConvUTF8)};
+    }
+
+    /** @brief Select an existing file in a native dialog owned by this editor. */
+    std::string file_dialog(
+        const std::string& title, const std::string& wildcard, const std::string& initial
+    )
+    {
+        if (!frame)
+            return {};
+        wxString directory;
+        wxString filename;
+        if (!initial.empty()) {
+            const wxFileName path(wxString::FromUTF8(initial));
+            if (path.IsOk()) {
+                directory = path.GetPath();
+                filename = path.GetFullName();
+            }
+        }
+        wxFileDialog dialog(
+            frame.get(), wxString::FromUTF8(title), directory, filename,
+            wxString::FromUTF8(wildcard), wxFD_OPEN | wxFD_FILE_MUST_EXIST
+        );
+        return dialog.ShowModal() == wxID_OK
+                   ? dialog.GetPath().ToStdString(wxConvUTF8)
+                   : std::string{};
+    }
+
+    /** @brief Display copied worker choices in an editor-owned native dialog. */
+    int choose(const std::string& title, const std::string& prompt, const Strings& choices)
+    {
+        if (!frame || choices.empty())
+            return -1;
+        wxArrayString labels;
+        for (const auto& choice : choices)
+            labels.Add(wxString::FromUTF8(choice));
+        wxSingleChoiceDialog dialog(frame.get(), wxString::FromUTF8(prompt),
+                                    wxString::FromUTF8(title), labels);
+        dialog.SetSelection(0);
+        return dialog.ShowModal() == wxID_OK ? dialog.GetSelection() : -1;
     }
 
     /** @brief Show one native error message owned by the active editor frame. */
@@ -647,6 +1368,14 @@ void kua_bind_plugin(py::module_& module)
     py::class_<Editor>(module, "Editor")
         .def(py::init<const py::function&, const std::vector<Command>&>())
         .def("show_browser", &Editor::show_browser)
+        .def("show_layout_manager", &Editor::show_layout_manager)
+        .def("layout_manager_rows", &Editor::layout_manager_rows)
+        .def("layout_manager_implementation", &Editor::layout_manager_implementation)
+        .def("close_layout_manager", &Editor::close_layout_manager)
+        .def("show_library_manager", &Editor::show_library_manager)
+        .def("library_manager_rows", &Editor::library_manager_rows)
+        .def("library_manager_selection", &Editor::library_manager_selection)
+        .def("close_library_manager", &Editor::close_library_manager)
         .def("clear_search", &Editor::clear_search)
         .def("attach", &Editor::attach)
         .def("visible", &Editor::visible)
@@ -655,12 +1384,20 @@ void kua_bind_plugin(py::module_& module)
         .def("state", &Editor::state)
         .def("values", &Editor::values)
         .def("set_values", &Editor::set_values)
-        .def("libraries", &Editor::libraries)
+        .def("form", &Editor::form)
+        .def("report", &Editor::report)
+        .def("save_board", &Editor::save_board)
         .def("confirm", &Editor::confirm)
         .def("output", &Editor::output)
+        .def("prompt", &Editor::prompt)
+        .def("directory_dialog", &Editor::directory_dialog)
+        .def("file_dialog", &Editor::file_dialog)
+        .def("choose", &Editor::choose)
         .def("selection", &Editor::selection)
+        .def("popup_context_menu", &Editor::popup_context_menu)
         .def("results", &Editor::results)
         .def("details", &Editor::details)
+        .def("previews", &Editor::previews)
         .def("error", &Editor::error)
         .def("close", &Editor::close);
 }

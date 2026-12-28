@@ -10,8 +10,13 @@
 #include <chrono>
 #include <cstdlib>
 #include <wx/srchctrl.h>
+#include <wx/listctrl.h>
+#include <wx/timer.h>
+#include <wx/uiaction.h>
 #include <algorithm>
+#include <cstdint>
 #include <iostream>
+#include <map>
 #include <string>
 
 class TestApp : public wxApp
@@ -32,11 +37,23 @@ wxFrame* frame;
 wxAuiManager* dock_manager;
 wxPanel* browser_panel;
 wxPanel* properties_panel;
+wxPropertyGrid* properties_grid{};
 constexpr uint64_t kProperties = 404;
+constexpr uint64_t kPropertiesGrid = 505;
+bool properties_category{};
+std::map<std::string, std::string> properties_values;
+std::map<std::string, bool> properties_read_only;
 KUA_UiSelectionEventCallback selection_callback{};
 void* selection_data{};
 bool selected{};
 
+wxPanel* canvas_panel;
+KUA_UiCanvasInputCallback canvas_input_callback{};
+std::int32_t canvas_event_callback_result{-2};
+void* canvas_input_user_data{};
+std::uint64_t canvas_subscription_count{};
+std::uint64_t canvas_unsubscription_count{};
+constexpr std::uint64_t kCanvasSubscription = 606;
 
 void check(bool ok, const char* message)
 {
@@ -46,6 +63,69 @@ void check(bool ok, const char* message)
     }
 }
 
+class PopupDismissTimer final : public wxTimer
+{
+  public:
+    bool start() { return StartOnce(150); }
+    bool fired() const { return m_fired; }
+    void stop() { Stop(); }
+
+    void Notify() override
+    {
+        ++m_attempts;
+        if (m_simulator.Char(WXK_ESCAPE))
+            m_fired = true;
+        if (m_attempts < 8)
+            StartOnce(100);
+    }
+
+  private:
+    wxUIActionSimulator m_simulator;
+    int m_attempts{};
+    bool m_fired{};
+};
+
+void on_canvas_right_up(wxMouseEvent& event)
+{
+    if (!canvas_panel || !canvas_input_callback) {
+        event.Skip();
+        return;
+    }
+
+    const wxPoint canvas_position = event.GetPosition();
+    const wxPoint screen_position = canvas_panel->ClientToScreen(canvas_position);
+    KUA_UiCanvasInputEvent snapshot{};
+    snapshot.event_kind = KUA_UI_CANVAS_RIGHT_UP;
+    snapshot.modifiers = KUA_UI_CANVAS_MOD_SHIFT;
+    snapshot.screen_x = screen_position.x;
+    snapshot.screen_y = screen_position.y;
+    snapshot.canvas_x = canvas_position.x;
+    snapshot.canvas_y = canvas_position.y;
+    canvas_event_callback_result = canvas_input_callback(kEditorHandle, &snapshot, canvas_input_user_data);
+    if (canvas_event_callback_result != 1)
+        event.Skip();
+}
+
+std::uint64_t subscribe_canvas_input(std::uint64_t editor_frame, KUA_UiCanvasInputCallback callback, void* user_data)
+{
+    if (editor_frame != kEditorHandle || !callback || !user_data || canvas_input_callback)
+        return 0;
+    canvas_input_callback = callback;
+    canvas_input_user_data = user_data;
+    ++canvas_subscription_count;
+    return kCanvasSubscription;
+}
+
+std::int32_t unsubscribe_canvas_input(std::uint64_t token)
+{
+    if (token != kCanvasSubscription || !canvas_input_callback)
+        return -1;
+    canvas_input_callback = nullptr;
+    canvas_input_user_data = nullptr;
+    ++canvas_unsubscription_count;
+    return 1;
+}
+
 int document(const std::string& value, char* out, uint32_t capacity)
 {
     if (out && capacity > value.size())
@@ -53,8 +133,185 @@ int document(const std::string& value, char* out, uint32_t capacity)
     return static_cast<int>(value.size());
 }
 
+
+
+
+uint64_t properties_panel_for(uint64_t editor_handle)
+{
+    return editor_handle == kEditorHandle && properties_panel ? kProperties : 0;
+}
+
+uint64_t properties_grid_for(uint64_t panel_handle)
+{
+    return panel_handle == kProperties && properties_grid ? kPropertiesGrid : 0;
+}
+
+int32_t properties_append_category(uint64_t grid, const char* label, const char* name)
+{
+    if (grid != kPropertiesGrid || !label || !name || std::string(name) != "kicad_blocks_selection" ||
+        properties_category)
+        return -1;
+    properties_category = true;
+    return 1;
+}
+
+int32_t properties_append_string(uint64_t grid, const char* category, const char* label, const char* name,
+                                 const char* value)
+{
+    if (grid != kPropertiesGrid || !category || !label || !name || !value ||
+        std::string(category) != "kicad_blocks_selection" || !properties_category)
+        return -1;
+    return properties_values.emplace(name, value).second ? 1 : -1;
+}
+
+int32_t properties_set_string(uint64_t grid, const char* name, const char* value)
+{
+    if (grid != kPropertiesGrid || !name || !value)
+        return -1;
+    const auto found = properties_values.find(name);
+    if (found == properties_values.end())
+        return -1;
+    found->second = value;
+    return 1;
+}
+
+int32_t properties_get_index(uint64_t grid, const char* name)
+{
+    if (grid != kPropertiesGrid || !name)
+        return -1;
+    if (properties_category && std::string(name) == "kicad_blocks_selection")
+        return 0;
+    int32_t index = 1;
+    for (const auto& [key, _value] : properties_values) {
+        if (key == name)
+            return index;
+        ++index;
+    }
+    return -1;
+}
+
+int32_t properties_set_read_only(uint64_t grid, const char* name, int32_t read_only)
+{
+    if (grid != kPropertiesGrid || !name || properties_values.find(name) == properties_values.end())
+        return -1;
+    properties_read_only[name] = read_only != 0;
+    return 1;
+}
+
+int32_t properties_delete(uint64_t grid, const char* name)
+{
+    if (grid != kPropertiesGrid || !name)
+        return -1;
+    if (std::string(name) == "kicad_blocks_selection") {
+        if (!properties_category)
+            return 0;
+        properties_category = false;
+        properties_values.clear();
+        properties_read_only.clear();
+        return 1;
+    }
+    const auto found = properties_values.find(name);
+    if (found == properties_values.end())
+        return 0;
+    properties_read_only.erase(name);
+    properties_values.erase(found);
+    return 1;
+}
+
+int32_t builtin_field_value(uint64_t editor_handle, const char* document_uuid, const char* sheet_path,
+                            const char* item_uuid, uint32_t field_kind, int32_t* field_found, char* buffer,
+                            uint32_t capacity)
+{
+    if (editor_handle != kEditorHandle || !document_uuid || !sheet_path || !item_uuid || !field_found ||
+        std::string(document_uuid) != "project" || std::string(sheet_path) != "/root" ||
+        std::string(item_uuid) != "x1")
+        return -1;
+    if (!selected) {
+        *field_found = 0;
+        return 0;
+    }
+    std::string value;
+    switch (field_kind) {
+    case KUA_UI_DOCUMENT_FIELD_REFERENCE:
+        value = "X1";
+        break;
+    case KUA_UI_DOCUMENT_FIELD_VALUE:
+        value = "Buck Converter";
+        break;
+    case KUA_UI_DOCUMENT_FIELD_FOOTPRINT:
+        value = "Package_SO:SOIC-8";
+        break;
+    case KUA_UI_DOCUMENT_FIELD_DATASHEET:
+        value = "https://example.test/datasheet.pdf";
+        break;
+    case KUA_UI_DOCUMENT_FIELD_DESCRIPTION:
+        value = "Functional block controller";
+        break;
+    default:
+        return -1;
+    }
+    *field_found = 1;
+    if (buffer) {
+        if (capacity == 0 || document(value, buffer, capacity) >= static_cast<int>(capacity))
+            return -1;
+    }
+    return static_cast<int32_t>(value.size());
+}
+
+// A test double for the opaque preview table. This exercises the packaged
+// extension's routing and lifetime only. GAL drawing belongs to KUA's live test.
+std::map<uint64_t, wxPanel*> previews;
+std::map<uint64_t, int> loads;
+double scale = 1;
+bool reject_board = false;
+constexpr uint64_t preview_base = 1000;
+
+KUA_PreviewApi preview_api()
+{
+    KUA_PreviewApi api{};
+    api.ui_preview_create = [](uint64_t editor, uint64_t parent, uint32_t kind, const KUA_PreviewOptions*,
+                               uint64_t* token, uint64_t* window) {
+        check(editor == kEditorHandle && parent == kPanelHandle && !previews.count(kind), "Wrong preview owner");
+        *token = kind;
+        *window = preview_base + kind;
+        previews[kind] = new wxPanel(browser_panel);
+        return 1;
+    };
+    api.ui_preview_load_symbol = [](uint64_t token, const char* library, const char* name, int32_t, uint32_t) {
+        check(token == KUA_PREVIEW_SYMBOL && wxString::FromUTF8(library).EndsWith(".kicad_sym") &&
+                  name && *name, "Wrong symbol source");
+        ++loads[token];
+        return 1;
+    };
+    api.ui_preview_load_schematic = [](uint64_t token, const char*, const char* file) {
+        check(token == KUA_PREVIEW_SCHEMATIC && wxString::FromUTF8(file).EndsWith(".kicad_sch"),
+              "Wrong schematic source");
+        ++loads[token];
+        return 1;
+    };
+    api.ui_preview_load_pcb_layout = [](uint64_t token, const char*, const char* file) {
+        check(token == KUA_PREVIEW_PCB_LAYOUT && wxString::FromUTF8(file).EndsWith(".kicad_pcb"),
+              "Wrong board source");
+        ++loads[token];
+        return reject_board ? -1 : 1;
+    };
+    api.ui_preview_destroy = [](uint64_t token) {
+        check(previews.count(token) == 1, "Double preview destruction");
+        previews[token]->Destroy();
+        previews.erase(token);
+        return 1;
+    };
+    api.ui_preview_refresh = [](uint64_t) { return 1; };
+    api.ui_preview_fit = [](uint64_t) { scale = 1; return 1; };
+    api.ui_preview_get_viewport = [](uint64_t, KUA_PreviewViewport* value) { value->scale = scale; return 1; };
+    api.ui_preview_set_viewport = [](uint64_t, const KUA_PreviewViewport* value) { scale = value->scale; return 1; };
+    return api;
+}
+
 void* native_window(uint64_t token)
 {
+    if (token >= preview_base && previews.count(token - preview_base))
+        return previews.at(token - preview_base);
     if (token == kProperties)
         return properties_panel;
     if (token == kEditorHandle)
@@ -177,15 +434,18 @@ void probe(const char* path)
         return document("/root", out, n);
     };
     editor.ui_selection_get_count = [](uint64_t) { return selected ? 1 : 0; };
-    editor.ui_selection_get_item_identity = [](uint64_t, uint32_t, char* id, uint32_t ni,
+    editor.ui_selection_get_item_identity = [](uint64_t, uint32_t index, char* id, uint32_t ni,
                                              char* kind, uint32_t nk, char* doc, uint32_t nd,
                                              char* sheet, uint32_t ns) {
+        if (!selected || index != 0)
+            return -1;
         document("x1", id, ni);
         document("SCH_SYMBOL", kind, nk);
         document("project", doc, nd);
         document("/root", sheet, ns);
         return 1;
     };
+    editor.ui_document_get_builtin_field_value = builtin_field_value;
     editor.ui_schematic_read_symbol = [](uint64_t, const char*, const char*, const char* uuid,
                                         KUA_SchematicSymbolVisitor visit, void* context) -> int32_t {
         if (std::string(uuid) != "x1")
@@ -206,20 +466,33 @@ void probe(const char* path)
     };
     editor.ui_selection_unobserve = [](uint64_t) { selection_callback = nullptr; return 1; };
     KUA_PropertiesApi properties{};
-    properties.ui_properties_get_panel = [](uint64_t) { return kProperties; };
+    properties.ui_properties_get_panel = properties_panel_for;
+    properties.ui_properties_get_grid = properties_grid_for;
+    properties.ui_property_grid_append_category = properties_append_category;
+    properties.ui_property_grid_append_string_in_category = properties_append_string;
+    properties.ui_property_grid_set_string = properties_set_string;
+    properties.ui_property_grid_get_property_index = properties_get_index;
+    properties.ui_property_grid_set_read_only = properties_set_read_only;
+    properties.ui_property_grid_delete = properties_delete;
     KUA_DockingApi docking{};
     docking.ui_aui_get_manager = aui_manager_for;
     docking.ui_aui_add_pane = aui_add_pane;
     docking.ui_aui_detach_pane = aui_detach_pane;
     docking.ui_aui_pane_show = aui_show_pane;
     docking.ui_aui_update = aui_update;
+    KUA_GraphicsApi graphics{};
+    graphics.ui_canvas_input_subscribe = subscribe_canvas_input;
+    graphics.ui_canvas_input_unsubscribe = unsubscribe_canvas_input;
     KUA_HostApi host{};
     host.abi_version = KUA_EXTENSION_ABI_V1;
     host.core = &core;
     host.windows = &windows;
     host.editor = &editor;
     host.properties = &properties;
+    auto preview = preview_api();
+    host.previews = &preview;
     host.docking = &docking;
+    host.graphics = &graphics;
     host.editor_kind = KUA_EDITOR_SCHEMATIC;
     NativeModule module(path);
     auto getter = reinterpret_cast<KUA_GetExtensionApi>(module.symbol("KUA_GetExtension"));
@@ -231,6 +504,31 @@ void probe(const char* path)
     const KUA_EditorContext context{KUA_EDITOR_SCHEMATIC, kEditorHandle};
     auto* bar = frame->GetMenuBar();
     plugin.editor(plugin.instance, &context);
+    check(canvas_subscription_count == 1 && canvas_input_callback,
+          "Blocks did not subscribe to native canvas input");
+    KUA_UiCanvasInputEvent unhandled_event{};
+    unhandled_event.event_kind = KUA_UI_CANVAS_RIGHT_DOWN;
+    check(canvas_input_callback(kEditorHandle, &unhandled_event, canvas_input_user_data) == 0,
+          "Blocks consumed a canvas event that should pass through");
+
+    // Exercise the real wxPopupMenu nested event loop through the KUA callback,
+    // embedded Python hook and pybind11 Editor binding. Escape dismisses the
+    // popup without dispatching a document-changing command.
+    // Route a real wx mouse event through the child window's event table. The
+    // test event handler creates the same short-lived KUA input snapshot that
+    // the native canvas host supplies, then calls the packaged Python hook.
+    canvas_event_callback_result = -2;
+    PopupDismissTimer popup_dismissal;
+    check(popup_dismissal.start(), "Could not schedule native popup dismissal");
+    wxMouseEvent popup_event(wxEVT_RIGHT_UP);
+    popup_event.SetEventObject(canvas_panel);
+    popup_event.SetPosition(wxPoint(160, 120));
+    canvas_panel->ProcessWindowEvent(popup_event);
+    popup_dismissal.stop();
+    check(canvas_event_callback_result == 1,
+          "Blocks did not consume the wx right-up event after opening its popup");
+    check(popup_dismissal.fired(), "The native Blocks wxPopupMenu was not opened and dismissed");
+
     check(bar->GetMenuCount() == 1, "Missing menu");
     auto* menu = bar->GetMenu(0);
     int id = menu->FindItem("Browse and place blocks");
@@ -273,17 +571,123 @@ void probe(const char* path)
             search = ctrl;
     }
     check(search && records && records->GetCount() == 2, "Library did not load");
+    auto choose = [&](const char* name, int index) {
+        auto* choice = wxDynamicCast(wxWindow::FindWindowByName(name, panel), wxChoice);
+        check(choice && choice->IsEnabled(), "Missing preview selector");
+        choice->SetSelection(index);
+        wxCommandEvent event(wxEVT_CHOICE, choice->GetId());
+        event.SetEventObject(choice);
+        choice->GetEventHandler()->ProcessEvent(event);
+    };
+    auto camera = [&](const char* name) {
+        auto* button = wxWindow::FindWindowByName(name, panel);
+        check(button && button->IsEnabled(), "Missing preview camera control");
+        wxCommandEvent event(wxEVT_BUTTON, button->GetId());
+        event.SetEventObject(button);
+        button->GetEventHandler()->ProcessEvent(event);
+    };
+    const int initial_loads = loads[KUA_PREVIEW_SYMBOL];
+    check(initial_loads > 0 && previews.size() == 1, "Facade did not load lazily");
+    choose("kicad.blocks.variant", 0);
+    check(loads[KUA_PREVIEW_SCHEMATIC] == 1, "Schematic did not load");
+    camera("Zoom in");
+    check(scale == 1.25, "Preview zoom was not forwarded");
+    camera("Fit preview");
+    check(scale == 1, "Preview fit was not forwarded");
+    reject_board = true;
+    choose("kicad.blocks.layout", 0);
+    check(!previews.count(KUA_PREVIEW_PCB_LAYOUT) && !previews.at(KUA_PREVIEW_SCHEMATIC)->IsShown(),
+          "Failed load left stale graphics visible");
+    reject_board = false;
+    choose("kicad.blocks.preview", 2);
+    check(loads[KUA_PREVIEW_PCB_LAYOUT] == 2 && previews.size() == 3, "PCB retry failed");
+    choose("kicad.blocks.preview", 0);
+    check(loads[KUA_PREVIEW_SYMBOL] == initial_loads, "Camera lost on view switch");
     search->SetValue("signal");
     wxYield();
     check(records->GetCount() == 1 && records->GetString(0).StartsWith("Signal Driver"), "Search failed");
     search->SetValue("absent");
     auto* place = wxWindow::FindWindowByLabel("Place block", panel);
     check(records->IsEmpty() && place && !place->IsEnabled(), "Stale selection");
+    check(previews.empty(), "Filter retained a stale preview");
     search->Clear();
     wxYield();
+    choose("kicad.blocks.preview", 3);  // Never capture a simulated drawing.
+    auto* implementations = wxWindow::FindWindowByName("kicad.blocks.manage-implementations", panel);
+    check(implementations && implementations->IsEnabled(),
+          "Missing native implementation manager button");
+    auto* layout_manager_button = wxWindow::FindWindowByName("kicad.blocks.manage-layouts", panel);
+    check(layout_manager_button && layout_manager_button->IsEnabled(),
+          "Missing native PCB layout manager button");
+    auto* profile_manager_button =
+        wxWindow::FindWindowByName("kicad.blocks.manage-profiles", panel);
+    check(profile_manager_button && profile_manager_button->IsEnabled(),
+          "Missing native Profiles manager button");
+    wxCommandEvent open_layout_manager(wxEVT_BUTTON, layout_manager_button->GetId());
+    layout_manager_button->GetEventHandler()->ProcessEvent(open_layout_manager);
+    wxYield();
+    auto* layout_dialog = wxWindow::FindWindowByName("kicad.blocks.layout-manager", frame);
+    auto* layout_rows = wxDynamicCast(
+        wxWindow::FindWindowByName("kicad.blocks.layout-manager.rows", layout_dialog),
+        wxListCtrl
+    );
+    wxListItem layout_column;
+    const bool has_three_columns =
+        layout_rows &&
+        layout_rows->GetColumn(0, layout_column) &&
+        layout_rows->GetColumn(1, layout_column) &&
+        layout_rows->GetColumn(2, layout_column);
+    check(layout_dialog && layout_dialog->IsShown() && has_three_columns,
+          "Native PCB layout manager did not display its report-mode table");
+    check(wxWindow::FindWindowByName("kicad.blocks.layout-manager.add", layout_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.layout-manager.remove", layout_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.layout-manager.default", layout_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.layout-manager.assign", layout_dialog),
+          "Native PCB layout manager is missing an editing action");
+    auto* layout_close = wxWindow::FindWindowByName("kicad.blocks.layout-manager.close", layout_dialog);
+    check(layout_close != nullptr, "Native PCB layout manager is missing Close");
+    wxCommandEvent close_layout_manager(wxEVT_BUTTON, layout_close->GetId());
+    layout_close->GetEventHandler()->ProcessEvent(close_layout_manager);
+    wxYield();
+    check(!layout_dialog->IsShown(), "Native PCB layout manager did not hide on Close");
+
+    auto* library_button = wxWindow::FindWindowByName("kicad.blocks.manage-libraries", panel);
+    check(library_button && library_button->IsEnabled(), "Missing native library manager button");
+    wxCommandEvent open_library_manager(wxEVT_BUTTON, library_button->GetId());
+    library_button->GetEventHandler()->ProcessEvent(open_library_manager);
+    wxYield();
+    auto* library_dialog = wxWindow::FindWindowByName("kicad.blocks.library-manager", frame);
+    auto* library_rows = wxDynamicCast(
+        wxWindow::FindWindowByName("kicad.blocks.library-manager.rows", library_dialog),
+        wxListCtrl
+    );
+    wxListItem library_column;
+    const bool has_four_columns =
+        library_rows &&
+        library_rows->GetColumn(0, library_column) &&
+        library_rows->GetColumn(1, library_column) &&
+        library_rows->GetColumn(2, library_column) &&
+        library_rows->GetColumn(3, library_column);
+    check(library_dialog && library_dialog->IsShown() && has_four_columns &&
+              library_rows->GetItemCount() >= 1,
+          "Native library manager did not display registered folders in a four-column table");
+    check(wxWindow::FindWindowByName("kicad.blocks.library-manager.add", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.create", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.change", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.unregister", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.default", library_dialog),
+          "Native library manager is missing a repository action");
+    auto* library_close = wxWindow::FindWindowByName("kicad.blocks.library-manager.close", library_dialog);
+    check(library_close != nullptr, "Native library manager is missing Close");
+    wxCommandEvent close_library_manager(wxEVT_BUTTON, library_close->GetId());
+    library_close->GetEventHandler()->ProcessEvent(close_library_manager);
+    wxYield();
+    check(!library_dialog->IsShown(), "Native library manager did not hide on Close");
+
     properties_panel = new wxPanel(frame);
     auto* layout = new wxBoxSizer(wxVERTICAL);
     auto* grid = new wxPropertyGrid(properties_panel, wxID_ANY);
+    properties_grid = grid;
     grid->Append(new wxPropertyCategory("Symbol"));
     grid->Append(new wxStringProperty("Reference", wxPG_LABEL, "X1"));
     grid->Append(new wxStringProperty("Value", wxPG_LABEL, "Buck Converter"));
@@ -308,6 +712,14 @@ void probe(const char* path)
     notify(true);
     auto find = [](const char* name) { return wxWindow::FindWindowByName(name, properties_panel); };
     wait_for([&] { return find("KB_PARAM_OUTPUT_VOLTAGE") != nullptr; }, "No live Properties fields");
+    check(properties_category && properties_values.size() == 3 && properties_read_only.size() == 3 &&
+              properties_values["kicad_blocks_instance"].find("X1") != std::string::npos &&
+              properties_values["kicad_blocks_revision"].find("Version") == 0 &&
+              !properties_values["kicad_blocks_implementation"].empty(),
+          "Block Properties were not resolved from the selected instance");
+    check(std::all_of(properties_read_only.begin(), properties_read_only.end(),
+                      [](const auto& item) { return item.second; }),
+          "Native Properties selection rows were not all read-only");
     auto* block = find("kicad.blocks.instance");
     check(block && block->IsShown() && block->GetParent() == properties_panel &&
           grid->GetParent() == properties_panel, "Properties parent was replaced");
@@ -347,6 +759,7 @@ void probe(const char* path)
     }, "Saved values did not reload");
     notify(false);
     check(!block->IsShown() && grid->IsShown(), "Deselection left a stale form");
+    check(!properties_category && properties_values.empty(), "Unrelated Properties contain stale block data");
     dock_manager->DetachPane(properties_panel);
     properties_panel->Hide();
     dock_manager->Update();
@@ -356,6 +769,11 @@ void probe(const char* path)
     plugin.editor(plugin.instance, nullptr);
     wxYield();
     check(!find("kicad.blocks.instance") && !selection_callback, "Properties survived reset");
+    check(!properties_category && properties_values.empty() && properties_read_only.empty(),
+          "Selection Properties rows survived editor reset");
+    check(canvas_unsubscription_count == 1 && !canvas_input_callback,
+          "Canvas input subscription survived editor reset");
+    check(previews.empty(), "Preview survived reset");
     check(bar->GetMenuCount() == 0, "Menu survived reset");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane remained attached after editor reset");
     check(wxWindow::FindWindowByName("kicad.blocks.library", frame) == nullptr,
@@ -363,6 +781,9 @@ void probe(const char* path)
 
     plugin.editor(plugin.instance, &context);
     wxYield();
+    check(!properties_category && properties_values.empty(), "Unrelated Properties contain stale block data");
+    check(canvas_subscription_count == 2 && canvas_input_callback,
+          "Canvas input subscription was not recreated after editor reset");
     check(bar->GetMenuCount() == 1, "Menu was not recreated after editor reset");
     auto* recreated_menu = bar->GetMenu(0);
     const int recreated_id = recreated_menu->FindItem("Browse and place blocks");
@@ -378,6 +799,10 @@ void probe(const char* path)
 
     plugin.shutdown(plugin.instance);
     wxYield();
+    check(!properties_category && properties_values.empty() && properties_read_only.empty(),
+          "Selection Properties rows survived extension shutdown");
+    check(canvas_unsubscription_count == 2 && !canvas_input_callback,
+          "Canvas input subscription survived extension shutdown");
     check(bar->GetMenuCount() == 0, "Menu survived shutdown");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane survived extension shutdown");
 }
@@ -389,8 +814,12 @@ int main(int argc, char** argv)
     check(argc == 2 && wxEntryStart(argc, argv) && wxTheApp->CallOnInit(), "Cannot start wxWidgets");
     wxInitAllImageHandlers();
     frame = new wxFrame(nullptr, wxID_ANY, "Test editor");
+    frame->SetSize(wxSize(900, 600));
     frame->SetMenuBar(new wxMenuBar);
     frame->SetClientSize(990, 640);
+    canvas_panel = new wxPanel(frame, wxID_ANY);
+    canvas_panel->SetSize(frame->GetClientSize());
+    canvas_panel->Bind(wxEVT_RIGHT_UP, on_canvas_right_up);
     dock_manager = new wxAuiManager(frame);
     dock_manager->SetManagedWindow(frame);
     frame->Show();

@@ -1845,7 +1845,8 @@ def _selected_sheet_symbol_source(
 def _create_and_place(
     root, schematic, kicad, project_dir, parent,
     editor_window_id: str | None = None,
-) -> None:
+    *, review_only=False, creation=None,
+) -> dict | None:
     """Create a reusable block from the current Eeschema source selection.
 
     Source mode is determined from the active editor selection:
@@ -1979,6 +1980,27 @@ def _create_and_place(
             name = f"{base_name} ({suffix})"
             suffix += 1
         description = ""
+        options = {}
+        if review_only or creation is not None:
+            from .extraction import extract_hierarchical_pins
+            from .model import sha256_file
+            from .sexpr import parse_sexpr
+
+            pins = extract_hierarchical_pins(parse_sexpr(source_sheet.read_text(encoding="utf-8")))
+            source = {
+                "kind": source_kind, "file": source_display_name, "sheet": str(source_sheet_uuid),
+                "hash": sha256_file(source_sheet),
+                "pins": [pin.as_manifest(i) for i, pin in enumerate(pins, 1)],
+            }
+            if review_only:
+                return {"source": source, "name": name}
+            if source != creation["source"]:
+                raise ValueError("The reviewed schematic source changed. Start Create Block again.")
+            name = creation["name"].strip()
+            if not name or name.casefold() in existing_names:
+                raise ValueError("Choose a nonempty, unused block name in the destination library.")
+            description = creation["description"].strip()
+            options = {"parameters": creation["parameters"], "profiles": creation["profiles"]}
 
         # Registration can fail after the block has been written (for example, if
         # the existing project's sym-lib-table is malformed). Snapshot the two
@@ -1999,6 +2021,7 @@ def _create_and_place(
             source_project_name=Path(project_dir).name,
             source_sheet_uuid=source_sheet_uuid,
             description=description,
+            **options,
         )
     finally:
         if selection_source_directory is not None:
@@ -2054,6 +2077,10 @@ def _create_and_place(
         "implementation's hierarchical labels change, Publish synchronizes "
         "facade pin names and electrical types automatically."
         + (f"\\n\\nLibrary reload note: {_LAST_LIBRARY_RELOAD_WARNING}" if _LAST_LIBRARY_RELOAD_WARNING else ""))
+
+
+    if creation is not None:
+        return {"created": str(record.path), "message": f"Created {name} in {record.path.parent}."}
 
 
 def _ensure_project_facade_catalog(
@@ -2188,6 +2215,59 @@ def _apply_facade_pin_geometry(
         "length": str(length_node[1]),
         "sha256": sha256_file(target),
     }
+
+
+def _facade_pin_geometry_rows(catalog_path: str | Path, symbol_name: str):
+    """Read editable geometry rows and the catalog digest for one facade symbol."""
+
+    from .repository import _named_symbol_node, sha256_file
+    from .sexpr import _all, _direct, _head, parse_sexpr
+
+    target = Path(catalog_path).expanduser().resolve()
+    if not target.is_file():
+        raise FileNotFoundError(f"The project facade catalog is missing: {target}")
+    symbol_name = str(symbol_name or "").strip()
+    if not symbol_name or any(char.isspace() for char in symbol_name):
+        raise ValueError("The selected block has an invalid library symbol identifier.")
+
+    document = parse_sexpr(target.read_text(encoding="utf-8"))
+    symbol = _named_symbol_node(document, symbol_name, target)
+    pin_units = [
+        child for child in symbol[1:]
+        if _head(child) == "symbol" and len(child) >= 2
+        and str(child[1]).startswith(symbol_name + "_")
+    ]
+    rows = []
+    for unit in pin_units:
+        unit_name = str(unit[1])
+        for pin_index, pin in enumerate(_all(unit, "pin")):
+            name_node = _direct(pin, "name")
+            number_node = _direct(pin, "number")
+            at_node = _direct(pin, "at")
+            length_node = _direct(pin, "length")
+            if (
+                name_node is None or len(name_node) < 2
+                or number_node is None or len(number_node) < 2
+                or at_node is None or len(at_node) < 4
+                or length_node is None or len(length_node) < 2
+            ):
+                raise ValueError(
+                    f"Facade pin {unit_name}[{pin_index}] has an incomplete geometry definition."
+                )
+            rows.append({
+                "unit": unit_name,
+                "index": pin_index,
+                "name": str(name_node[1]),
+                "number": str(number_node[1]),
+                "electrical_type": str(pin[1]),
+                "x": str(at_node[1]),
+                "y": str(at_node[2]),
+                "angle": str(at_node[3]),
+                "length": str(length_node[1]),
+            })
+    if not rows:
+        raise ValueError(f"The facade {symbol_name!r} contains no editable pins.")
+    return rows, sha256_file(target)
 
 
 def _edit_facade_symbol(
@@ -3441,6 +3521,158 @@ def _save_block_variants(
         (block_path / filename).unlink(missing_ok=True)
 
 
+def _save_block_parameters(
+    record,
+    parameters: list[dict],
+    *,
+    expected_revision: str | None = None,
+    expected_block_id: str | None = None,
+    expected_version: int | None = None,
+):
+    """Validate and atomically save typed parameter declarations.
+
+    Existing profiles are normalized against the proposed schema before the
+    write. Removing or changing a parameter therefore cannot leave a profile
+    with an unknown key or an invalid typed override.
+    """
+    from .model import normalize_parameters, normalize_profiles
+    from .repository import (
+        MANIFEST_NAME,
+        _record,
+        atomic_write,
+        read_manifest,
+        refresh_library_block,
+    )
+
+    block_path = Path(record.path).resolve()
+    manifest = read_manifest(block_path)
+
+    def verify_expected_identity(current):
+        if expected_block_id is not None and current.get("block_id") != expected_block_id:
+            raise RuntimeError(
+                "The managed block identity changed. Close and reopen the Parameters manager."
+            )
+        if expected_revision is not None and current.get("revision") != expected_revision:
+            raise RuntimeError(
+                "The block assets changed while the Parameters manager was open. "
+                "Close and reopen it before making more changes."
+            )
+        if expected_version is not None and current.get("version") != expected_version:
+            raise RuntimeError(
+                "The block metadata changed while the Parameters manager was open. "
+                "Close and reopen it before making more changes."
+            )
+
+    verify_expected_identity(manifest)
+    normalized = normalize_parameters(parameters)
+    from .model import slugify
+    layouts = [dict(item) for item in _layout_choices(record)]
+    for item in layouts:
+        item["id"] = str(
+            item.get("id")
+            or slugify(str(item.get("name") or Path(str(item.get("file") or "")).stem))
+        ).casefold()
+    profiles = normalize_profiles(
+        manifest.get("profiles", []),
+        normalized,
+        manifest.get("variants", []),
+        layouts,
+        default_layout=manifest.get("default_layout"),
+    )
+    verify_expected_identity(read_manifest(block_path))
+    manifest["parameters"] = normalized
+    manifest["profiles"] = profiles
+    atomic_write(
+        block_path / MANIFEST_NAME,
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+    )
+    updated = _record(block_path)
+    result = refresh_library_block(updated)
+    if not result.get("changed"):
+        manifest = read_manifest(block_path)
+        manifest["version"] = int(manifest.get("version", 1)) + 1
+        atomic_write(
+            block_path / MANIFEST_NAME,
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+        )
+    return _record(block_path)
+
+
+def _save_block_profiles(
+    record,
+    profiles: list[dict],
+    *,
+    expected_revision: str | None = None,
+    expected_block_id: str | None = None,
+    expected_version: int | None = None,
+):
+    """Validate and atomically save profile definitions without changing block assets.
+
+    The expected identity is checked both before validation and immediately
+    before manifest replacement so a native modal editor cannot overwrite a
+    concurrent library update.
+    """
+    from .model import normalize_profiles
+    from .repository import (
+        MANIFEST_NAME,
+        _record,
+        atomic_write,
+        read_manifest,
+        refresh_library_block,
+    )
+
+    block_path = Path(record.path).resolve()
+    manifest = read_manifest(block_path)
+
+    def verify_expected_identity(current):
+        if expected_block_id is not None and current.get("block_id") != expected_block_id:
+            raise RuntimeError(
+                "The managed block identity changed. Close and reopen the Profiles manager."
+            )
+        if expected_revision is not None and current.get("revision") != expected_revision:
+            raise RuntimeError(
+                "The block assets changed while the Profiles manager was open. "
+                "Close and reopen it before making more changes."
+            )
+        if expected_version is not None and current.get("version") != expected_version:
+            raise RuntimeError(
+                "The block metadata changed while the Profiles manager was open. "
+                "Close and reopen it before making more changes."
+            )
+
+    verify_expected_identity(manifest)
+    from .model import slugify
+    layouts = [dict(item) for item in _layout_choices(record)]
+    for item in layouts:
+        item["id"] = str(
+            item.get("id")
+            or slugify(str(item.get("name") or Path(str(item.get("file") or "")).stem))
+        ).casefold()
+    normalized = normalize_profiles(
+        profiles,
+        manifest.get("parameters", []),
+        manifest.get("variants", []),
+        layouts,
+        default_layout=manifest.get("default_layout"),
+    )
+    verify_expected_identity(read_manifest(block_path))
+    manifest["profiles"] = normalized
+    atomic_write(
+        block_path / MANIFEST_NAME,
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+    )
+    updated = _record(block_path)
+    result = refresh_library_block(updated)
+    if not result.get("changed"):
+        manifest = read_manifest(block_path)
+        manifest["version"] = int(manifest.get("version", 1)) + 1
+        atomic_write(
+            block_path / MANIFEST_NAME,
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+        )
+    return _record(block_path)
+
+
 def _save_block_layouts(
     record,
     layouts: list[dict],
@@ -3448,6 +3680,8 @@ def _save_block_layouts(
     default_layout_id: str | None,
     variant_layouts: dict[str, str] | None = None,
     layout_implementations: dict[str, list[str]] | None = None,
+    expected_revision: str | None = None,
+    expected_block_id: str | None = None,
 ):
     """Copy PCB assets and atomically save non-empty implementation associations."""
     import shutil
@@ -3463,6 +3697,19 @@ def _save_block_layouts(
 
     block_path = Path(record.path).resolve()
     manifest = read_manifest(block_path)
+
+    def verify_expected_identity(current):
+        if expected_block_id is not None and current.get("block_id") != expected_block_id:
+            raise RuntimeError(
+                "The managed block identity changed. Close and reopen the PCB layout manager."
+            )
+        if expected_revision is not None and current.get("revision") != expected_revision:
+            raise RuntimeError(
+                "The block changed while the PCB layout manager was open. "
+                "Close and reopen it before making more changes."
+            )
+
+    verify_expected_identity(manifest)
     previous = list(manifest.get("layouts", []))
     previous_files = {
         str(name)
@@ -3662,6 +3909,16 @@ def _save_block_layouts(
     for name in sorted(added_files):
         if name not in manifest["files"]:
             manifest["files"].append(name)
+    if expected_revision is not None or expected_block_id is not None:
+        try:
+            # Modal native prompts may remain open while another editor or
+            # process changes the same block. Recheck after asset copies and
+            # immediately before the atomic manifest replacement.
+            verify_expected_identity(read_manifest(block_path))
+        except Exception:
+            for copied in copied_paths:
+                copied.unlink(missing_ok=True)
+            raise
     atomic_write(
         block_path / MANIFEST_NAME,
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
@@ -6873,8 +7130,8 @@ def action_groups():
                     "configure",
                 ),
                 (
-                    "Edit facade symbol",
-                    "Open Symbol Editor for a selected library block.",
+                    "Edit facade pin geometry",
+                    "Edit only the generated facade pin positions, angles and lengths in this project's symbol catalog.",
                     "edit-facade",
                     "facade",
                 ),
