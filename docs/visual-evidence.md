@@ -2,7 +2,7 @@
 
 This gallery deliberately separates current KUA-native evidence from screenshots of the retired Tk compatibility interface. Historical images are retained to document earlier workflows and test fixtures; they are **not** screenshots of the current production UI and do not imply that a corresponding native workflow is available.
 
-The standalone wx test uses the packaged extension and a test editor. Its screenshot shows **Details**. The test drives preview requests against a substitute service, including load failure, retry, Fit, zoom and cleanup. It cannot verify GAL drawing in KiCad. Use the [matching build](getting-started.md#enable-native-previews) for live checks.
+The standalone wx test uses the packaged extension and a test editor. Its screenshots show **Details**, Properties and the native library managers. The test drives preview requests against a substitute service, including load failure, retry, Fit, zoom and cleanup. It cannot verify GAL drawing in KiCad. Use the [matching build](getting-started.md#enable-native-previews) for live checks.
 
 ## Live GAL preview check
 
@@ -16,7 +16,9 @@ Select a placed instance to edit it in **Properties → Block**. The editor belo
 
 ![Eeschema displaying symbol properties and a Block draft beside the docked schematic preview](live-kicad/schematic-editor.png)
 
-These images come directly from [KUA run 52505461975](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/52505461975/job/162437818540) on Linux x86_64 under Xvfb with [Blocks 6c559da5](https://github.com/Uhrendoktor/kicad-blocks/commit/6c559da551a48bc1f88e165dabf79d0500da2e3d) and [KUA 41aebd12](https://github.com/Uhrendoktor/kicad-unstable-api/commit/41aebd129755032fd934ee3a5e449f26efdf0f58). The [original gallery and log](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/52505461975/artifacts/18138397794) include the editor, dock, canvas and Properties pane for each view.
+See the complete dock for the [facade](live-kicad/facade-dock.png), [schematic with its sheet picker and Open schematic button](live-kicad/schematic-dock.png) and [board with the Open PCB button](live-kicad/pcb-dock.png).
+
+These images come from [KUA run 52602733873](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/52602733873/job/162772534093) on Linux x86_64 under Xvfb with [Blocks 76189e22](https://github.com/Uhrendoktor/kicad-blocks/commit/76189e229d6711e54933142b7403fba189346d34) and [KUA 511f3d69](https://github.com/Uhrendoktor/kicad-unstable-api/commit/511f3d69b2789c47842680bfca7566086f98b703). The [original gallery and log](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/52602733873/artifacts/18178614088) include the editor, dock, canvas and Properties pane for each view.
 
 The exact-source job builds the optional test module with `BLOCKS_LIVE_CAPTURE=ON` and stages the production extension and both proxies in a disposable KiCad install. It validates the one-instance fixture with KiCad CLI, selects X1 through KUA and opens the dock through the Eeschema menu. An independent process captures each settled view from the private display and rejects blank or repeated drawings. Applying changes to a saved project is a separate IPC test.
 
@@ -25,6 +27,15 @@ The exact-source job builds the optional test module with `BLOCKS_LIVE_CAPTURE=O
 | View | Light | Dark |
 | --- | --- | --- |
 | Native Blocks browser and placement actions | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark.png) |
+| Narrow dock and instance Properties | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-narrow.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-narrow.png) |
+| Applied values, pins and source files | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-source.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-source.png) |
+| Full block details and selection IDs | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-details.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-details.png) |
+| Library tools block chooser | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-picker.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-picker.png) |
+| Base schematic and implementation actions | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-implementations.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-implementations.png) |
+| Parameter declarations | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-parameters.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-parameters.png) |
+| Configuration profiles | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-profiles.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-profiles.png) |
+| PCB layouts and implementation assignment | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-layouts.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-layouts.png) |
+| Registered library folders | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-libraries.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-libraries.png) |
 
 ## Historical Tk compatibility UI captures
 

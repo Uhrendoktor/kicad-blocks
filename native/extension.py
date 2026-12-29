@@ -84,6 +84,15 @@ def on_editor_created():
             for label, help_text, action, _ in group
         ]
     )
+    if kind == kua.EditorKind.schematic:
+        commands.extend([
+            ("libraries", "Library folders…", "Register, create or change libraries"),
+            ("library-symbol", "Open project facade in Symbol Editor…", "Choose a block from a library"),
+            ("library-implementations", "Implementations…", "Manage schematics and the default implementation"),
+            ("library-layouts", "PCB layouts…", "Manage and open stored boards"),
+            ("library-parameters", "Parameters…", "Edit typed parameter declarations"),
+            ("library-profiles", "Profiles…", "Edit named configuration presets"),
+        ])
     _ui = _native.Editor(on_command, commands)
     _live_trace(f"native Editor constructed; menu command count={len(commands)}")
     if kind == kua.EditorKind.schematic:
@@ -137,10 +146,18 @@ def _selection_overview(items):
     counts_text = ", ".join(f"{name} × {count}" for name, count in sorted(type_counts.items()))
     lines.append(f"{len(items)} items selected")
     lines.append(f"Types: {counts_text}")
-    lines.extend(f"{item.item_class}: {item.uuid}" for item in items[:8])
-    if len(items) > 8:
-        lines.append(f"... and {len(items) - 8} more")
+    lines.extend(f"{item.item_class}: {item.uuid}" for item in items)
     return "\n".join(lines)
+
+
+def _circuits(record):
+    """Use one ordering for preview, Open and the manager. None means the base file."""
+    manifest = record.manifest
+    default = (manifest.get("default_variant") or "").casefold()
+    rows = [(None, manifest["implementation_file"], not default)]
+    rows.extend((v["value"], v["file"], v["value"].casefold() == default)
+                for v in manifest.get("variants", []))
+    return sorted(rows, key=lambda row: not row[2])
 
 
 def _preview_sources(record):
@@ -165,9 +182,7 @@ def _preview_sources(record):
         except (OSError, ValueError) as error:
             return "", "", str(error)
 
-    variants = [""] + [v["value"] for v in manifest.get("variants", [])
-                       if v["value"] != manifest.get("default_variant")]
-    circuits = [asset(plugin.resolve_variant_implementation(manifest, value), ".kicad_sch") for value in variants]
+    circuits = [asset(filename, ".kicad_sch") for _, filename, _ in _circuits(record)]
     boards = [asset(layout["file"], ".kicad_pcb") for layout in plugin._layout_choices(record)]
     return key, symbol, circuits, boards
 
@@ -184,17 +199,31 @@ def _catalog_info(record, variants, layouts):
             for pin in manifest.get("pins", [])]
     defaults = [(properties.parameter_label(item["name"]), str(item.get("default", "")))
                 for item in manifest.get("parameters", [])]
-    profiles = [(item["name"], item.get("description") or "") for item in manifest.get("profiles", [])]
+    profiles = [(item["name"], " · ".join(filter(None, [
+        item.get("description"), item.get("variant"), item.get("layout"),
+        *(f"{key} = {value}" for key, value in item.get("parameters", {}).items()),
+    ]))) for item in manifest.get("profiles", [])]
+    declarations = [(item["name"], " · ".join(filter(None, [item["type"], item.get("description")])))
+                    for item in manifest.get("parameters", [])]
+    layout_rows, default_id, _, availability, _ = _layout_manager_state(record)
     groups = [
         (f"Connections · {len(pins)}", pins),
         ("Parameter defaults", defaults),
-        ("Schematics", [(label, plugin.resolve_variant_implementation(manifest, value))
-                        for label, value in zip(variants, ["", *variants[1:]], strict=True)]),
+        ("Schematics", [(label, filename) for label, (_, filename, _) in
+                        zip(variants, _circuits(record), strict=True)]),
         ("PCB layouts", [(label, layout["file"]) for label, layout in
                          zip(layouts, plugin._layout_choices(record), strict=True)]),
         (f"Profiles · {len(profiles)}", profiles),
+        ("Parameter types", declarations),
+        ("Pin numbers", [(str(p["number"]), p["name"]) for p in manifest.get("pins", [])]),
+        ("Layout availability", [
+            (item["id"] + (" (default)" if item["id"] == default_id else ""),
+             ", ".join(availability[item["id"]])) for item in layout_rows
+        ]),
         ("Source", [("Library", record.path.parent.name), ("Version", str(manifest["version"])),
-                    ("Revision", manifest["revision"][:12])]),
+                    ("Folder", str(record.path)), ("Symbol", manifest["symbol_name"]),
+                    ("Catalog", str(record.symbol_library)), ("Block ID", manifest["block_id"]),
+                    ("Revision", manifest["revision"])]),
     ]
     return record.name, manifest.get("description") or "", [(title, rows) for title, rows in groups if rows]
 
@@ -222,9 +251,8 @@ def _refresh_details(items=None, *, selection_unavailable=False, reload=False):
     profile_capable = False
     if _selected is not None:
         manifest = _selected.manifest
-        default = manifest.get("default_variant")
-        variants = [item["value"] for item in manifest.get("variants", []) if item["value"] != default]
-        variants = [f"Default · {default}" if default else "Default", *variants]
+        variants = [("Default · " if default else "") + (value or "Base")
+                    for value, _, default in _circuits(_selected)]
         layouts = [item.get("name") or item["file"] for item in plugin._layout_choices(_selected)]
         profile_capable = bool(
             manifest.get("parameters") or manifest.get("variants") or manifest.get("layouts")
@@ -274,6 +302,9 @@ def on_canvas_input(event):
             ("show-source", "Show in library", "Locate this block in the browser"),
             ("edit-symbol", "Edit facade in Symbol Editor", "Open the project library symbol for this instance"),
         ]
+        if _inspector.model.get("layouts"):
+            commands.append(("open-board", "Open PCB", "Open the applied board for this instance"))
+            commands.append(("apply-pcb-layout", "Apply PCB layout…", "Review and import the stored board"))
     return bool(_ui.popup_context_menu(commands, event.screen_x, event.screen_y))
 
 
@@ -331,24 +362,28 @@ def _search(query, *, reload=False):
     _select(selected, reload=reload)
 
 
-def _refresh_selected_record(path):
-    """Reload a selected catalog entry after a manifest-backed domain update."""
-
+def _refresh_record(record):
+    """Refresh every cached row without moving a modeless manager's target into focus."""
     global _selected
-    _records[:] = plugin._list_library_records()
-    _selected = next((record for record in _records if str(record.path) == str(path)), None)
-    if _selected is None:
-        raise RuntimeError("The selected block was removed or its library is no longer registered.")
-    _refresh_details()
-    return _selected
+    for records in (_records, _visible):
+        for index, previous in enumerate(records):
+            if previous.path == record.path:
+                records[index] = record
+    if _selected and _selected.path == record.path:
+        _selected = record
+        _refresh_details(reload=True)
+    return record
 
 
 def _save_implementation_variants(record, variants, default_variant):
     """Use the existing transactional manifest writer, then refresh native state."""
 
     path = record.path
-    plugin._save_block_variants(record, variants, default_variant=default_variant)
-    return _refresh_selected_record(path)
+    plugin._save_block_variants(record, variants, default_variant=default_variant, check_identity=True)
+    updated = next((r for r in plugin._list_library_records() if r.path == path), None)
+    if updated is None or updated.manifest["block_id"] != record.manifest["block_id"]:
+        raise RuntimeError("The selected block was removed or its library is no longer registered.")
+    return _refresh_record(updated)
 
 
 def _profile_details(record, existing=None):
@@ -407,57 +442,41 @@ def _profile_details(record, existing=None):
 
 def _manage_profiles():
     """Add, edit and remove typed configuration profiles for the selected block."""
-
-    global _selected
-
     if _selected is None:
         raise ValueError("Choose a block in the native library browser first.")
     record = _selected
-
+    index = 0
     while True:
         profiles = [dict(item) for item in record.manifest.get("profiles", [])]
-        choices = ["Add profile", *[
-            str(item.get("name") or item.get("id") or "Unnamed profile")
-            for item in profiles
-        ], "Close"]
-        selected = _ui.choose(
-            f"Profiles — {record.name}",
-            "Add a profile or choose one to edit or remove:",
-            choices,
+        action, index = _ui.manage(
+            f"Profiles — {record.name}", ["Profile", "Implementation", "PCB layout", "Overrides", "Description"],
+            [[p["name"], p.get("variant") or "Default", p.get("layout") or "Default",
+              ", ".join(f"{k} = {v}" for k, v in p.get("parameters", {}).items()) or "None",
+              p.get("description") or ""] for p in profiles],
+            [("add", "Add profile…", [-1]), ("edit", "Edit…", list(range(len(profiles)))),
+             ("remove", "Remove…", list(range(len(profiles))))], index,
         )
-        if selected < 0 or selected == len(choices) - 1:
-            return
-
-        if selected == 0:
+        if action == "add":
             profile = _profile_details(record)
             if profile is None:
                 continue
+            index = len(profiles)
             profiles.append(profile)
+        elif not 0 <= index < len(profiles):
+            return
+        elif action == "edit":
+            edited = _profile_details(record, profiles[index])
+            if edited is None:
+                continue
+            profiles[index] = edited
+        elif action == "remove":
+            if not _ui.confirm(
+                f"Remove profile {profiles[index]['name']}? Existing placements keep their current values."
+            ):
+                continue
+            profiles.pop(index)
         else:
-            profile_index = selected - 1
-            if not 0 <= profile_index < len(profiles):
-                continue
-            profile = profiles[profile_index]
-            action = _ui.choose(
-                f"Profile — {profile.get('name') or profile.get('id')}",
-                "Choose an action:",
-                ["Edit profile", "Remove profile", "Back"],
-            )
-            if action < 0 or action == 2:
-                continue
-            if action == 0:
-                edited = _profile_details(record, profile)
-                if edited is None:
-                    continue
-                profiles[profile_index] = edited
-            elif action == 1:
-                if not _ui.confirm(
-                    f"Remove profile {profile.get('name') or profile.get('id')}? "
-                    "Existing placed instances keep their current field values, "
-                    "but this profile will no longer be available for new configurations."
-                ):
-                    continue
-                profiles.pop(profile_index)
+            return
 
         record = plugin._save_block_profiles(
             record,
@@ -466,8 +485,7 @@ def _manage_profiles():
             expected_block_id=record.manifest["block_id"],
             expected_version=int(record.manifest["version"]),
         )
-        _selected = record
-        _refresh_details()
+        _refresh_record(record)
 
 
 def _layout_manager_state(record):
@@ -570,7 +588,7 @@ def _refresh_layout_manager(selected_id=None):
     ]
     selected = next(
         (index for index, item in enumerate(layouts) if item["id"] == selected_id),
-        -1,
+        0 if layouts else -1,
     )
     _ui.layout_manager_rows(rows, implementations, selected)
     return record, layouts, default_id, variant_layouts, layout_implementations, implementations
@@ -580,8 +598,6 @@ def _save_layout_manager_state(
     record, layouts, default_id, variant_layouts, layout_implementations, selected_id=None
 ):
     """Persist through the established manifest transaction and advance only this dialog's revision."""
-
-    global _selected
 
     target = _layout_manager_target
     if target is None:
@@ -611,9 +627,7 @@ def _save_layout_manager_state(
     ):
         raise RuntimeError("The layout transaction returned an unexpected block identity.")
     _layout_manager_target["revision"] = updated.manifest["revision"]
-    if _selected is not None and str(_selected.path) == _layout_manager_target["path"]:
-        _selected = updated
-        _refresh_details()
+    _refresh_record(updated)
     _refresh_layout_manager(selected_id)
     return updated
 
@@ -630,7 +644,7 @@ def _open_layout_manager():
         "block_id": _selected.manifest["block_id"],
         "revision": _selected.manifest["revision"],
     }
-    _ui.show_layout_manager()
+    _ui.show_layout_manager(_selected.name)
     _refresh_layout_manager()
 
 
@@ -640,14 +654,23 @@ def _manage_layout_add():
     record, layouts, default_id, variant_layouts, layout_implementations, implementations = (
         _refresh_layout_manager()
     )
-    accepted, name = _ui.prompt(
-        "Add PCB layout",
-        "Enter a unique name for this PCB layout:",
-        "",
+    values = _ui.form(
+        f"Add PCB layout — {record.name}", "Save a board in this block and open it in PCB Editor.",
+        [
+            ("name", "Layout name", "A unique name for this board", []),
+            ("source", "Start from", "Choose a blank board or import a file",
+             [("blank", "Blank board"), ("file", "Existing KiCad PCB file…")]),
+            ("implementation", "Implementation", "Use this board for the selected implementation",
+             [(item, item) for item in implementations]),
+        ],
+        {"source": "blank", "implementation": "Default"}, "Add and open",
     )
-    if not accepted:
+    if values is None:
         return
-    name = name.strip()
+    name = values["name"].strip()
+    linked_implementation = values["implementation"]
+    if linked_implementation not in implementations:
+        raise ValueError("The selected implementation is no longer available.")
     if not name or len(name) > 80:
         raise ValueError("Enter a PCB layout name of 1 to 80 characters.")
     from kicad_blocks.model import slugify
@@ -659,20 +682,13 @@ def _manage_layout_add():
     ):
         raise ValueError(f"A layout named {name!r} already exists.")
 
-    mode = _ui.choose(
-        "Add PCB layout",
-        "Choose a starting point for this layout:",
-        ["Create a new empty board", "Use an existing KiCad PCB file"],
-    )
-    if mode < 0:
-        return
-
+    mode = values["source"]
     temporary_source = None
     try:
-        if mode == 0:
+        if mode == "blank":
             temporary_source = plugin._new_blank_pcb_source()
             source = str(temporary_source)
-        elif mode == 1:
+        elif mode == "file":
             source = _ui.file_dialog(
                 "Choose PCB layout",
                 "KiCad PCB files (*.kicad_pcb)|*.kicad_pcb",
@@ -682,17 +698,6 @@ def _manage_layout_add():
                 return
         else:
             raise ValueError("Choose a supported PCB starting point.")
-
-        implementation_index = _ui.choose(
-            "Use for implementation",
-            "Choose the implementation that can use this PCB layout:",
-            implementations,
-        )
-        if implementation_index < 0:
-            return
-        if implementation_index >= len(implementations):
-            raise ValueError("The selected implementation is no longer available.")
-        linked_implementation = implementations[implementation_index]
 
         item = {
             "id": layout_id,
@@ -923,22 +928,17 @@ def _manage_facade_geometry():
     rows, expected_hash = plugin._facade_pin_geometry_rows(
         catalog_path, symbol_name
     )
-    choices = [
-        f"{row['name']}  ·  pin {row['number']}  ·  {row['electrical_type']}"
-        for row in rows
-    ]
-    choices.append("Close")
-
+    index = 0
     while True:
-        index = _ui.choose(
-            f"Facade pins — {record.name}",
-            "Choose a pin to edit its position, angle and length:",
-            choices,
+        action, index = _ui.manage(
+            f"Project facade pins — {record.name}",
+            ["Pin", "Name", "Type", "X (mm)", "Y (mm)", "Angle (°)", "Length (mm)"],
+            [[str(row[key]) for key in ("number", "name", "electrical_type", "x", "y", "angle", "length")]
+             for row in rows],
+            [("edit", "Edit pin…", list(range(len(rows))))], index,
         )
-        if index < 0 or index == len(rows):
+        if action != "edit" or not 0 <= index < len(rows):
             return
-        if not 0 <= index < len(rows):
-            raise ValueError("Choose a current facade pin from the list.")
 
         row = rows[index]
         numbers = {"x": "X (mm)", "y": "Y (mm)", "angle": "Angle (°)", "length": "Length (mm)"}
@@ -991,53 +991,36 @@ def _parameter_details(existing=None):
 
 def _manage_parameters(record):
     """Add, edit and remove typed parameter declarations without invalidating profiles."""
-
-    global _selected
-
+    index = 0
     while True:
         parameters = [dict(item) for item in record.manifest.get("parameters", [])]
-        labels = ["Add parameter…"] + [
-            f"{item['name']}  ·  {item['type']} = {item['default']}"
-            for item in parameters
-        ] + ["Close"]
-        selected = _ui.choose(
-            f"Parameters — {record.name}",
-            "Add a parameter or choose an existing declaration to manage:",
-            labels,
+        targets = list(range(len(parameters)))
+        action, index = _ui.manage(
+            f"Parameters — {record.name}", ["Parameter", "Type", "Default", "Description"],
+            [[p["name"], p["type"], str(p["default"]), p.get("description") or ""] for p in parameters],
+            [("add", "Add parameter…", [-1]), ("edit", "Edit…", targets), ("remove", "Remove…", targets)], index,
         )
-        if selected < 0 or selected == len(labels) - 1:
-            return record
-
-        if selected == 0:
+        if action == "add":
             parameter = _parameter_details()
             if parameter is None:
                 continue
+            index = len(parameters)
             parameters.append(parameter)
+        elif not 0 <= index < len(parameters):
+            return record
+        elif action == "edit":
+            edited = _parameter_details(parameters[index])
+            if edited is None:
+                continue
+            parameters[index] = edited
+        elif action == "remove":
+            if not _ui.confirm(
+                f"Remove parameter {parameters[index]['name']}? Profiles that override it prevent removal."
+            ):
+                continue
+            parameters.pop(index)
         else:
-            parameter_index = selected - 1
-            if not 0 <= parameter_index < len(parameters):
-                continue
-            parameter = parameters[parameter_index]
-            action = _ui.choose(
-                f"Parameter — {parameter.get('name')}",
-                "Choose an action:",
-                ["Edit parameter", "Remove parameter", "Back"],
-            )
-            if action < 0 or action == 2:
-                continue
-            if action == 0:
-                edited = _parameter_details(parameter)
-                if edited is None:
-                    continue
-                parameters[parameter_index] = edited
-            elif action == 1:
-                if not _ui.confirm(
-                    f"Remove parameter {parameter['name']}? "
-                    "Profiles that still override it prevent removal. "
-                    "Edit those profiles first if you intend to remove this declaration."
-                ):
-                    continue
-                parameters.pop(parameter_index)
+            return record
 
         record = plugin._save_block_parameters(
             record,
@@ -1046,131 +1029,121 @@ def _manage_parameters(record):
             expected_block_id=record.manifest["block_id"],
             expected_version=int(record.manifest["version"]),
         )
-        _selected = record
-        _refresh_details()
+        _refresh_record(record)
+
+
+def _selector(raw):
+    value = raw.strip()
+    if not value or value.casefold() in {"default", "base"}:
+        raise ValueError("Enter a non-empty selector other than Base or Default.")
+    return value
+
+
+def _open_circuit(record, index):
+    if record is None or not 0 <= index < len(_circuits(record)):
+        raise ValueError("Select an implementation to open.")
+    value, _, _ = _circuits(record)[index]
+    _dispatch("implementation" if value else "base-implementation", value or "", record=record)
 
 
 def _manage_implementations():
-    """Manage implementation variants with native wx dialogs and Python domain writes."""
-
+    """Manage exact source files independently of the default used by KB_VARIANT."""
     if _selected is None:
         raise ValueError("Choose a block in the native library browser first.")
 
     record = _selected
-    while _ui is not None:
+    selected = 0
+    while True:
         variants = [dict(item) for item in record.manifest.get("variants", [])]
-        labels = [
-            "Add implementation…",
-            "Set default implementation…",
-            "Manage parameter declarations…",
-        ]
-        labels.extend(
-            f"{item['value']}  ·  {item['file']}" for item in variants
+        default = record.manifest.get("default_variant")
+        circuits = _circuits(record)
+        named = [i for i, (value, _, _) in enumerate(circuits) if value]
+        action, selected = _ui.manage(
+            f"Implementations — {record.name}", ["Selector", "Use", "Schematic file"],
+            [[name or "Base", "Default" if active else "", filename] for name, filename, active in circuits],
+            [("add", "Add…", [-1]), ("open", "Open schematic", list(range(len(circuits)))),
+             ("default", "Set default", [i for i, row in enumerate(circuits) if not row[2]]),
+             ("rename", "Rename…", named), ("replace", "Replace…", named), ("remove", "Remove…", named),
+             ("parameters", "Parameters…", [-1])], selected,
         )
-        labels.append("Close")
-
-        selected = _ui.choose(
-            f"Implementations — {record.name}",
-            "Add an implementation or select an existing variant to manage:",
-            labels,
-        )
-        if selected < 0 or selected == len(labels) - 1:
+        if not action:
             return
-
-        default_value = record.manifest.get("default_variant")
-        if selected == 0:
-            accepted, value = _ui.prompt(
-                "Add implementation",
-                "Enter a unique implementation selector value:",
-                "",
-            )
-            if not accepted:
-                continue
-            value = value.strip()
-            if not value:
-                raise ValueError("An implementation selector value is required.")
-            source = _ui.file_dialog(
-                "Choose implementation schematic",
-                "KiCad schematics (*.kicad_sch)|*.kicad_sch",
-                "",
-            )
-            if not source:
-                continue
-            variants.append({"value": value, "source": source})
-            record = _save_implementation_variants(record, variants, default_value)
-            continue
-
-        if selected == 2:
+        if action == "parameters":
             record = _manage_parameters(record)
             continue
-
-        if selected == 1:
-            defaults = ["Base implementation", *[item["value"] for item in variants]]
-            default_index = _ui.choose(
-                "Default implementation",
-                "Choose the implementation used when no KB_VARIANT is specified:",
-                defaults,
-            )
-            if default_index >= 0:
-                chosen_default = None if default_index == 0 else variants[default_index - 1]["value"]
-                record = _save_implementation_variants(record, variants, chosen_default)
+        if action == "add":
+            choices = [("file", "Import a schematic…"), ("blank", "Blank schematic")]
+            choices.extend((str(i), f"Copy of {name or 'Base'}") for i, (name, _, _) in enumerate(circuits))
+            fields = [
+                ("value", "Selector", "Unique KB_VARIANT value", []),
+                ("source", "Start from", "Choose a file, an empty schematic or a copy", choices),
+            ]
+            result = _ui.form("Add implementation", "Choose a unique selector for KB_VARIANT.",
+                              fields, {"source": "file"}, "Add")
+            if result is None:
+                continue
+            value = _selector(result["value"])
+            kind = result["source"]
+            temporary = None
+            if kind == "file":
+                source = _ui.file_dialog("Choose implementation schematic",
+                                         "KiCad schematics (*.kicad_sch)|*.kicad_sch", "")
+                if not source:
+                    continue
+            elif kind == "blank":
+                temporary = plugin._new_blank_schematic_source()
+                source = str(temporary)
+            else:
+                source = str(plugin.block_asset(record, circuits[int(kind)][1], ".kicad_sch"))
+            try:
+                variants.append({"value": value, "source": source})
+                record = _save_implementation_variants(record, variants, default)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
+            selected = next(i for i, row in enumerate(_circuits(record)) if row[0] == value)
+            if kind != "file":
+                _open_circuit(record, selected)
+                return
             continue
 
-        variant_index = selected - 3
-        if not 0 <= variant_index < len(variants):
+        if not 0 <= selected < len(circuits):
+            raise ValueError("Select an implementation.")
+        old, filename, active = circuits[selected]
+        if action == "open":
+            _open_circuit(record, selected)
+            return
+        if action == "default":
+            record = _save_implementation_variants(record, variants, old)
+            selected = 0
             continue
-        variant = variants[variant_index]
-        action = _ui.choose(
-            f"Implementation — {variant['value']}",
-            "Choose an action for this implementation:",
-            ["Open in Eeschema", "Rename selector", "Replace schematic source", "Remove implementation", "Back"],
-        )
-        if action < 0 or action == 4:
-            continue
-        if action == 0:
-            _dispatch("implementation", variant["value"])
-            continue
-        if action == 1:
-            old_value = variant["value"]
-            accepted, value = _ui.prompt(
-                "Rename implementation selector",
-                "Enter the new selector value:",
-                old_value,
-            )
+        if old is None:
+            raise ValueError("The base implementation can be edited in Schematic Editor.")
+        index = next(i for i, item in enumerate(variants) if item["value"] == old)
+        if action == "rename":
+            accepted, value = _ui.prompt("Rename implementation selector", "New KB_VARIANT value", old)
             if not accepted:
                 continue
-            value = value.strip()
-            if not value:
-                raise ValueError("An implementation selector value is required.")
-            variants[variant_index]["value"] = value
-            new_default = value if default_value and default_value.casefold() == old_value.casefold() else default_value
-            record = _save_implementation_variants(record, variants, new_default)
-            continue
-        if action == 2:
-            source = _ui.file_dialog(
-                "Replace implementation schematic",
-                "KiCad schematics (*.kicad_sch)|*.kicad_sch",
-                str(record.path / variant["file"]),
-            )
-            if not source:
+            variants[index]["value"] = _selector(value)
+            if active:
+                default = variants[index]["value"]
+        elif action == "replace":
+            source = _ui.file_dialog("Replace implementation schematic",
+                                     "KiCad schematics (*.kicad_sch)|*.kicad_sch", str(record.path / filename))
+            if not source or not _ui.confirm(f"Replace the contents of {filename} with {source}?"):
                 continue
-            variants[variant_index]["source"] = source
-            record = _save_implementation_variants(record, variants, default_value)
-            continue
-        if action == 3:
-            if not _ui.confirm(
-                f"Remove implementation {variant['value']}? The source file is removed only "
-                "when no remaining variant uses it. Profiles that still reference this "
-                "implementation prevent the change."
-            ):
+            variants[index]["source"] = source
+        elif action == "remove":
+            warning = " Base will become the default." if active else ""
+            if not _ui.confirm(f"Remove {old} and its schematic {filename}?{warning} "
+                               "Profiles that use this selector prevent removal."):
                 continue
-            variants.pop(variant_index)
-            new_default = (
-                None
-                if default_value and default_value.casefold() == variant["value"].casefold()
-                else default_value
-            )
-            record = _save_implementation_variants(record, variants, new_default)
+            variants.pop(index)
+            if active:
+                default = None
+        else:
+            return
+        record = _save_implementation_variants(record, variants, default)
 
 
 def _library_manager_state():
@@ -1471,14 +1444,22 @@ def _board_form(rows):
     return {"board": str(board), "output": output, "entries": entries, "review": rows}
 
 
-def _catalog_target():
-    if _selected is not None:
-        return _selected
-    records = plugin._list_library_records()
+def _choose_record(records):
+    """Select by original row identity, including when names collide or results are filtered."""
     if not records:
         raise ValueError("Register a library with at least one block first.")
-    index = _ui.choose("Library block", "Choose a block", [f"{r.name} · {r.path.parent}" for r in records])
-    return records[index] if 0 <= index < len(records) else None
+    initial = next((i for i, record in enumerate(records)
+                    if _selected and record.path == _selected.path), 0)
+    action, index = _ui.manage(
+        "Choose a library block", ["Block", "Library", "Description", "Folder"],
+        [[r.name, r.path.parent.name, r.manifest.get("description") or "", str(r.path)] for r in records],
+        [("select", "Select block", list(range(len(records))))], initial,
+    )
+    return records[index] if action == "select" and 0 <= index < len(records) else None
+
+
+def _catalog_target():
+    return _selected if _selected is not None else _choose_record(plugin._list_library_records())
 
 
 def _catalog_report(action):
@@ -1522,7 +1503,7 @@ def on_command(action, value=""):
                 _ui.show_browser()
                 _ui.clear_search()
                 _search("")
-        elif action in ("draft", "apply", "revert", "reread", "review", "open-board") or (_inspector and _inspector.model and action in (
+        elif action in ("draft", "defaults", "apply", "revert", "reread", "review", "open-board") or (_inspector and _inspector.model and action in (
             "open-implementation", "make-local-copy", "synchronize-local-copy", "recursive-bom", "recursive-erc"
         )):
             _inspector.command(action, value)
@@ -1536,6 +1517,19 @@ def on_command(action, value=""):
             directory = _ui.output(False)
             if directory:
                 _launch([action, directory])
+        elif action in ("library-symbol", "library-implementations", "library-layouts",
+                        "library-parameters", "library-profiles"):
+            records = plugin._list_library_records()
+            record = _choose_record(records)
+            if record:
+                _records[:] = records
+                _selected = record
+                _ui.show_browser()
+                _ui.clear_search()
+                _search("")
+                on_command("catalog-symbol" if action == "library-symbol" else action.replace("library-", "manage-"))
+        elif action == "preview-implementation":
+            _open_circuit(_selected, int(value))
         elif action == "edit-symbol":
             _edit_selected_symbol()
         elif action == "catalog-symbol":
@@ -1562,6 +1556,8 @@ def on_command(action, value=""):
             _open_layout_manager()
         elif action == "manage-layout-add":
             _manage_layout_add()
+        elif action == "manage-layout-open":
+            _dispatch("layout", value, record=_layout_manager_record())
         elif action == "manage-layout-remove":
             _manage_layout_remove(value)
         elif action == "manage-layout-default":
@@ -1628,12 +1624,16 @@ def _dispatch(action, value, *, record=None):
         args = [action, path]
     else:
         args = [action, path, editor.sheet_path(), ",".join(item.uuid for item in editor.selection())]
-    if action in ("place", "implementation", "layout", "publish", "catalog-symbol", "recursive-bom", "recursive-erc"):
+    if action in ("place", "implementation", "base-implementation", "layout", "publish",
+                  "catalog-symbol", "recursive-bom", "recursive-erc"):
         block_record = record if record is not None else _selected
         if block_record is None:
             raise ValueError("Choose a block first.")
         if action == "layout":
-            value = plugin._layout_choices(block_record)[int(value)]["file"]
+            choices = plugin._layout_choices(block_record)
+            if not 0 <= int(value) < len(choices):
+                raise ValueError("Select a PCB layout to open.")
+            value = choices[int(value)]["file"]
         args.extend([str(block_record.path), block_record.manifest["block_id"],
                      block_record.manifest["revision"], value])
     _launch(args)

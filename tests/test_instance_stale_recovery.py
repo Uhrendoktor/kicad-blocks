@@ -216,7 +216,7 @@ def test_inspector_clears_old_schema_when_library_is_unavailable(tmp_path):
     assert inspector.pending is None
     assert key not in inspector.drafts
     assert inspector.model == {"unavailable": True}
-    ui.render.assert_called_with("Block unavailable", [], {}, ["Library changed or unavailable"], [], False)
+    ui.render.assert_called_with("Block unavailable", [], {}, ["Library changed or unavailable"], [], [], False)
     ui.state.assert_called_with("Library changed or unavailable", False, False)
 
     inspector.command("apply", "")
@@ -243,7 +243,7 @@ def test_unavailable_source_stays_in_properties_on_selection(monkeypatch):
     monkeypatch.setattr(properties, "read_symbol", Mock(side_effect=FileNotFoundError("Library moved")))
     inspector.tick(editor)
     ui.error.assert_not_called()
-    ui.render.assert_called_once_with("Block unavailable", [], {}, ["Library moved"], [], False)
+    ui.render.assert_called_once_with("Block unavailable", [], {}, ["Library moved"], [], [], False)
     inspector.command("apply", "")
     launch.assert_not_called()
     monkeypatch.setattr(properties, "read_symbol", Mock(return_value=_model("restored")))
@@ -321,7 +321,7 @@ def test_same_selection_external_edit_conflicts_with_draft_without_rereading_unc
     inspector.command("draft", field)
     inspector.tick(editor)
     read.assert_called_once()
-    ui.restore_summary.assert_called_once()
+    ui.restore_summary.assert_called_once_with(["U1 · Shared", "Version 2 · original", "3V3"])
     ui.render.assert_called_once()
     assert inspector.drafts[key][1][field] == "1.8"
 
@@ -341,3 +341,21 @@ def test_same_selection_external_edit_conflicts_with_draft_without_rereading_unc
     inspector.tick(editor)
     assert inspector.model is None
     ui.visible.assert_called_with(False, False)
+
+
+def test_inspector_defaults_stage_parameters_and_keep_schematic_and_board():
+    ui, launch = Mock(), Mock()
+    inspector = Inspector(ui, launch)
+    inspector.current = ("project", "/root", "uuid", "doc")
+    model = _model("original")
+    model["values"].update(KB_PARAM_OUTPUT_VOLTAGE="5", KB_PROFILE="fast", KB_VARIANT="A", KB_LAYOUT="compact")
+    inspector._render(model)
+    ui.values.return_value = dict(model["values"])
+    inspector.command("defaults", "")
+    values = inspector.drafts[inspector.current][1]
+    assert values == dict(model["values"], KB_PARAM_OUTPUT_VOLTAGE="3.3", KB_PROFILE="")
+    ui.state.assert_called_with("", True, False)
+    inspector.command("revert", "")
+    assert inspector.current not in inspector.drafts
+    assert ui.render.call_args.args[2] == model["values"]
+    launch.assert_not_called()

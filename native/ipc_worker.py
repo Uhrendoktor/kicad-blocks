@@ -218,8 +218,8 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
     if action == "place":
         if plugin.place_library_record(record, client, project, roots) is None:
             raise RuntimeError(plugin._LAST_LIBRARY_RELOAD_WARNING or "Eeschema could not reload the library.")
-    elif action == "implementation":
-        plugin.open_block_implementation(client, record, roots, option)
+    elif action in ("implementation", "base-implementation"):
+        plugin.open_block_implementation(client, record, roots, None if action == "base-implementation" else option)
     elif action == "layout":
         if option not in {layout["file"] for layout in plugin._layout_choices(record)}:
             raise RuntimeError("The chosen PCB layout changed. Refresh the browser and try again.")

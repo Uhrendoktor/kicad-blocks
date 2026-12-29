@@ -17,9 +17,20 @@ Launch **Blocks → Browse and place blocks** from Eeschema to open the native d
 
 Choose **Facade**, **Schematic**, **PCB layout** or **Details** below the results. The dock displays zoom controls when a drawing is available. The **Schematic** and **PCB layout** views each offer a selector and a button to open the corresponding stored file. **Manage** groups library folders, implementations, PCB layouts, parameters, profiles and publishing. The refresh button beside search reloads the catalog.
 
-The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. Find publishing, facade geometry and validation in **Library tools**, project synchronization in **Local copy**, BOM and ERC in **Reports**, and board import commands in **PCB layouts**.
+The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. **Library tools** lets you choose a block and open an editor directly. In the dock, **Manage** uses the highlighted library block. The title of each manager identifies the block it will change. Filter the chooser or a table by any column, including filenames and descriptions. See the [native editor gallery](visual-evidence.md#current-kua-native-evidence).
 
-Select a placed facade to edit it in **Properties → Block**. The asterisk indicates unsaved changes. Choose **Apply** or **Revert** before switching to an action that uses saved values. Use **Source and pins** for the file and connections. **Actions → Open implementation** resolves the selected instance's local copy, variant and project variables. **Shift+right-click** on the canvas opens commands for the current selection. Ordinary right-click stays with KiCad.
+| To do this | Choose |
+| --- | --- |
+| Edit a project symbol or adjust individual pin positions | **Manage → Edit project facade in Symbol Editor** or **Edit project facade pins** |
+| Open a stored schematic | **Implementations** and double-click its row. The default comes first. The base file remains available when a named variant is the default. |
+| Add a circuit | **Implementations → Add** and choose a blank schematic, a copy of any implementation or an existing file. Blank and copied schematics open after saving. |
+| Edit a board or its implementation links | **PCB layouts**. Double-click a row to open the board. Select the implementation and choose **Assign** to associate it. |
+| Edit typed declarations or presets | **Parameters** or **Profiles**. Double-click to edit. The lower pane shows the selected row in full. |
+| Read or copy the complete block and current KiCad selection | **Details → Full details** |
+
+Find publishing and validation in **Library tools**, project synchronization in **Local copy**, BOM and ERC in **Reports**, and board import commands in **PCB layouts**.
+
+Select a placed facade to edit it in **Properties → Block**. The asterisk indicates unsaved changes. Choose **Apply** or **Revert** before switching to an action that uses saved values. **Actions → Reset parameters to defaults** stages a custom configuration while keeping the implementation and PCB layout. Use **Source and pins** for copyable applied values, pins, paths and revision information. **Actions → Open implementation** resolves the selected instance's local copy, variant and project variables. **Shift+right-click** on the canvas opens commands for the current selection. Ordinary right-click stays with KiCad.
 
 **Manage → Edit project facade in Symbol Editor** prepares the selected library block in the current project's KBlocks catalog after confirmation. No placement is required. With an instance selected, **Properties → Actions → Edit facade in Symbol Editor** opens the selected instance's symbol from the root project's generated KBlocks catalog. KUA checks the library path and the active symbol identifier. Save or revert outstanding changes in the Symbol Editor before switching symbols. Save in KiCad and close the Symbol Editor. Blocks compares the opened project symbols with their original definitions. It offers to publish saved changes for an unchanged shared block. Decline to leave the edit in the project catalog. Pin names, numbers and electrical types must match the block interface.
 

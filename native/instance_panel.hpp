@@ -6,6 +6,7 @@
 #include <wx/notebook.h>
 #include <wx/scrolwin.h>
 #include <wx/stattext.h>
+#include <wx/wrapsizer.h>
 
 namespace
 {
@@ -46,7 +47,7 @@ class InstancePanel final : public wxPanel
             // An unknown saved selector must stay visible for repair.
             if (!combo->IsEditable()) {
                 keys.push_back(value);
-                combo->Append("Unknown · " + wxString::FromUTF8(value));
+                combo->Append(wxString::FromUTF8("Unknown · " + value));
                 combo->SetSelection(static_cast<int>(keys.size() - 1));
             } else {
                 combo->ChangeValue(wxString::FromUTF8(value));
@@ -57,7 +58,9 @@ class InstancePanel final : public wxPanel
     Send send;
     wxNotebook* book;
     wxScrolledWindow* form;
-    wxScrolledWindow* details;
+    wxTextCtrl* details;
+    wxString reference;
+    wxString information;
     blocks_ui::ActionMenu* commands;
     Strings clean_actions;
     wxStaticText* status;
@@ -95,15 +98,18 @@ class InstancePanel final : public wxPanel
         auto* body = new wxBoxSizer(wxVERTICAL);
         book = new wxNotebook(this, wxID_ANY);
         form = page("Block");
-        details = page("Source and pins");
+        details = new wxTextCtrl(book, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                 wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP);
+        details->SetName("kicad.blocks.instance.source");
+        details->SetMargins(FromDIP(6), FromDIP(4));
+        book->AddPage(details, "Source and pins");
         body->Add(book, 1, wxEXPAND);
         status = new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
         body->Add(status, 0, wxEXPAND | wxALL, FromDIP(3));
-        auto* footer = new wxBoxSizer(wxHORIZONTAL);
+        auto* footer = new wxWrapSizer(wxHORIZONTAL);
         commands = new blocks_ui::ActionMenu(this, "kicad.blocks.actions", "Actions", send);
         commands->SetToolTip("Open, refresh or update this instance");
         footer->Add(commands, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(2));
-        footer->AddStretchSpacer();
         revert = button(this, footer, "Revert", "revert");
         apply = button(this, footer, "Apply", "apply");
         body->Add(footer, 0, wxEXPAND | wxALL, FromDIP(3));
@@ -116,18 +122,27 @@ class InstancePanel final : public wxPanel
         status->SetLabelText(wxString::FromUTF8(message));
         status->SetToolTip(status->GetLabelText());
         status->Show(!message.empty());
-        book->SetPageText(0, dirty ? "Block *" : "Block");
+        wxString label = dirty ? "Block *" : "Block";
+        if (!reference.empty())
+            label += " " + reference;
+        book->SetPageText(0, label);
+        const auto text = message.empty() ? information : wxString::FromUTF8(message) + "\n\n" + information;
+        if (details->GetValue() != text) {
+            details->ChangeValue(text);
+            details->ShowPosition(0);
+        }
         form->Enable(!busy && writable);
         apply->Enable(!busy && dirty && writable);
         revert->Enable(!busy && dirty);
         commands->Enable(!busy);
         for (const auto& action : clean_actions)
             commands->enable(action, !dirty && (action != "review" || writable));
+        commands->enable("defaults", writable);
         Layout();
     }
 
     void render(const std::string& title, const std::vector<Field>& fields, const Values& values,
-                const Strings& info, const Choices& actions, bool editable)
+                const Strings& info, const Choices& actions, const Strings& summary, bool editable)
     {
         filling = true;
         writable = editable;
@@ -136,15 +151,32 @@ class InstancePanel final : public wxPanel
         const int gap = FromDIP(5);
         auto* layout = form->GetSizer();
         layout->Clear(true);
-        details->GetSizer()->Clear(true);
+        reference.clear();
+        if (summary.size() == 3) {
+            const auto separator = summary.front().find(" · ");
+            if (separator <= 8)
+                reference = wxString::FromUTF8(summary.front().substr(0, separator));
+        }
         auto* grid = new wxFlexGridSizer(2, FromDIP(3), FromDIP(7));
         grid->AddGrowableCol(1);
         layout->Add(grid, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(7));
         for (const auto& [key, label, tip, options] : fields) {
-            auto* name = new wxStaticText(form, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
+            auto* name = new wxStaticText(form, wxID_ANY, {});
             name->SetLabelText(wxString::FromUTF8(label));
-            name->SetMinSize(FromDIP(wxSize(86, -1)));
-            name->SetToolTip(wxString::FromUTF8(tip));
+            name->Wrap(FromDIP(94));
+            // A long identifier without spaces must not displace the input.
+            if (name->GetBestSize().x > FromDIP(98)) {
+                wxString wrapped, part;
+                for (auto c : wxString::FromUTF8(label)) {
+                    if (name->GetTextExtent(part + c).x > FromDIP(94)) {
+                        wrapped += part + "\n";
+                        part.clear();
+                    }
+                    part += c;
+                }
+                name->SetLabelText(wrapped + part);
+            }
+            name->SetToolTip(wxString::FromUTF8(label + "\n" + tip));
             grid->Add(name, 0, wxALIGN_CENTER_VERTICAL);
             auto& field = inputs[key];
             wxWindow* control;
@@ -175,11 +207,10 @@ class InstancePanel final : public wxPanel
         }
         if (fields.empty())
             layout->Add(new wxStaticText(form, wxID_ANY, "No configurable fields"), 0, wxALL, gap);
-        auto* more = details->GetSizer();
         commands->reset();
         commands->add("reread", "Refresh");
         clean_actions.clear();
-        if (info.size() >= 3) {
+        if (summary.size() == 3) {
             commands->add("open-implementation", "Open implementation");
             commands->add("review", "Update instance…");
             clean_actions = {"open-implementation", "review"};
@@ -190,17 +221,14 @@ class InstancePanel final : public wxPanel
                 clean_actions.push_back(key);
             }
         }
-        for (const auto& line : info) {
-            auto* text = new wxStaticText(details, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
-            text->SetLabelText(wxString::FromUTF8(line));
-            text->SetToolTip(wxString::FromUTF8(line));
-            more->Add(text, 0, wxEXPAND | wxALL, gap);
-        }
-        for (auto* p : {form, details}) {
-            p->Layout();
-            p->FitInside();
-            p->Scroll(0, 0);
-        }
+        information = wxString::FromUTF8(title);
+        for (const auto& line : info)
+            information += "\n" + wxString::FromUTF8(line);
+        details->ChangeValue(information);
+        details->ShowPosition(0);
+        form->Layout();
+        form->FitInside();
+        form->Scroll(0, 0);
         filling = false;
     }
 

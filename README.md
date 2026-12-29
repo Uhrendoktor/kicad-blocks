@@ -6,7 +6,7 @@ Turn selected schematic circuit items or a hierarchical sheet into a reusable ci
 
 Open **Blocks → Browse and place blocks** to search the library. With the [preview-enabled KiCad build](docs/getting-started.md#enable-native-previews), switch between [Facade, Schematic and PCB layout](docs/visual-evidence.md#live-gal-preview-check) in the dock. **Details** shows pins, parameters and selection context. Select a placed block to edit that instance in Eeschema's **Properties** panel.
 
-The ECC83 example shows the Push-pull schematic in the dock while the selected instance has a draft BIAS value in Properties.
+The ECC83 example shows the [Push-pull schematic](docs/live-kicad/schematic-dock.png) in the dock while X1 has a draft BIAS value in Properties. Switch views to inspect the [facade](docs/live-kicad/facade-dock.png) or [routed PCB layout](docs/live-kicad/pcb-dock.png).
 
 [![KiCad displaying the ECC83 schematic preview beside the native Block form](docs/live-kicad/schematic-editor.png)](docs/visual-evidence.md#live-gal-preview-check)
 

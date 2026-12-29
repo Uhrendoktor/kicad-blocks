@@ -47,6 +47,7 @@
 #include <wx/textdlg.h>
 #include <wx/weakref.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -180,6 +181,7 @@ struct Browser final
         auto* assets = new wxBoxSizer(wxHORIZONTAL);
         variants = new wxChoice(parent, wxID_ANY);
         variants->SetName("kicad.blocks.variant");
+        variants->SetMinSize(parent->FromDIP(wxSize(95, -1)));
         variants->SetToolTip("Circuit implementation to preview and open");
         assets->Add(variants.get(), 1, wxALIGN_CENTER_VERTICAL);
         const wxWeakRef<wxChoice> implementation_choice = variants;
@@ -187,14 +189,15 @@ struct Browser final
             auto* choice = implementation_choice.get();
             if (!choice)
                 return;
-            send("implementation",
-                 choice->GetSelection() == 0 ? "" : choice->GetStringSelection().ToStdString(wxConvUTF8));
+            send("preview-implementation", std::to_string(choice->GetSelection()));
         });
+        open->SetMinSize(parent->FromDIP(wxSize(132, 31)));
         body->Add(assets, 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
         auto* circuits = assets;
         assets = new wxBoxSizer(wxHORIZONTAL);
         layouts = new wxChoice(parent, wxID_ANY);
         layouts->SetName("kicad.blocks.layout");
+        layouts->SetMinSize(parent->FromDIP(wxSize(95, -1)));
         layouts->SetToolTip("Stored PCB layout to preview and open");
         assets->Add(layouts.get(), 1, wxALIGN_CENTER_VERTICAL);
         const wxWeakRef<wxChoice> layout_choice = layouts;
@@ -204,6 +207,7 @@ struct Browser final
         });
 
         body->Add(assets, 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        board->SetMinSize(parent->FromDIP(wxSize(100, 31)));
         preview->bind(variants.get(), layouts.get(), circuits, assets);
 
         auto* actions = row();
@@ -212,6 +216,7 @@ struct Browser final
         manage->add("libraries", "Libraries…");
         manage->separator();
         manage->add("catalog-symbol", "Edit project facade in Symbol Editor…");
+        manage->add("edit-facade", "Edit project facade pins…");
         manage->add("manage-implementations", "Implementations…");
         manage->add("manage-layouts", "PCB layouts…");
         manage->add("manage-parameters", "Parameters…");
@@ -292,6 +297,7 @@ struct Browser final
             control->Enable(has_boards);
         if (manage) {
             manage->enable("catalog-symbol", has_block);
+            manage->enable("edit-facade", has_block);
             manage->enable("manage-implementations", has_block);
             manage->enable("manage-layouts", has_block);
             manage->enable("manage-parameters", has_block);
@@ -316,6 +322,7 @@ struct LayoutManagerDialog final
     wxWeakRef<wxDialog> dialog;
     wxWeakRef<wxListCtrl> rows;
     wxWeakRef<wxChoice> implementation;
+    wxWeakRef<wxButton> open;
     wxWeakRef<wxButton> remove;
     wxWeakRef<wxButton> make_default;
     wxWeakRef<wxButton> assign;
@@ -358,6 +365,15 @@ struct LayoutManagerDialog final
         make_button(actions, "Add layout…", "kicad.blocks.layout-manager.add", [emit = send] {
             emit("manage-layout-add", "");
         });
+        auto open_selected = [emit = send, list = rows] {
+            if (auto* control = list.get()) {
+                const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+                if (index != wxNOT_FOUND)
+                    emit("manage-layout-open", std::to_string(index));
+            }
+        };
+        open = make_button(actions, "Open PCB", "kicad.blocks.layout-manager.open", open_selected);
+        rows->Bind(wxEVT_LIST_ITEM_ACTIVATED, [open_selected](wxListEvent&) { open_selected(); });
         const wxWeakRef<wxListCtrl> rows_for_remove = rows;
         remove = make_button(actions, "Remove", "kicad.blocks.layout-manager.remove",
                              [emit = send, rows_for_remove] {
@@ -385,7 +401,8 @@ struct LayoutManagerDialog final
                         0, wxALIGN_CENTER_VERTICAL);
         implementation = new wxChoice(window, wxID_ANY);
         implementation->SetName("kicad.blocks.layout-manager.implementation");
-        assignment->Add(implementation.get(), 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
+        implementation->SetMinSize(window->FromDIP(wxSize(110, -1)));
+        assignment->Add(implementation.get(), 1, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
         const wxWeakRef<wxListCtrl> rows_for_assign = rows;
         const wxWeakRef<wxChoice> implementation_for_assign = implementation;
         assign = make_button(assignment, "Assign", "kicad.blocks.layout-manager.assign",
@@ -427,13 +444,15 @@ struct LayoutManagerDialog final
         const wxWeakRef<wxButton> remove_for_actions = remove;
         const wxWeakRef<wxButton> default_for_actions = make_default;
         const wxWeakRef<wxButton> assign_for_actions = assign;
-        auto refresh_action_states = [rows_for_actions, implementation_for_actions,
+        auto refresh_action_states = [rows_for_actions, implementation_for_actions, open_button = open,
                                       remove_for_actions, default_for_actions, assign_for_actions] {
             auto* list = rows_for_actions.get();
             auto* choice = implementation_for_actions.get();
             const bool has_selection = list &&
                 list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED) != wxNOT_FOUND;
             const bool can_assign = has_selection && choice && choice->GetSelection() != wxNOT_FOUND;
+            if (auto* control = open_button.get())
+                control->Enable(has_selection);
             if (auto* control = remove_for_actions.get())
                 control->Enable(has_selection);
             if (auto* control = default_for_actions.get())
@@ -477,6 +496,8 @@ struct LayoutManagerDialog final
     void refresh_actions()
     {
         const bool selected = selected_index() >= 0;
+        if (auto* control = open.get())
+            control->Enable(selected);
         if (auto* control = remove.get())
             control->Enable(selected);
         if (auto* control = make_default.get())
@@ -503,6 +524,7 @@ struct LayoutManagerDialog final
             list->SetItem(item, 1, wxString::FromUTF8(std::get<1>(row)));
             list->SetItem(item, 2, wxString::FromUTF8(std::get<2>(row)));
         }
+        fit_columns(*list, {"Layout", "Available to", "PCB file"});
         if (auto* control = implementation.get())
             fill(*control, implementations, implementations.empty() ? -1 : 0);
         if (selected >= 0 && selected < static_cast<int>(values.size()))
@@ -714,6 +736,7 @@ struct LibraryManagerDialog final
             if (std::get<3>(row) == selected)
                 control->SetItemState(item, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
         }
+        fit_columns(*control, {"Library", "Blocks", "Use", "Registered folder"});
         if (refresh_action_states)
             refresh_action_states();
     }
@@ -801,10 +824,10 @@ void clear_selection_properties(const KUA_HostApi* host, kua::editor_frame_handl
 }
 
 void show_selection_properties(const KUA_HostApi* host, kua::editor_frame_handle frame,
-                               const std::string& title, const Strings& info)
+                               const Strings& summary)
 {
     clear_selection_properties(host, frame);
-    if (info.size() < 3)
+    if (summary.size() != block_rows.size())
         return;
     const kua::properties_client properties(host);
     const auto panel = properties.panel_for(frame);
@@ -815,10 +838,9 @@ void show_selection_properties(const KUA_HostApi* host, kua::editor_frame_handle
                      kua::property_operation_result::applied)
         return;
     const char* labels[] = {"Instance", "Source", "Implementation"};
-    const char* values[] = {title.c_str(), info[0].c_str(), info[2].c_str()};
     for (size_t i = 0; i < block_rows.size(); ++i) {
         const auto* name = block_rows[i];
-        if (properties.append_string_in_category(*grid, category, labels[i], name, values[i]) !=
+        if (properties.append_string_in_category(*grid, category, labels[i], name, summary[i].c_str()) !=
                 kua::property_operation_result::applied ||
             properties.set_read_only(*grid, name, true) != kua::property_operation_result::applied) {
             clear_selection_properties(host, frame);
@@ -994,7 +1016,10 @@ class Editor final : public wxEvtHandler
         // PCB editor only registers a single action and needs no submenus.
         const std::map<std::string, std::string> sections = {
             {"edit-facade", "Library tools"}, {"publish-block", "Library tools"},
-            {"validate-libraries", "Library tools"},
+            {"validate-libraries", "Library tools"}, {"libraries", "Library tools"},
+            {"library-symbol", "Library tools"}, {"library-implementations", "Library tools"},
+            {"library-layouts", "Library tools"}, {"library-parameters", "Library tools"},
+            {"library-profiles", "Library tools"},
             {"make-local-copy", "Local copy"}, {"synchronize-local-copy", "Local copy"},
             {"recursive-bom", "Reports"}, {"recursive-erc", "Reports"},
             {"apply-pcb-layout", "PCB layouts"}, {"apply-multiple-pcb-layouts", "PCB layouts"},
@@ -1098,12 +1123,13 @@ class Editor final : public wxEvtHandler
     }
 
     /** @brief Show the selected block's modeless native PCB layout manager. */
-    void show_layout_manager()
+    void show_layout_manager(const std::string& block_name)
     {
         if (!frame)
             throw std::runtime_error("The editor closed");
         if (!layout_manager || !layout_manager->alive())
             layout_manager = std::make_unique<LayoutManagerDialog>(frame.get(), send);
+        layout_manager->dialog->SetTitle(wxString::FromUTF8("PCB layouts — " + block_name));
         layout_manager->show();
     }
 
@@ -1277,14 +1303,14 @@ class Editor final : public wxEvtHandler
 
     // A native grid rebuild can discard the category without a selection
     // notification. Leave the live form (including focus and draft) untouched.
-    bool restore_summary(const std::string& title, const Strings& info)
+    bool restore_summary(const Strings& summary)
     {
         if (!block.refresh(host, editor_frame))
             return false;
         const kua::properties_client client(host);
         const auto grid = client.grid_for(block.panel());
         if (grid && !client.property_index(*grid, category))
-            show_selection_properties(host, editor_frame, title, info);
+            show_selection_properties(host, editor_frame, summary);
         return true;
     }
 
@@ -1297,11 +1323,11 @@ class Editor final : public wxEvtHandler
     }
 
     void render(const std::string& title, const std::vector<Field>& fields, const Values& values,
-                const Strings& info, const Choices& actions, bool editable)
+                const Strings& info, const Choices& actions, const Strings& summary, bool editable)
     {
         if (block) {
-            show_selection_properties(host, editor_frame, title, info);
-            block->render(title, fields, values, info, actions, editable);
+            show_selection_properties(host, editor_frame, summary);
+            block->render(title, fields, values, info, actions, summary, editable);
         }
     }
 
@@ -1318,6 +1344,12 @@ class Editor final : public wxEvtHandler
             block->set_values(values);
     }
 
+
+    RowResult manage(const std::string& title, const Strings& columns, const std::vector<Strings>& rows,
+                     const std::vector<RowAction>& actions, int selected)
+    {
+        return manage_rows(frame.get(), title, columns, rows, actions, selected);
+    }
 
     std::optional<Values> form(const std::string& title, const std::string& intro,
                                const std::vector<Field>& fields, const Values& initial,
@@ -1474,6 +1506,7 @@ void kua_bind_plugin(py::module_& module)
         .def("state", &Editor::state)
         .def("values", &Editor::values)
         .def("set_values", &Editor::set_values)
+        .def("manage", &Editor::manage)
         .def("form", &Editor::form)
         .def("review", &Editor::review)
         .def("report", &Editor::report)
