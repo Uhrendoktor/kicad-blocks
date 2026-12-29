@@ -1,4 +1,4 @@
-"""Deterministic V1.1 packaging and install-from-archive tests."""
+"""Deterministic packaging and staged native installation."""
 
 from __future__ import annotations
 
@@ -67,14 +67,24 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertIn(prefix + "LICENSE", names)
                 self.assertIn(prefix + "VERSION", names)
                 self.assertIn(prefix + "CHANGELOG.md", names)
-                self.assertIn(prefix + "scripts/install_plugin.py", names)
-                self.assertIn(prefix + "plugin/kicad-blocks/plugin.json", names)
+                self.assertNotIn(prefix + "scripts/install_plugin.py", names)
+                self.assertNotIn(prefix + "plugin/kicad-blocks/plugin.json", names)
+                for path in ("scripts/install_native.py", "docs/getting-started.md",
+                             "native/kua-plugin.toml", "native/pyproject.toml", "native/uv.lock",
+                             "native/CMakeLists.txt", "native/browser.cpp", "native/preview.hpp",
+                             "native/extension.py", "native/ipc_worker.py",
+                             "plugin/kicad-blocks/kicad_blocks/native_workflows.py"):
+                    self.assertIn(prefix + path, names)
                 self.assertIn(prefix + "plugin/kicad-blocks/requirements.txt", names)
                 self.assertIn(prefix + "RELEASE_INFO.json", names)
                 self.assertFalse(any(name.startswith(prefix + "tests/") for name in names))
                 self.assertFalse(any("__pycache__" in name or name.endswith(".pyc") for name in names))
                 info = json.loads(archive.read(prefix + "RELEASE_INFO.json"))
                 self.assertEqual(info["version"], "1.1.0")
+                self.assertIn(
+                    "GIT_TAG " + info["kua_commit"],
+                    archive.read(prefix + "native/CMakeLists.txt").decode(),
+                )
                 self.assertEqual(info["source_commit"], "1" * 40)
                 self.assertEqual(
                     info["kicad_python_commit"],
@@ -83,7 +93,7 @@ class ReleasePackageTests(unittest.TestCase):
                 for entry in archive.infolist():
                     self.assertEqual(entry.date_time, (1980, 1, 1, 0, 0, 0))
 
-    def test_extracted_release_archive_installs_using_its_bundled_installer(self):
+    def test_extracted_release_requires_a_built_extension(self):
         with tempfile.TemporaryDirectory(prefix="kicad-blocks-release-install-") as temp:
             temp_root = Path(temp)
             archive_path, checksum_path = builder.build_release_package(
@@ -95,38 +105,14 @@ class ReleasePackageTests(unittest.TestCase):
                 archive.extractall(extract_root)
 
             bundled_root = extract_root / "kicad-blocks-1.1.0-linux-x86_64"
-            documents_home = temp_root / "user-data"
             result = subprocess.run(
-                [
-                    sys.executable,
-                    str(bundled_root / "scripts" / "install_plugin.py"),
-                    "--version",
-                    "10.99",
-                    "--documents-home",
-                    str(documents_home),
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=30,
+                [sys.executable, "scripts/install_native.py", "--install-dir", "install",
+                 "--proxy-dir", "proxies"],
+                check=False, cwd=bundled_root, capture_output=True, text=True, timeout=30,
             )
-            self.assertIn("KiCad Blocks installed at:", result.stdout)
-
-            installed = (
-                documents_home
-                / "kicad"
-                / "10.99"
-                / "plugins"
-                / "org.uhrendoktor.kicadblocks"
-            )
-            self.assertIn(str(installed), result.stdout)
-            manifest = json.loads((installed / "plugin.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["identifier"], "org.uhrendoktor.kicadblocks")
-            for action in manifest["actions"]:
-                self.assertTrue((installed / action["entrypoint"]).is_file())
-            requirements = (installed / "requirements.txt").read_text(encoding="utf-8")
-            self.assertIn("releases/download/kicad-python-76b47d25/", requirements)
-            self.assertTrue((installed / "kicad-python.lock").is_file())
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Build the native extension first", result.stderr)
+            self.assertFalse((bundled_root / "install").exists())
             self.assertTrue(checksum_path.is_file())
 
     def test_release_builder_rejects_mismatched_binding_dependency_url(self):

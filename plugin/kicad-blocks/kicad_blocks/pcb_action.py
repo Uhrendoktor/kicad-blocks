@@ -1,4 +1,9 @@
-"""PCB Editor action for moving a previously imported block layout at the cursor."""
+"""Headless PCB placement operations for the KUA-native editor UI.
+
+This module contains no visual presentation. Multiple imported groups are
+returned as copied choice data for the owning KUA editor to display using
+KiCad's native wxWidgets controls.
+"""
 
 from __future__ import annotations
 
@@ -35,104 +40,85 @@ def _active_board_path(board) -> Path:
     return (Path(project_path).expanduser() / candidate).resolve()
 
 
-def _choose_placement(placements: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Return the sole placement or show a chooser for multiple imported groups.
-
-    Returns None when the user cancels or closes the chooser.
-    """
-    if len(placements) == 1:
-        return placements[0]
-
-    import tkinter as tk
-    from tkinter import ttk
-
-    root = tk.Tk()
-    root.title("Place Imported Block Layout")
-    root.resizable(False, False)
-    root.geometry("520x150")
-    selected: dict[str, Any] = {"placement": None}
-    labels = [
-        f"{item['instance_reference']} — {item.get('block', 'Block')} / {item.get('layout_name', 'Layout')} "
-        f"({len(item['item_uuids'])} board objects)"
-        for item in placements
+def placement_choice_request(board_path: Path) -> dict[str, Any]:
+    """Build a copied native choice model from the board's validated sidecar."""
+    board_path = Path(board_path).expanduser().resolve()
+    manifest = read_pcb_placement_manifest(board_path)
+    choices = [
+        {
+            "id": str(item["id"]),
+            "label": (
+                f"{item['instance_reference']} — {item.get('block', 'Block')} / "
+                f"{item.get('layout_name', 'Layout')} ({len(item['item_uuids'])} board objects)"
+            ),
+        }
+        for item in manifest["placements"]
     ]
-
-    ttk.Label(
-        root,
-        text="Select the imported block group to move with KiCad's cursor tool:",
-        wraplength=480,
-    ).pack(padx=16, pady=(16, 8), anchor="w")
-    choice = tk.StringVar(value=labels[0])
-    combo = ttk.Combobox(root, textvariable=choice, values=labels, state="readonly", width=68)
-    combo.pack(padx=16, fill="x")
-    combo.current(0)
-
-    buttons = ttk.Frame(root)
-    buttons.pack(padx=16, pady=16, anchor="e")
-
-    def accept() -> None:
-        try:
-            selected["placement"] = placements[labels.index(choice.get())]
-        except ValueError:
-            selected["placement"] = None
-        root.destroy()
-
-    def cancel() -> None:
-        root.destroy()
-
-    ttk.Button(buttons, text="Move at cursor", command=accept).pack(side="right", padx=(8, 0))
-    ttk.Button(buttons, text="Cancel", command=cancel).pack(side="right")
-    root.protocol("WM_DELETE_WINDOW", cancel)
-    combo.bind("<Return>", lambda _event: accept())
-    root.bind("<Escape>", lambda _event: cancel())
-    root.mainloop()
-    return selected["placement"]
+    if not choices:
+        raise ValueError("No imported KiCad Blocks placements are available on this board.")
+    return {
+        "title": "Place Imported Block Layout",
+        "prompt": "Select the imported block group to move with KiCad's cursor tool:",
+        "choices": choices,
+    }
 
 
-def _show_error(error: Exception, *, title: str = "KiCad Blocks — PCB placement") -> None:
-    """Present a placement failure in a Tk error dialog with a console fallback."""
-    try:
-        import tkinter as tk
-        from tkinter import messagebox
+def run_native_placement(
+    *,
+    expected_board: Path | None = None,
+    placement_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Run the active-board operation or return a native choice request.
 
-        root = tk.Tk()
-        root.withdraw()
-        messagebox.showerror(title, str(error), parent=root)
-        root.destroy()
-    except (ImportError, RuntimeError):
-        print(f"{title} failed: {error}")
-
-
-def main(*, expected_board: Path | None = None) -> None:
-    """Run the active-board imported-block placement action.
-
-    expected_board prevents a delayed action from targeting a different
-    document than the one that launched it. The sidecar selects the imported
-    item group; KiCad owns the interactive move/confirm/cancel loop. Errors
-    are shown to the user rather than escaping the IPC entry point.
+    If the sidecar contains one placement it is selected automatically. When
+    several groups exist, the first call returns copied choices to KUA. The
+    user selection is passed to the second call and validated again against
+    the current board sidecar before any item handles are resolved.
     """
-    try:
-        from kipy import KiCad
+    from kipy import KiCad
 
-        kicad = KiCad()
+    kicad = KiCad()
+    try:
         board = kicad.get_board()
         if board is None:
             raise RuntimeError("No PCB board is open in PCB Editor.")
 
         board_path = _active_board_path(board)
-        if expected_board is not None and board_path != expected_board.resolve():
+        if expected_board is not None and board_path != Path(expected_board).expanduser().resolve():
             raise RuntimeError("The active PCB changed before placement.")
-        manifest = read_pcb_placement_manifest(board_path)
-        placement = _choose_placement(manifest["placements"])
-        if placement is None:
-            return
 
-        print(
-            "KiCad Blocks: moving imported block "
-            f"{placement['instance_reference']} using native PCB cursor placement."
+        manifest = read_pcb_placement_manifest(board_path)
+        placements = manifest["placements"]
+        if placement_id is None:
+            if len(placements) > 1:
+                return {"choice_request": placement_choice_request(board_path)}
+            placement = placements[0]
+        else:
+            matches = [item for item in placements if str(item["id"]) == str(placement_id)]
+            if len(matches) != 1:
+                raise RuntimeError(
+                    "The selected imported block group changed or no longer exists. "
+                    "Reopen the native placement chooser and try again."
+                )
+            placement = matches[0]
+
+        moved = move_placement_at_cursor(board, placement)
+        return {
+            "moved_items": moved,
+            "instance_reference": str(placement["instance_reference"]),
+        }
+    finally:
+        close = getattr(kicad, "close", None)
+        if callable(close):
+            close()
+
+
+def main(*, expected_board: Path | None = None, placement_id: str | None = None):
+    """Legacy script entrypoint; all multi-choice presentation requires KUA."""
+    result = run_native_placement(expected_board=expected_board, placement_id=placement_id)
+    if result and "choice_request" in result:
+        raise RuntimeError(
+            "Selecting among multiple imported block groups requires the KUA-native "
+            "PCB Editor action. Enable the KiCad Blocks KUA extension."
         )
-        # This is the final IPC request: KiCad keeps its server busy until the
-        # user commits or cancels the interactive move with its normal UI.
-        move_placement_at_cursor(board, placement)
-    except Exception as exc:  # noqa: BLE001 - present IPC and data errors to the KiCad user
-        _show_error(exc)
+    return result

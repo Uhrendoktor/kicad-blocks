@@ -33,9 +33,9 @@ This page describes exact action names, files, instance fields, parameter syntax
 
 ## Action map
 
-In the [KUA extension](getting-started.md#what-kicad-loads), the **Blocks** menu exposes the schematic commands. **Browse and place blocks** opens the wxWidgets catalog/action pane. Its **Edit…** action hands off to the separate management workflow; the dock itself does not embed a GAL-backed preview. **Open schematic** and **Open PCB** use the adjacent selectors. **Place block** inserts the facade. Configure the placed instance separately.
+In the [KUA extension](getting-started.md#what-kicad-loads), **Blocks → Browse and place blocks** opens the dock. The [preview-enabled build](getting-started.md#enable-native-previews) displays the facade, schematic or PCB using KiCad's own renderer. Choose **Schematic** or **PCB layout** to see its selector and Open button. Use **Manage** for library and block maintenance. **Place block** inserts the facade. Select the placed instance to edit it in Properties.
 
-The IPC integration registers these Eeschema toolbar actions.
+The legacy IPC integration registers these Eeschema toolbar actions.
 
 | Entry point | Action | Context |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ The Functional Block Library browser presents these primary actions:
 
 - **Place block** — inserts the exact `KBlocks:<symbol>` facade at the active sheet's page center, focuses it in Eeschema, selects it, and saves through schematic IPC. Use Eeschema's normal Move command to reposition it. Cursor-attached placement awaits a supported schematic interactive-move request.
 - **Open implementation** — opens the default or selected implementation schematic in Eeschema.
-- **Edit facade** — opens the Facade Pin Layout editor for the selected block. Adjust each pin's position, orientation, and length; each accepted change is written immediately to the project-local `KBlocks.kicad_sym` catalog and the library is reloaded. Pin names, numbers, and electrical types remain derived from implementation hierarchical labels. Use **Publish** to transfer the geometry edits into the shared library with conflict detection.
+- **Edit facade pin geometry** — opens the native KUA pin-geometry editor for the selected block. Adjust each pin's X/Y position, angle, and length; each accepted change is written immediately to the project-local `KBlocks.kicad_sym` catalog with a SHA-256 concurrency check. The project library reload is queued through the checked worker. Pin names, numbers, and electrical types remain derived from implementation hierarchical labels. Use **Publish** to transfer the geometry edits into the shared library with conflict detection.
 - **Publish** — publishes the selected block without reopening a separate task panel. It incorporates saved facade edits, synchronizes the implementation-derived pin interface, rebuilds child dependencies, and updates project catalog registration.
 - **Implementations** — opens the default and named implementation list. Mutations persist immediately; Close is not a save action.
 - **Open PCB layout** — opens a stored board file for inspection.

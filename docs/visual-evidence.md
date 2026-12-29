@@ -1,15 +1,30 @@
-# Screenshot gallery
+# Visual evidence and provenance
 
-The KUA docked browser uses wxWidgets for its catalog and placement controls. Its **Edit…** action hands off to the separate management workflow shown below; the dock itself does not embed a GAL-backed preview widget. The screenshots in this gallery document UI surfaces and example output, not an interactive native preview. The IPC toolbar also opens the management workflow directly.
+This gallery deliberately separates current KUA-native evidence from screenshots of the retired Tk compatibility interface. Historical images are retained to document earlier workflows and test fixtures; they are **not** screenshots of the current production UI and do not imply that a corresponding native workflow is available.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/library-browser-details-dark.png">
-  <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/library-browser-details-light.png" alt="Screenshot of the separate KiCad Blocks management workflow showing the STUSB4500 block, facade information and available actions">
-</picture>
+The standalone wx test uses the packaged extension and a test editor. Its screenshot shows **Details**. The test drives preview requests against a substitute service, including load failure, retry, Fit, zoom and cleanup. It cannot verify GAL drawing in KiCad. Use the [matching build](getting-started.md#enable-native-previews) for live checks.
 
-## Windows and dialogs
+## Live GAL preview check
 
-Open any capture at full resolution. The native browser runs in the standalone wxWidgets test host. The remaining windows are production Tk dialogs with sample data.
+The separate live capture module is an opt-in test tool. The normal Blocks package excludes it. The exact-source KUA job can build it with `BLOCKS_LIVE_CAPTURE=ON` and stage the packaged Blocks extension and both matching proxies in a disposable KiCad install. It runs Eeschema in a private virtual display and opens **Blocks → Browse and place blocks** through the editor menu.
+
+The fixture uses the [ECC83 demo from the matching KiCad source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23/demos/ecc83). Blocks generates the facade and imports the Push-pull schematic variant and Original board. The test switches the dock's own selector. An independent test process reads the private display for each settled page, saves the canvas, dock and editor, and rejects blank or repeated drawings. Inspect all three drawings before accepting the result. A toolbar or an error message alone cannot pass the test.
+
+[Live Eeschema gallery from run 52425535389](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/52425535389/artifacts/18106436715) contains the three rendered drawings. That run used Blocks `28175388` with KUA `5e306666` on Linux. It validated drawing, independent switching and shutdown. It did not interact with a placed instance.
+
+The current capture driver also generates a one-instance project, validates it with KiCad CLI, selects X1 through KUA and checks the **Block** tab in the editor's Properties pane. It stages a bias change during the schematic capture and reverts it before the board capture. The probe leaves the schematic unmodified. Applying changes to a saved project is a separate IPC test.
+
+## Current KUA-native evidence
+
+| View | Light | Dark |
+| --- | --- | --- |
+| Native Blocks browser and placement actions | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark.png) |
+
+## Historical Tk compatibility UI captures
+
+These images depict the previous custom library editor, chooser and management dialogs. They are historical reference only; the separate external IPC/Tk integration is not the supported KUA UI and is not used as a fallback for workflows that have not yet been ported.
+
+Open a capture at full resolution when comparing the former workflow or reviewing legacy visual-contract coverage.
 
 | View | Light | Dark |
 | --- | --- | --- |
@@ -29,19 +44,19 @@ Open any capture at full resolution. The native browser runs in the standalone w
 | Edit and maintain | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/task-hub-edit-maintain-light.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/task-hub-edit-maintain-dark.png) |
 | Run checks and PCB actions | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/task-hub-checks-pcb-light.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/task-hub-checks-pcb-dark.png) |
 
-## Placement chooser
+## Historical Tk placement chooser
 
-The animation shows the [initial list](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-initial.png), [USB search results](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-filtered.png) and [selected profile](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-profile.png).
+The historical Tk animation shows the [initial list](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-initial.png), [USB search results](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-filtered.png) and [selected profile](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-profile.png).
 
 ![Filtering the placement chooser for USB and selecting the 5 V profile](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/block-picker-workflow.gif)
 
-## Native KiCad output
+## Native KiCad document output
 
 Compare the [facade symbol](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/functional-block-facade.svg) with the [implementation schematic](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/functional-block-implementation.svg) exported by KiCad CLI. The [editable schematic](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/functional-block-implementation.kicad_sch) and [circuit notes](../examples/stusb4500/README.md) explain the example.
 
 ## Evidence provenance and coverage
 
-[CI](https://github.com/Uhrendoktor/kicad-blocks/actions/workflows/ci.yml) captures the browser in both appearances and combines those images with the Tk and KiCad CLI exports. On successful main builds, the publisher checks the commit and every asset hash before updating `docs/previews`. The [provenance record](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/provenance.json) identifies the source commit and run. See [desktop coverage](platform-acceptance-matrix.md) for what screenshots cannot establish.
+[CI](https://github.com/Uhrendoktor/kicad-blocks/actions/workflows/ci.yml) captures the KUA-native browser in both appearances and separately exercises legacy Tk contracts and KiCad CLI document exports. On successful main builds, the publisher checks the commit and every asset hash before updating `docs/previews`. The [provenance record](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/provenance.json) identifies the source commit and run. Screenshots do not establish production module loading or live editor behavior; see [desktop coverage](platform-acceptance-matrix.md).
 
 ## Regenerate the visual evidence locally
 
@@ -51,8 +66,8 @@ Build the [standalone test host](getting-started.md#build-the-kua-extension) in 
 out="$PWD/artifacts/visual-docs"
 mkdir -p "$out"
 GTK_THEME=Adwaita BLOCKS_SCREENSHOT="$out/native-browser-light.png" \
-  xvfb-run -a -s "-screen 0 1024x700x24" ctest --test-dir build/native-test --output-on-failure
+  xvfb-run -a -s "-screen 0 2880x1920x24" ctest --test-dir build/native-test --output-on-failure
 GTK_THEME=Adwaita:dark BLOCKS_SCREENSHOT="$out/native-browser-dark.png" \
-  xvfb-run -a -s "-screen 0 1024x700x24" ctest --test-dir build/native-test --output-on-failure
+  xvfb-run -a -s "-screen 0 2880x1920x24" ctest --test-dir build/native-test --output-on-failure
 xvfb-run -a -s "-screen 0 1600x1000x24" python tests/capture_visual_docs.py --output-dir "$out"
 ~~~

@@ -4,24 +4,27 @@ KiCad Blocks separates a circuit's reusable implementation from the symbol that 
 
 ## Native UI and Python service boundary
 
-The KUA integration keeps editor ownership, application logic, and KiCad IPC in separate layers:
+The KUA native extension is the sole intended user-facing integration. It separates editor ownership, application logic and document operations:
 
-- `native/browser.cpp` creates the **Blocks** menu and a KUA-tracked wxWidgets panel. The panel is attached to the editor's existing `wxAuiManager` as a movable, resizable, dockable pane. Closing the pane hides it; the menu action shows the same pane again. Editor reset detaches the pane before asking KUA to destroy the tracked window.
-- `native/extension.py` runs in the editor-scoped Python subinterpreter. It owns the filtered library-record snapshot and business-layer references, while the native binding owns the actual controls. Only copied strings and stable identifiers cross the C++/Python boundary.
-- `native/ipc_worker.py` runs one command in a separate process. The editor must keep servicing its own IPC server, so the GUI thread must not wait for a request to that server. Before applying a design change, the worker rechecks the active document path, hierarchy sheet instance, selected item UUIDs, block ID, and library revision.
+- `native/browser.cpp` creates the **Blocks** menu and a KUA-tracked wxWidgets browser panel. The panel is attached to the editor's existing `wxAuiManager` as a movable, resizable, dockable pane. It also owns the modeless Library Manager and PCB Layout Manager tables, the native implementation/profile/parameter dialogs, prompt/file/directory/choice dialogs, confirmations, errors and the child control hosted in KiCad's existing Properties panel. Closing the browser hides it; editor reset detaches owned panes and controls before KUA reclaims the editor tree.
+- `native/instance_panel.hpp` implements the staged selected-instance form using wxWidgets controls. The form and browser stay owned by the active editor; no Tk/Tcl top-level window or wxPython bridge is used.
+- `native/extension.py` runs in the editor-scoped Python subinterpreter. It owns the filtered library-record snapshot, business-layer references and command orchestration. The native binding owns controls and the GUI-thread event loop. Only copied values, choice models and stable identifiers cross the C++/Python boundary.
+- `native/ipc_worker.py` is a private, one-shot document-operation adapter for calls that must execute outside the editor GUI thread because KiCad must service its IPC request on that same thread. It rechecks active document path, hierarchy sheet instance, selected item UUIDs, block ID and library revision before side effects. Results/errors and native choice models return as bounded structured data for the owning editor to display; the worker creates no windows and calls no visual dispatcher.
 
-The worker is not a general-purpose socket bridge and does not receive native pointers or KUA handles. The Python package remains the authority for block formats, repository operations, validation, variants, publication, and PCB policy. The native layer supplies the editor-owned UI and the narrow host integration required to invoke those operations safely.
+The Python package handles block formats, validation, variants, profiles, publishing, synchronization and PCB policy. For creation and board imports the first request returns a review model. The second request checks the active sheet, selected UUIDs and source identity again. Cancelling the review leaves the inputs untouched. The worker receives only data and file paths.
+
+The legacy external IPC plugin remains only as a temporary compatibility package while feature parity is migrated. It is not the KUA UI fallback and is not the target architecture.
 
 See the [native workflow and migration plan](native-workflows.md) for how the dock and Properties panel divide library and instance operations.
 
 
 ## Native preview boundary
 
-The docked wxWidgets browser is a catalog/action surface: it lists library blocks, shows copied details and exposes workflow controls. It does not embed a GAL-backed symbol, schematic or PCB preview widget. The current **Edit…** action hands off to the separate management workflow; it must not be described as a preview embedded in the native dock.
+The [preview client](../../native/preview.hpp) creates KUA child windows on demand. **Facade** addresses the block's catalog and symbol directly. **Schematic** follows the implementation selector, including its default. **PCB layout** follows the stored board selector. **Details** uses the same catalog record and copied selection context.
 
-A true in-dock preview must use KiCad-owned native widgets and their own model/view state, camera and lifetime. The required surfaces are the facade symbol, the hierarchical schematic implementation and the complete PCB layout. Each must preserve KiCad's native pan, zoom and fit behavior without changing the active editor's viewport, document, selection or undo state. The current KUA host does not expose the factories needed to create those preview surfaces under an extension-owned parent window, so this remains an integration gap.
+KiCad owns drawing and input. Each child has its own document snapshot, viewport and Fit control. Switching views keeps loaded cameras. Changing an asset, refreshing the library, filtering the record away or resetting the editor releases obsolete views. A failed load hides the old drawing and leaves an inline diagnostic. No screenshot or CLI export supplies the dock image.
 
-Do not fill that gap with a screenshot, bitmap, CLI-exported SVG/PNG or a lookalike renderer. Such assets can document an example, but they are not an interactive native preview and cannot replace KiCad's GAL-backed widgets.
+[Build both KIFACEs with the overlay](../getting-started.md#enable-native-previews). The wx test host exercises preview requests, layout, camera commands and teardown with a substitute API. Real GAL drawing requires validation inside the matching KiCad build.
 
 ## Facade and implementation
 

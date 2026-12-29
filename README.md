@@ -4,23 +4,20 @@ Turn selected schematic circuit items or a hierarchical sheet into a reusable ci
 
 [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
 
-The docked native browser is a catalog and placement surface for library search, block details and workflow actions. It does **not** embed an interactive native block-preview canvas. The current **Edit…** action hands off to the separate management workflow; it is not an embedded preview. A complete in-dock preview still requires KiCad-owned GAL-backed factories for facade symbols, hierarchical schematic implementations and PCB layouts. Do not treat screenshots or CLI-exported SVG/PNG images as an interactive preview.
+Open **Blocks → Browse and place blocks** to search the library. With the [preview-enabled KiCad build](docs/getting-started.md#build-the-kua-extension), switch between **Facade**, **Schematic** and **PCB layout** in the dock. **Details** shows pins, parameters and selection context. Select a placed block to edit that instance in Eeschema's **Properties** panel.
 
 <a href="docs/visual-evidence.md">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark.png">
-    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Docked native Blocks catalog and placement browser; no embedded GAL preview canvas" width="810">
+    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Native Blocks browser with placement controls and selected instance in Properties" width="1024">
   </picture>
 </a>
 
-## Choose an integration
+## Install
 
-| To use | Install | Open in Eeschema |
-| --- | --- | --- |
-| The native **Blocks** menu and browser | [KUA C++ and Python extension](docs/getting-started.md#build-the-kua-extension) built for your exact KiCad and wxWidgets build | **Blocks → Browse and place blocks** |
-| KiCad’s external plugin toolbar | [IPC plugin](docs/getting-started.md#install-the-ipc-plugin) in KiCad’s managed Python environment | **Browse and Place Functional Blocks** |
+Build the **KUA C++ and Python extension** for your exact KiCad and wxWidgets build. Use the same KUA revision for the SDK, proxy and preview modules. Leave the legacy IPC toolbar plugin disabled.
 
-Choose one. Both use the same libraries and require KiCad IPC for editor operations. The [loading guide](docs/getting-started.md#what-kicad-loads) explains the shared library, embedded Python and worker.
+The [loading guide](docs/getting-started.md#what-kicad-loads) explains the native extension, embedded Python and the private headless document-operation worker.
 
 The full IPC integration tests target **KiCad 10.99 nightly on Linux x86_64 with CPython 3.12**. See [compatibility and test coverage](docs/explanation/compatibility.md) for other environments and the limits of schematic placement.
 

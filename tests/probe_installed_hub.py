@@ -33,7 +33,7 @@ def check_hub():
             "Create block from selection or sheet",
             "Open block implementation",
             "Configure selected instance",
-            "Edit facade symbol",
+            "Edit facade pin geometry",
             "Publish implementation",
             "Make selected instance local",
             "Synchronize local copy",

@@ -200,14 +200,29 @@ def execute(client, schematic, item, request):
         if not layout:
             raise ValueError("Choose a PCB layout and apply it first.")
         plugin._launch_block_asset(client, plugin.block_asset(record, layout["file"], ".kicad_pcb"), "PCB layout")
-    elif action in ("make-local-copy", "synchronize-local-copy"):
-        if bool(record.manifest.get("local_copy")) != (action == "synchronize-local-copy"):
+    elif action in ("make-local-copy", "synchronize-local-copy", "review-sync"):
+        if bool(record.manifest.get("local_copy")) != (action != "make-local-copy"):
             raise ValueError("The link to the local copy changed. Refresh before continuing.")
         if action == "make-local-copy":
             plugin.make_selected_local(schematic, client, project, roots, instance=item)
-        else:
-            plugin.sync_selected_local(schematic, client, project, instance=item)
-        return {"reload": True, "message": "Local copy ready."}
+            return {"reload": True, "message": "Local copy ready."}
+        if action == "review-sync":
+            plan = plugin.publish_local_copy(record, review_only=True)
+            rows = [[direction, path] for key, direction in (
+                ("published", "Publish to library"), ("pulled", "Pull into project"),
+                ("converged", "Already identical"),
+            ) for path in plan[key]]
+            if not rows:
+                return {"message": "The local copy and library are up to date."}
+            return {"sync_review": plan["digest"], "changes": rows}
+        if not request.get("review"):
+            raise ValueError("Review local and shared changes before synchronization.")
+        result = plugin.sync_selected_local(schematic, client, project, instance=item,
+                                            expected_review=request["review"])
+        return {"reload": True, "message": (
+            f"Published {len(result['published'])}, pulled {len(result['pulled'])}, "
+            f"identical {len(result['converged'])}."
+        )}
     elif action in ("recursive-bom", "recursive-erc"):
         values = plugin._parameter_values_for_instance(item, record)
         cli = plugin.find_kicad_cli()

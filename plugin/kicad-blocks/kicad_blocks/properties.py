@@ -30,20 +30,30 @@ def target(editor, items):
     return path, sheet, item.uuid, document
 
 
+def parameter_label(code):
+    """Keep short identifiers such as VIN intact and format longer names for display."""
+    words = code.replace("_", " ")
+    return words.capitalize() if len(code) > 4 and code.isupper() else words
+
+
 def _fields(model):
     if model["profiles"]:
         yield PROFILE, "Profile", "Choose a preset or edit individual settings.", [
             ("", "Custom"), *((p["id"], p["name"]) for p in model["profiles"]),
         ]
     if model["variants"]:
-        default = model["default"] or "implementation"
-        yield VARIANT, "Implementation", "Choose a variant or enter a KiCad variable.", [
-            ("", f"Default · {default}"), *((v["value"], v["value"]) for v in model["variants"]),
+        default = f"Default · {model['default']}" if model["default"] else "Default"
+        yield VARIANT, "Variant", "Choose an implementation variant or enter a KiCad variable.", [
+            ("", default), *((v["value"], v["value"]) for v in model["variants"]),
         ]
     for p in model["parameters"]:
         choices = [("true", "Yes"), ("false", "No")] if p["type"] == "boolean" else []
-        tip = f"{p.get('description', '')}  Default: {p['default']}".strip()
-        yield parameter_field_name(p["name"]), f"{p['name']} ({p['type']})", tip, choices
+        code = p["name"]
+        label = parameter_label(code)
+        tip = f"{code} ({p['type']}) · Default {p['default']}".strip()
+        if p.get("description"):
+            tip += "\n" + p["description"]
+        yield parameter_field_name(code), label, tip, choices
     if model["layouts"]:
         yield LAYOUT, "PCB layout", "Stored board for this instance", [
             (x.get("id") or "", x.get("name") or x["file"]) for x in model["layouts"]
@@ -74,7 +84,7 @@ class Inspector:
     def __init__(self, ui, launch):
         self.ui = ui
         self.launch = launch
-        self.current = self.model = self.pending = None
+        self.current = self.model = self.pending = self.last_symbol = None
         self.drafts = {}
         self.focus = False
         self.message = ""
@@ -92,6 +102,7 @@ class Inspector:
         self.focus |= focus
         self.current = key
         self.model = None
+        self.last_symbol = None
         self.ui.visible(False, False)
         if key:
             # Coalesce rapid selection changes before looking up the source on disk.
@@ -110,6 +121,7 @@ class Inspector:
         title = f"{model['title']} · {scope}"
         actions = [
             ("show-source", "Show in library"),
+            ("edit-symbol", "Edit facade in Symbol Editor"),
             ("synchronize-local-copy", "Synchronize…") if model["local"] else ("make-local-copy", "Make local…"),
             ("recursive-bom", "Export BOM…"), ("recursive-erc", "Run ERC…"),
         ]
@@ -118,6 +130,7 @@ class Inspector:
         path, _, revision, _ = model["identity"]
         lines = [f"Version {model['version']} · {revision[:12]}", path, model["implementation"]]
         lines.extend(f"{p['number']} · {p['name']} · {p['electrical_type']}" for p in model["pins"])
+        self.summary = title, lines[:3]
         self.ui.render(title, list(_fields(model)), values, lines, actions, not model["missing"] and not conflict)
         self.ui.visible(True, self.focus)
         self.focus = False
@@ -125,6 +138,7 @@ class Inspector:
         if model["missing"]:
             warning = "Missing fields: " + ", ".join(model["missing"])
         self.ui.state(self.message or warning, bool(saved), False)
+        self.ui.schedule(900)
         self.message = ""
 
     def _render_unavailable(self, message):
@@ -158,13 +172,38 @@ class Inspector:
         if active != self.current:
             self.select(active)
         if not self.pending:
-            if active and not self.model:
-                model = read_symbol(editor.symbol(items[0]), items[0].uuid)
+            if active and not (self.model and self.model.get("unavailable")):
+                try:
+                    # Selection notifications only cover identity. Undo, redo and
+                    # native property edits can change this same symbol in place.
+                    symbol = editor.symbol(items[0])
+                    signature = (symbol.root_file, symbol.library, symbol.name,
+                                 symbol.reference, tuple(symbol.fields)) if symbol else None
+                    if self.model and signature == self.last_symbol:
+                        if self.ui.restore_summary(*self.summary):
+                            self.ui.schedule(900)
+                        elif self.ui.attach():
+                            self._render(self.model)
+                        return
+                    self.last_symbol = signature
+                    model = read_symbol(symbol, items[0].uuid)
+                except (ValueError, RuntimeError, OSError, KeyError) as exc:
+                    # Selection is passive. Keep recovery in the Properties panel
+                    # even when the source library has been removed or moved.
+                    if self.ui.attach():
+                        self._render_unavailable(str(exc))
+                    elif self.focus:
+                        self.ui.error(str(exc))
+                    self.focus = False
+                    return
                 if model and self.ui.attach():
                     self._render(model)
-                elif self.focus:
-                    self.focus = False
-                    self.ui.error("Open Properties and select a registered block.")
+                else:
+                    self.model = None
+                    self.ui.visible(False, False)
+                    if self.focus:
+                        self.focus = False
+                        self.ui.error("Open Properties and select a registered block.")
             return
         directory, key, started = self.pending
         path = Path(directory.name) / "reply.json"
@@ -186,6 +225,8 @@ class Inspector:
             if self.current:
                 self.ui.schedule(1)
             return
+        if self.model and not self.model.get("unavailable"):
+            self.ui.schedule(900)
         if result.get("stale"):
             self.message = result.get("reason") or result.get("message") or "Library changed"
             refreshed = result.get("snapshot")
@@ -202,6 +243,15 @@ class Inspector:
         elif result.get("reload"):
             self.message = result["message"]
             self.select(key)
+        elif "sync_review" in result and self.model:
+            self.ui.state("", False, False)
+            model = self.model
+            approved = self.ui.review(
+                "Synchronize local copy", f"{model['title']} · Changes affect shared files and cannot be undone in KiCad.",
+                ["Direction", "File or setting"], result["changes"], "Synchronize",
+            )
+            if approved and self.current == key and self.model is model:
+                self._start("synchronize-local-copy", review=result["sync_review"])
         elif "review" in result and self.model:
             self.ui.state("", False, False)
             prompt = (f"Update {self.model['title']} from the project catalog?\n\n"
@@ -234,13 +284,16 @@ class Inspector:
                 self.drafts[self.current] = model["identity"], values
             else:
                 self.drafts.pop(self.current, None)
-            self.ui.state("Unapplied changes" if dirty else "", dirty, False)
+            self.ui.state("", dirty, False)
         elif action == "revert":
             self.drafts.pop(self.current, None)
             self._render(model)
         elif action == "reread":
             self.select(self.current)
         elif action == "apply":
+            saved = self.drafts.get(self.current)
+            if not saved or saved[0] != model["identity"] or model["missing"]:
+                return
             values = self.ui.values()
             try:
                 for p in model["parameters"]:
@@ -255,9 +308,10 @@ class Inspector:
             output = self.ui.output(action == "recursive-bom")
             if output and self.model is model:
                 self._start(action, output=output)
-        elif action in ("make-local-copy", "synchronize-local-copy"):
-            prompt = ("Synchronize with the shared source? Local edits can be published to the library."
-                      if model["local"] else "Give this instance an independent project-local implementation?")
+        elif action == "synchronize-local-copy":
+            self._start("review-sync")
+        elif action == "make-local-copy":
+            prompt = "Give this instance an independent project-local implementation?"
             if self.ui.confirm(prompt) and self.model is model:
                 self._start(action)
         else:

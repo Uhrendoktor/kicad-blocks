@@ -10,21 +10,21 @@ This page separates the product's current test evidence from targets that the in
 | Operating system | Linux |
 | CPU architecture | x86_64 |
 | Python | CPython 3.12 |
-| GUI dependencies | Tkinter and native `filedialog`; Xvfb/xdotool are test-harness-only in Linux CI |
+| GUI dependencies | C++/wxWidgets matching KiCad, the KUA proxy and the native extension. GAL previews and exact Symbol Editor loading require the [source overlay](../getting-started.md#enable-native-previews). |
 | KiCad interfaces | Eeschema IPC, PCB IPC, KiCad CLI |
 
 The main-branch CI run [#43521663508](https://github.com/Uhrendoktor/kicad-blocks/actions/runs/43521663508) records the earlier full product baseline. The later exact-head validation [#44706326103](https://github.com/Uhrendoktor/kicad-blocks/actions/runs/44706326103), on test-code commit `aa4fc8d2d44e3ce9646b17647215047cd47d0c74`, passed all five jobs and verified a named Eeschema AT-SPI window on CPython 3.12, 3.13, and 3.14. This is a smoke test for the Eeschema application tree, not proof that the plugin's Tk windows or their individual controls are screen-reader accessible.
 
 ## Runtime dependency portability
 
-The production runtime now uses cross-platform libraries and APIs for these shared feature paths:
+Production UI uses KiCad's wxWidgets runtime. The Python IPC compatibility suite also exercises older dialog and raster dependencies.
 
 | Dependency/API | Upstream platform support | Integration note |
 | --- | --- | --- |
-| Python Tkinter / ttk / `filedialog` | Windows, macOS, and Unix-like systems | The same toolkit API is used on all OS families. Native appearance and Linux portal integration still require real desktop verification. |
+| Python Tkinter / ttk / `filedialog` | Windows, macOS, and Unix-like systems | Legacy compatibility tests only. KUA uses native wxWidgets file dialogs. |
 | `platformdirs` | Windows, macOS, Linux and other Unix-like systems | Resolves the host's standard user configuration directory; Linux keeps the existing XDG location. |
-| `resvg_py` | Windows, macOS, Linux, Android | Prebuilt wheels for the supported project Python versions; Rust renderer is bundled in the wheel, with no system Cairo dependency. |
-| Pillow | Windows, macOS, Linux | Cross-platform image API; actual wheel availability depends on the Python ABI and architecture. |
+| `resvg_py` | Multiple platforms | Legacy SVG renderer. The native dock uses KiCad's GAL. |
+| Pillow | Windows, macOS, Linux | Legacy image processing only. |
 | KiCad Python IPC API | KiCad supports Windows, macOS, Linux | The IPC transport is cross-platform. This repository's current published Python IPC wheels are still Linux x86_64 only, as an explicit temporary packaging exception. |
 
 Upstream references: [Python Tkinter](https://docs.python.org/3/library/tkinter.html), [platformdirs supported platforms](https://platformdirs.readthedocs.io/en/latest/index.html), [resvg_py supported OS/architecture and Python wheel matrix](https://resvg-py.readthedocs.io/en/latest/installation.html), [Pillow platform support](https://pillow.readthedocs.io/en/stable/), and [KiCad IPC API](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/).
@@ -68,7 +68,7 @@ Primary references:
 | Linux ARM or other architectures | Not validated; no matching published wheel |
 | Non-CPython interpreters or other Python minor versions | Rejected by the installer |
 
-The production plugin uses Tkinter and its standard file-selection dialogs. It does not use `/proc`, Windows registry, macOS defaults, GNOME settings, KDE configuration files, X11, or Wayland to implement product behavior. `xdotool` is confined to the Linux/X11 GUI test harness; it is not a production dependency or runtime fallback.
+The legacy IPC installer and its Tkinter windows are excluded from the native release entry points. The production extension and its document worker never launch a separate UI process.
 
 ### KiCad editor-action API boundary
 
@@ -94,13 +94,13 @@ Cursor-attached placement still requires an upstream schematic equivalent of `Bo
 
 Edit Facade opens the portable Facade Pin Layout editor. It lists the generated symbol's pins and allows the user to adjust X/Y position, orientation, and length. Each accepted operation writes only the selected pin geometry to the project-local `KBlocks.kicad_sym` catalog, uses a SHA-256 optimistic concurrency check to reject stale edits, and reloads the project library. Pin names, numbers, and electrical types remain derived from the implementation's hierarchical labels. The normal **Publish** action imports the project edit with the repository's three-way conflict checks and writes a new shared-library revision.
 
-This is not presented as the full KiCad Symbol Editor. Native artwork and other Symbol Editor operations still require a stable cross-platform Eeschema IPC request that creates/opens a GUI Symbol Editor document and loads an exact `LIB_ID`. The existing `OpenLibraryItem` request can load an item only after that editor context is open. The plugin does not disable Edit Facade, fake a Symbol Editor window, or use OS-specific keyboard/window automation.
+With KUA's [matching Eeschema overlay](../getting-started.md#enable-native-previews), the browser and the instance Properties panel can also open the native Symbol Editor at the exact generated library item. The bridge checks the resolved catalog path and active symbol ID. Use KiCad's Save or Revert commands there. Blocks does not automatically publish those edits.
 
 The IPC transport is cross-platform, but the missing editor operations are API gaps in the Eeschema server rather than Linux/Wayland or Windows/macOS differences.
 
 The Place Block implementation probes the connected schematic object for an `interactive_move` method at runtime. When the Python binding and Eeschema server both provide the schematic counterpart, it begins an API commit, inserts the facade at a temporary page-center coordinate, and transfers that same commit to the native move tool. Confirm/cancel then remain one undoable operation. If the method is absent or Eeschema returns an unsupported-handler error, the plugin pushes the same commit and completes the existing page-center/focus/select/save workflow. This fallback is intentional and cross-platform; the Place action is never disabled and no OS-specific input automation is used. The current tested KiCad nightly does not yet expose the method, so its actual placement remains page-center based.
 
-### Cross-process window ownership
+### Legacy cross-process window ownership
 
 Tk's portable transient relationship is used only between windows created by the same plugin process. KiCad IPC does not currently expose a portable native window handle or foreign-window ownership API, so the plugin does not attempt to force its separate top-level window into KiCad's taskbar/dock group. Cross-process ownership, stacking, and parent activation remain unverified requirements; X11-specific parenting is not an acceptable substitute.
 

@@ -38,7 +38,18 @@ with tempfile.TemporaryDirectory() as home:
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
         "from pathlib import Path\n"
-        """if sys.argv[3] == 'instance':
+        """if sys.argv[3] == 'create-block':
+    assert sys.argv[7] == '--result-file'
+    path = Path(sys.argv[-1])
+    payload = {'ok': True, 'create_review': {
+        'name': 'New power stage', 'roots': [os.environ['KICAD_BLOCKS_LIBRARY']],
+        'source': {'kind': 'active sheet', 'file': sys.argv[4], 'pins': [
+            {'name': 'VIN', 'electrical_type': 'input'}]},
+    }}
+    path.with_suffix('.tmp').write_text(json.dumps(payload))
+    path.with_suffix('.tmp').replace(path)
+    sys.exit(0)
+if sys.argv[3] == 'instance':
     assert sys.argv[4:7] == ['/tmp/Power stage.kicad_sch', '/root', 'x1']
     directory = Path(sys.argv[7])
     request = json.loads((directory / 'request.json').read_text())
@@ -54,6 +65,12 @@ with tempfile.TemporaryDirectory() as home:
     temp.rename(directory / 'reply.json')
     sys.exit(0)
 """
+        "if len(sys.argv) >= 3 and sys.argv[-2] == '--result-file':\n"
+        "    status = Path(sys.argv[-1])\n"
+        "    try:\n"
+        "        status.write_text(json.dumps({'ok': True}))\n"
+        "    except FileNotFoundError:\n"
+        "        pass  # The editor reset owns cancellation of this pending reply.\n"
         "result = Path.home() / 'result.tmp'\n"
         "result.write_text(json.dumps([os.environ['KUA_APPEARANCE'], *sys.argv[1:]]))\n"
         "result.rename(result.with_suffix('.json'))\n"
@@ -61,16 +78,29 @@ with tempfile.TemporaryDirectory() as home:
     recorder.chmod(0o700)
     env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, KICAD_BLOCKS_LIBRARY=str(library),
                BLOCKS_SYMBOL=buck.manifest["symbol_name"], KICAD_BLOCKS_PYTHON=str(recorder))
-    subprocess.run([host, module], env=env, check=True)
-    assert (Path(home) / "applied").exists()
-    result = Path(home) / "result.json"
-    deadline = time.monotonic() + 5
-    while not result.exists() and time.monotonic() < deadline:
-        time.sleep(0.02)
-    theme, *args = json.loads(result.read_text())
-    expected = {"Adwaita": "light", "Adwaita:dark": "dark"}.get(env.get("GTK_THEME"))
-    assert theme in ("light", "dark") and (not expected or theme == expected), theme
-    assert args == [
-        "-E", archive, "place", "/tmp/Power stage.kicad_sch", "/root", "", str(buck.path),
-        buck.manifest["block_id"], buck.manifest["revision"], "",
-    ], args
+    # Launch at each real client size. Resizing the top level and capturing
+    # before GTK finishes the configure/paint cycle can crop the previous frame.
+    for narrow in (False, True):
+        run_env = env.copy()
+        if narrow:
+            run_env["BLOCKS_NARROW"] = "1"
+            if "BLOCKS_SCREENSHOT" in run_env:
+                shot = Path(run_env["BLOCKS_SCREENSHOT"])
+                run_env["BLOCKS_SCREENSHOT"] = str(shot.with_stem(shot.stem + "-narrow"))
+        (Path(home) / "applied").unlink(missing_ok=True)
+        (Path(home) / "result.json").unlink(missing_ok=True)
+        subprocess.run([host, module], env=run_env, check=True)
+        assert (Path(home) / "applied").exists()
+        result = Path(home) / "result.json"
+        deadline = time.monotonic() + 5
+        while not result.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        theme, *args = json.loads(result.read_text())
+        expected = {"Adwaita": "light", "Adwaita:dark": "dark"}.get(env.get("GTK_THEME"))
+        assert theme in ("light", "dark") and (not expected or theme == expected), theme
+        assert args[:-2] == [
+            "-E", archive, "place", "/tmp/Power stage.kicad_sch", "/root", "", str(buck.path),
+            buck.manifest["block_id"], buck.manifest["revision"], "",
+        ], args
+        assert args[-2] == "--result-file", args
+        assert Path(args[-1]).name == "result.json", args

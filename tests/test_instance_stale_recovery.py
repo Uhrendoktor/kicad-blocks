@@ -227,3 +227,117 @@ def test_inspector_clears_old_schema_when_library_is_unavailable(tmp_path):
     assert inspector.model is None
     ui.visible.assert_called_with(False, False)
     ui.schedule.assert_called_with(100)
+
+
+def test_unavailable_source_stays_in_properties_on_selection(monkeypatch):
+    from kicad_blocks import properties
+
+    key = ("/project/design.kicad_sch", "/root", "symbol-uuid", "document-uuid")
+    ui, launch = Mock(), Mock()
+    inspector = Inspector(ui, launch)
+    inspector.select(key)
+    editor = _editor_for(key)
+    editor.symbol = Mock(return_value=SimpleNamespace(
+        root_file=key[0], library="KBlocks", name="Buck", reference="U1", fields=[]
+    ))
+    monkeypatch.setattr(properties, "read_symbol", Mock(side_effect=FileNotFoundError("Library moved")))
+    inspector.tick(editor)
+    ui.error.assert_not_called()
+    ui.render.assert_called_once_with("Block unavailable", [], {}, ["Library moved"], [], False)
+    inspector.command("apply", "")
+    launch.assert_not_called()
+    monkeypatch.setattr(properties, "read_symbol", Mock(return_value=_model("restored")))
+    inspector.command("reread", "")
+    inspector.tick(editor)
+    assert inspector.model["identity"][2] == "restored"
+
+
+def test_synchronization_review_binds_both_file_sets(tmp_path):
+    from kicad_blocks.model import parse_pins
+    from kicad_blocks.repository import (
+        create_block,
+        make_local_copy,
+        publish_local_copy,
+    )
+
+    shared = create_block(tmp_path / "Library", "Buck", parse_pins("VIN:input, VOUT:output"))
+    local = make_local_copy(shared, tmp_path / "Project")
+    original = shared.implementation.read_bytes()
+    local.implementation.write_bytes(original + b"\n")
+    plan = publish_local_copy(local, review_only=True)
+    assert plan["published"] == ["implementation.kicad_sch"]
+    assert shared.implementation.read_bytes() == original
+    local.implementation.write_bytes(original + b"\n\n")
+    with pytest.raises(RuntimeError, match="changed after review"):
+        publish_local_copy(local, expected_review=plan["digest"])
+    assert shared.implementation.read_bytes() == original
+    updated = publish_local_copy(local, review_only=True)
+    publish_local_copy(local, expected_review=updated["digest"])
+    assert shared.implementation.read_bytes() == local.implementation.read_bytes()
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+def test_synchronization_confirmation_dispatches_only_reviewed_changes(tmp_path, confirm):
+    key = ("/project/design.kicad_sch", "/root", "symbol-uuid", "document-uuid")
+    ui, launch = Mock(), Mock()
+    inspector = Inspector(ui, launch)
+    inspector.current = key
+    inspector.model = _model("original")
+    inspector.model["local"] = True
+    inspector.command("synchronize-local-copy", "")
+    directory = Path(launch.call_args.args[0][-1])
+    assert json.loads((directory / "request.json").read_text())["action"] == "review-sync"
+    rows = [["Publish to library", "implementation.kicad_sch"]]
+    (directory / "reply.json").write_text(json.dumps({"sync_review": "current", "changes": rows}))
+    ui.review.return_value = confirm
+    inspector.tick(_editor_for(key))
+    assert ui.review.call_args.args[3] == rows
+    assert launch.call_count == (2 if confirm else 1)
+    if confirm:
+        followup = Path(launch.call_args.args[0][-1])
+        request = json.loads((followup / "request.json").read_text())
+        assert request["action"] == "synchronize-local-copy" and request["review"] == "current"
+    inspector.close()
+
+
+def test_same_selection_external_edit_conflicts_with_draft_without_rereading_unchanged_files(monkeypatch):
+    from kicad_blocks import properties
+
+    key = ("/project/design.kicad_sch", "/root", "symbol-uuid", "document-uuid")
+    ui, launch = Mock(), Mock()
+    editor = _editor_for(key)
+    field = "KB_PARAM_OUTPUT_VOLTAGE"
+    symbol = SimpleNamespace(root_file=key[0], library="KBlocks", name="Buck",
+                             reference="U1", fields=[(field, "3.3")])
+    editor.symbol = lambda _item: symbol
+    old, changed = _model("original"), _model("original")
+    changed["identity"][3][field] = changed["values"][field] = "2.5"
+    read = Mock(side_effect=[old, changed, None])
+    monkeypatch.setattr(properties, "read_symbol", read)
+    inspector = Inspector(ui, launch)
+    inspector.select(key)
+    inspector.tick(editor)
+    ui.values.return_value = {field: "1.8"}
+    inspector.command("draft", field)
+    inspector.tick(editor)
+    read.assert_called_once()
+    ui.restore_summary.assert_called_once()
+    ui.render.assert_called_once()
+    assert inspector.drafts[key][1][field] == "1.8"
+
+    symbol.fields[0] = field, "2.5"
+    inspector.tick(editor)
+    assert inspector.model == changed
+    assert ui.render.call_args.args[-1] is False
+    ui.state.assert_called_with("Source changed. Revert the old draft before editing.", True, False)
+    inspector.command("apply", "")
+    launch.assert_not_called()
+    inspector.command("revert", "")
+    assert ui.render.call_args.args[2][field] == "2.5"
+    assert key not in inspector.drafts
+
+    # An external symbol replacement can leave the same UUID selected.
+    symbol.library = "Device"
+    inspector.tick(editor)
+    assert inspector.model is None
+    ui.visible.assert_called_with(False, False)

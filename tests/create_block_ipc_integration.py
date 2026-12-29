@@ -488,13 +488,27 @@ def main() -> None:
             # Exercise the native menu's worker, including a second IPC connection
             # and the same selection and sheet identity checks used after a click.
             root_path = str(root_sheet.path)
-            plugin_actions._load_tkinter()
-            with (
-                patch.dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library_root)),
-                patch.object(plugin_actions.messagebox, "showwarning", side_effect=AssertionError),
-                patch.object(plugin_actions.messagebox, "showerror", side_effect=AssertionError),
-            ):
-                run_extension_action("create-block", str(parent_path), root_path, selected.id.value)
+            def accept_review(selection):
+                args = ("create-block", str(parent_path), root_path, selection)
+                before = list_blocks(library_root)
+                with (
+                    patch.dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library_root)),
+                    patch.object(plugin_actions, "_load_tkinter", side_effect=AssertionError),
+                    tempfile.TemporaryDirectory(prefix="kicad-blocks-worker-") as directory,
+                ):
+                    review = run_extension_action(*args)["create_review"]
+                    if list_blocks(library_root) != before or not review["source"]["pins"]:
+                        raise AssertionError("Review modified the library or returned no facade pins.")
+                    request = Path(directory) / "request.json"
+                    request.write_text(json.dumps({
+                        "source": review["source"], "name": review["name"], "root": review["roots"][0],
+                        "description": "Reviewed source", "parameters": [], "profiles": [],
+                    }), encoding="utf-8")
+                    result = run_extension_action(*args, str(request))
+                    if not Path(result["created"]).is_dir():
+                        raise AssertionError("No block directory was created after accepting the review.")
+
+            accept_review(selected.id.value)
             assert_source_files_unchanged("selected hierarchical-sheet creation")
 
             records = list_blocks(library_root)
@@ -567,6 +581,17 @@ def main() -> None:
             # The root sheet is still the active Eeschema canvas. Place and
             # select the circuit here so this live IPC test does not depend on
             # an editor-navigation API absent from older pinned kipy builds.
+            # Registering KBlocks can reload the project table. Resolve the
+            # pinned fixture through the live adapter after that change, before
+            # asking the placement handler to use its cached LIB_ID.
+            if not plugin_actions._reload_symbol_library(kicad, "Device"):
+                raise AssertionError(plugin_actions._LAST_LIBRARY_RELOAD_WARNING)
+            symbols = kicad.get_library_symbols(["Device"])
+            if not any(item.library == "Device" and item.name == "R" for item in symbols):
+                raise AssertionError(
+                    f"Device:R absent from the reloaded project table ({len(symbols)} entries). "
+                    f"Table: {symbol_table.read_text(encoding='utf-8')}"
+                )
             schematic.place_symbol_from_library(
                 "Device:R",
                 Vector2.from_xy_mm(100, 100),
@@ -654,14 +679,7 @@ def main() -> None:
                 source_path: source_path.read_bytes()
                 for source_path in original_files
             }
-            with (
-                patch.dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library_root)),
-                patch.object(plugin_actions.messagebox, "showwarning", side_effect=AssertionError),
-                patch.object(plugin_actions.messagebox, "showerror", side_effect=AssertionError),
-            ):
-                run_extension_action(
-                    "create-block", str(parent_path), root_path, selected_ids
-                )
+            accept_review(selected_ids)
             assert_source_files_unchanged(
                 "selected-circuit extraction", baseline_files=selection_source_baseline
             )

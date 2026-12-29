@@ -5,7 +5,7 @@ include(FetchContent)
 # Import the SDK helpers only. FETCHCONTENT_SOURCE_DIR_KUA selects a local checkout.
 FetchContent_Declare(kua
     GIT_REPOSITORY https://github.com/Uhrendoktor/kicad-unstable-api.git
-    GIT_TAG 6d2256453575bf7e329e7341e0b8f94e23831a4c
+    GIT_TAG 21cd7f2f426c8e10a219ddcddcdcc6e696f14ad9
     SOURCE_SUBDIR cmake)
 FetchContent_MakeAvailable(kua)
 include("${kua_SOURCE_DIR}/cmake/KuaPythonExtensions.cmake")
@@ -23,4 +23,19 @@ kua_add_python_extension(kicad_blocks_native ${editor_wx}
 if(BLOCKS_TEST_HOST)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+# Separate test module, never shipped with the Blocks extension.
+option(BLOCKS_LIVE_CAPTURE "Build the opt-in live Eeschema preview capture driver" OFF)
+if(BLOCKS_LIVE_CAPTURE)
+    add_library(blocks_live_capture MODULE tests/live_capture.cpp)
+    target_compile_features(blocks_live_capture PRIVATE cxx_std_17)
+    target_include_directories(blocks_live_capture PRIVATE "${kua_SOURCE_DIR}/include")
+    set_target_properties(blocks_live_capture PROPERTIES PREFIX "")
+    if(BLOCKS_TEST_HOST)
+        find_package(wxWidgets REQUIRED COMPONENTS core base aui propgrid)
+        target_link_libraries(blocks_live_capture PRIVATE wxWidgets::wxWidgets)
+    else()
+        kua_apply_wx_build_config(blocks_live_capture "${KUA_WX_BUILD_CONFIG}")
+    endif()
 endif()

@@ -12,13 +12,15 @@ Open the source schematic in Eeschema and choose one of these modes before click
 
 Do not mix a hierarchical sheet symbol with ordinary circuit items in one selection. For circuit selection, include the labels that should be exposed as block pins; KiCad Blocks does not infer an electrical interface from wire endpoints alone.
 
-There is no naming or confirmation dialog. A circuit selection is named from the active sheet filename with Selection appended; sheet-based creation uses the source sheet filename. If the name already exists in the default library, KiCad Blocks adds a numeric suffix rather than overwriting the existing block. The configured default library is the destination; change it beforehand through **Browse and Place Functional Blocks → Manage Libraries → Set default**.
+**Shift+right-click** on the Eeschema canvas opens Blocks commands for the current selection, or the open sheet if nothing is selected. Select items first. Ordinary right-click continues to open KiCad's menu.
+
+Check the captured source and derived pins. Accept or change the suggested block name, choose a registered destination and optionally enter a description. Choose **Continue** to add typed parameters and profiles, then **Create block**. Cancelling before creation writes nothing. If the source changes, start again to review the new pins.
 
 The source project is left unchanged. Open the generated block in the browser and review its pin list and implementation before sharing it. See [facade pin rules](../reference.md#facade-pins).
 
 ## Register an existing library
 
-Open **Browse and Place Functional Blocks**, then choose **Manage Libraries**.
+Open **Blocks → Browse and place blocks**, then choose **Manage → Libraries…**.
 
 - Choose **Add library** to register an existing folder.
 - Choose **Create library** to create an empty folder.
@@ -31,10 +33,12 @@ The browser searches all registered libraries. A folder that contains no valid `
 ## Find and place a block
 
 1. Open a saved project in Eeschema.
-2. Choose **Blocks → Browse and place blocks** or the **Browse and Place Functional Blocks** toolbar action.
+2. Choose **Blocks → Browse and place blocks** in Eeschema.
 3. Type in the search field. Search covers the block name, description, pin names, declared parameters, variants, and layout names.
 4. Select a result to inspect its description, facade, pins, configurable settings, implementations, profiles, and PCB layout options.
 5. Choose **Place block**. For a different configuration, [edit the placed instance](configure.md).
+
+To maintain named presets for a library block, select it in the native browser and choose **Manage → Profiles…**. Add, edit or remove profiles that link an implementation variant, typed parameter overrides and a PCB layout. Removing a profile does not rewrite fields on instances that already use it.
 
 KiCad Blocks inserts the selected facade at the active sheet's page center, focuses it in Eeschema, selects it, and saves. You can reposition the selected facade using Eeschema's normal Move command. The native cursor-attached placement flow awaits a supported schematic interactive-move API; no keyboard injection or platform-specific window automation is used.
 
@@ -44,7 +48,7 @@ The project receives a combined `KBlocks.kicad_sym` catalog and `.kicad_blocks/`
 
 The browser has two distinct actions:
 
-- **Open PCB layout** opens a stored board asset in PCB Editor for inspection.
-- **Manage PCB layouts** opens the block's layout manager, where you can add, remove, set defaults, and link layouts to implementations.
+- **PCB layout → Open PCB** opens a stored board asset in PCB Editor for inspection.
+- **Manage → PCB layouts…** opens the block's layout manager, where you can add, remove, set defaults, and link layouts to implementations.
 
 To apply a stored board layout to a project, use the **Apply selected PCB layout** task. Follow [manage and apply PCB layouts](pcb-layouts.md) for the full process.

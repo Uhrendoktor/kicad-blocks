@@ -6,13 +6,14 @@ Read this file before changing product code, tests, workflows or acceptance docu
 
 - Use documented, supported KiCad schematic/PCB IPC operations. Current Place Block behavior inserts the facade at the active sheet center, focuses and selects it; the user then uses KiCad's native Move operation. Do not describe this as cursor-attached placement until Eeschema exposes and the integration validates a supported interactive-move API.
 - Edit Facade edits the project-local pin layout/catalogue; do not describe it as the native Symbol Editor. Do not call unstable `KiCad.run_action()` unless the exact request handler exists in the target editor and addresses the required library item.
-- Never synthesize global keyboard input, mutate foreign native window IDs, or add X11/Wayland/OS-specific production fallbacks. Tk child dialogs use the portable parent/transient relationship. When KiCad lacks an operation, state the exact API gap and leave the acceptance requirement open.
+- Never synthesize global keyboard input, mutate foreign native window IDs, or add X11/Wayland/OS-specific production fallbacks. **Production visual UI belongs exclusively in the KUA C++/wxWidgets extension. Do not create or launch Tk/Tcl windows from the native entrypoint, worker, or any normal installed workflow.** When KiCad lacks an operation, state the exact API gap and leave the acceptance requirement open.
 - A mocked helper, keypress simulation or source-text assertion is not end-to-end evidence. Exercise the production dispatcher and real Eeschema/PCB process for workflows that depend on editor state.
 
 ## Shared UI and data rules
 
-- Reuse shared theme, geometry, button, tooltip, file-dialog and window helpers. Avoid dialog-specific conventions, duplicate controls and ornamental UI. Construct widgets before measuring geometry; primary actions must be visible at supported display sizes.
-- Use Tk's native `filedialog` APIs; do not build a filesystem browser. Preserve cancel behavior, focus, parent relationships, keyboard access and destructive-action confirmations.
+- Reuse KUA-owned wxWidgets theme, geometry, button, tooltip, native file-dialog and window helpers. Avoid dialog-specific conventions, duplicate controls and ornamental UI. Construct controls before measuring geometry; primary actions must be visible at supported display sizes.
+- Do not use Tk, ttk, wxPython, GTK or a replacement Python UI framework. Python supplies copied form models and domain results; C++ owns native controls, dialogs, file choosers, confirmations, focus, parenting and event-loop behavior.
+- Keep IPC workers headless. They return bounded structured results/errors/choice models to the active KUA editor and never show a dialog, spawn a UI process, or call the legacy visual dispatcher.
 - Make the default implementation explicit and editable. An empty `KB_VARIANT` resolves to that default; an unknown explicit selector is an error. Preserve PCB layout metadata when editing/renaming implementations. Every stored PCB layout belongs to at least one implementation; there is no unlink option.
 - PCB layout creation must provide the full choose/create, save-to-block, list-refresh and open workflow. Validate generated boards with KiCad CLI or IPC, not string checks alone.
 
