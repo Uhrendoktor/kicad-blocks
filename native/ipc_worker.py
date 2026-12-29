@@ -210,6 +210,11 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
     if record is None or (record.manifest["block_id"], record.manifest["revision"]) != (block_id, revision):
         raise RuntimeError("The block changed in the library. Refresh the browser and try again.")
     project = plugin.project_directory(schematic)
+    if action == "catalog-symbol":
+        if not option or record.manifest["symbol_name"] != option:
+            raise ValueError("The facade name changed. Refresh the browser and try again.")
+        catalog = plugin._ensure_project_facade_catalog(project, record, client, replace_existing=False)
+        return {"catalog": str(catalog)}
     if action == "place":
         if plugin.place_library_record(record, client, project, roots) is None:
             raise RuntimeError(plugin._LAST_LIBRARY_RELOAD_WARNING or "Eeschema could not reload the library.")

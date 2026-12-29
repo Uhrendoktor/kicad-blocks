@@ -733,12 +733,27 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwxgtk3.2-dev xvfb xauth ninja-build
           python -m pip install uv==0.13.15 pybind11==3.1.0 ruff
           python -m ruff check native
-          cmake -S native -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          python scripts/build_release.py --output-dir dist
+          mkdir -p build/source
+          unzip -q dist/kicad-blocks-*.zip -d build/source
+          cmake -S build/source/kicad-blocks-*/native -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DBLOCKS_TEST_HOST=ON -DBLOCKS_LIVE_CAPTURE=ON -DPython3_EXECUTABLE="$(command -v python)"
           python -m pip install -r build/native/_deps/kua-src/tools/python-sdk-codegen-requirements.txt
       - name: Exercise packaged browser events, reset and shutdown
         run: |
           cmake --build build/native --parallel 2
+          # Exercise the shipped installer against disposable KIFACE fixtures.
+          mkdir -p build/test-install build/test-proxy
+          for name in _eeschema _pcbnew; do
+            echo original > "build/test-install/$name.kiface"
+            echo proxy > "build/test-proxy/$name.kiface"
+          done
+          PYTHONPATH=build/native/_deps/kua-src python build/source/kicad-blocks-*/scripts/install_native.py \
+            --install-dir build/test-install --proxy-dir build/test-proxy
+          for part in kicad_blocks_native.so kicad_blocks_native.python.zip kua_python_host.so; do
+            cmp "build/native/plugins/kicad_blocks_native/native/extensions/$part" \
+                "build/test-install/kicad-unstable-api/extensions/$part"
+          done
           for theme in light dark; do
             gtk=Adwaita
             if [[ "$theme" == dark ]]; then gtk=Adwaita:dark; fi

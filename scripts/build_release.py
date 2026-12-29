@@ -1,34 +1,43 @@
-#!/usr/bin/env python3
-"""Build a deterministic, installable KiCad Blocks release ZIP and SHA-256 file."""
+"""Build a deterministic KiCad Blocks native source ZIP and SHA-256 file."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import subprocess
 import tempfile
+import tomllib
+from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_RELATIVE = Path("plugin") / "kicad-blocks"
 TOP_LEVEL_FILES = ("README.md", "CHANGELOG.md", "VERSION", "LICENSE")
-EXTRA_FILES = (Path("scripts") / "install_plugin.py",)
-
-
-def _load_installer(root: Path):
-    installer_path = root / "scripts" / "install_plugin.py"
-    spec = importlib.util.spec_from_file_location("kicad_blocks_release_installer", installer_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Cannot load bundled installer: {installer_path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+NATIVE_FILES = (
+    "docs/getting-started.md",
+    "docs/explanation/compatibility.md",
+    "scripts/install_native.py",
+    "native/CMakeLists.txt",
+    "native/kua-plugin.toml",
+    "native/pyproject.toml",
+    "native/uv.lock",
+    "native/extension.py",
+    "native/ipc_worker.py",
+    "native/browser.cpp",
+    "native/tests/CMakeLists.txt",
+    "native/tests/smoke.cpp",
+    "native/tests/smoke.py",
+    "native/tests/live_capture.cpp",
+    "native/tests/live_capture.py",
+    "native/tests/live_capture.sh",
+    "plugin/kicad-blocks/kicad-python.lock",
+    "plugin/kicad-blocks/requirements.txt",
+    "plugin/kicad-blocks/kicad_blocks/__init__.py",
+)
 
 
 def _source_commit(root: Path, explicit: str | None) -> str:
@@ -48,12 +57,11 @@ def _source_commit(root: Path, explicit: str | None) -> str:
 
 
 def _iter_package_files(root: Path) -> list[Path]:
-    candidates = [root / item for item in TOP_LEVEL_FILES + EXTRA_FILES]
-    candidates.extend(sorted((root / PACKAGE_RELATIVE).rglob("*")))
+    candidates = [root / item for item in TOP_LEVEL_FILES + NATIVE_FILES]
+    candidates.extend((root / "native").glob("*.hpp"))
+    candidates.extend((root / PACKAGE_RELATIVE / "kicad_blocks").rglob("*.py"))
     selected: list[Path] = []
     for path in candidates:
-        if path.is_dir():
-            continue
         if path.is_symlink():
             raise ValueError(f"Release package does not allow symlinks: {path}")
         if not path.is_file():
@@ -82,9 +90,19 @@ def build_release_package(
     if not re.fullmatch(r"[0-9a-f]{40}", lock):
         raise ValueError("kicad-python.lock must contain one 40-character lowercase commit SHA.")
 
-    installer = _load_installer(root)
+    native = root / "native"
+    manifest = tomllib.loads((native / "kua-plugin.toml").read_text(encoding="utf-8"))
+    extension = manifest["tool"]["kicad-unstable-api"]
+    if (manifest["project"]["version"] != version_text
+            or extension["extension-id"] != "org.uhrendoktor.kicadblocks"
+            or extension["python-entry"] != "extension"
+            or extension["extension-modules"] != ["native/extensions/kicad_blocks_native"]):
+        raise ValueError("The native Blocks manifest does not match the release.")
+    cmake = (native / "CMakeLists.txt").read_text(encoding="utf-8")
+    pin = re.search(r"\bGIT_TAG\s+([0-9a-f]{40})\b", cmake)
+    if not pin:
+        raise ValueError("The native build must pin the KUA SDK by commit.")
     plugin_root = root / PACKAGE_RELATIVE
-    installer.validate_plugin_package(plugin_root)
     expected_tag = f"kicad-python-{lock[:8]}"
     requirements = (plugin_root / "requirements.txt").read_text(encoding="utf-8")
     expected_wheels = [
@@ -105,6 +123,9 @@ def build_release_package(
     metadata = {
         "version": version_text,
         "source_commit": commit,
+        "package": "KUA native extension source",
+        "kua_commit": pin.group(1),
+        "kua_version": extension["kua-version"],
         "kicad_python_commit": lock,
         "dependency_release_tag": expected_tag,
         "supported_runtime": {

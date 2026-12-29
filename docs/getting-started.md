@@ -21,13 +21,13 @@ The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. F
 
 Select a placed facade to edit it in **Properties → Block**. The asterisk indicates unsaved changes. Choose **Apply** or **Revert** before switching to an action that uses saved values. Use **Source and pins** for the file and connections. **Actions → Open implementation** resolves the selected instance's local copy, variant and project variables. **Shift+right-click** on the canvas opens commands for the current selection. Ordinary right-click stays with KiCad.
 
-**Properties → Actions → Edit facade in Symbol Editor** opens the selected instance's symbol from the root project's generated KBlocks catalog. KUA checks the library path and the active symbol identifier. Save or revert outstanding changes in the Symbol Editor before switching symbols. Saving edits affects the generated project catalog. Rebuilding the catalog can replace them. Publishing an implementation remains a separate command.
+**Manage → Edit project facade in Symbol Editor** prepares the selected library block in the current project's KBlocks catalog after confirmation. No placement is required. With an instance selected, **Properties → Actions → Edit facade in Symbol Editor** opens the selected instance's symbol from the root project's generated KBlocks catalog. KUA checks the library path and the active symbol identifier. Save or revert outstanding changes in the Symbol Editor before switching symbols. Saving edits affects the generated project catalog. Rebuilding the catalog can replace them. Publishing an implementation remains a separate command.
 
 ## Check the supported environment
 
 The full integrated test target is **KiCad 10.99 nightly, Linux x86_64 and CPython 3.12**. CPython 3.13 and 3.14 have narrower plugin-discovery checks. Stable KiCad 10.x does not expose the required schematic IPC plugin surface. Windows/macOS CI wrapper checks are not proof of a production KiCad binary load on those platforms. See [compatibility and test coverage](explanation/compatibility.md).
 
-Clone the source once and run the commands below from its root.
+Extract the native source ZIP and work from its root. The ZIP includes the KUA commit in `RELEASE_INFO.json`. Build the extension for the KiCad installation you use. To build directly from a checkout, clone the source first.
 
 ~~~bash
 git clone https://github.com/Uhrendoktor/kicad-blocks.git
@@ -38,7 +38,7 @@ cd kicad-blocks
 
 ### Enable native previews
 
-For GAL views, build KiCad from the [matching source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23) with the [KUA overlay](https://github.com/Uhrendoktor/kicad-unstable-api/pull/560). Use the KUA commit pinned in [CMakeLists.txt](../native/CMakeLists.txt). Add the following argument to the **KiCad** CMake configuration, with an absolute path to that checkout.
+For GAL views and exact Symbol Editor targeting, build KiCad from the [matching source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23) with the [KUA overlay](https://github.com/Uhrendoktor/kicad-unstable-api/pull/560). Use the KUA commit pinned in [CMakeLists.txt](../native/CMakeLists.txt). Add the following argument to the **KiCad** CMake configuration, with an absolute path to that checkout.
 
 ~~~bash
 -DCMAKE_PROJECT_INCLUDE="$KUA_SOURCE/cmake/kicad-native-preview-inject.cmake"
@@ -67,17 +67,7 @@ Close all KiCad processes. Set `KICAD_KIFACE_DIR` to the directory containing th
 
 ~~~bash
 python -m pip install build/native/_deps/kua-src
-python - <<'PY'
-import os
-from kicad_unstable_api.plugin import install_plugin_now
-
-install_plugin_now(
-    install_dir=os.environ["KICAD_KIFACE_DIR"],
-    proxy_dir=os.environ["KUA_PROXY_DIR"],
-    kua_version="0.1.3",
-    plugin_manifest="build/native/plugins/kicad_blocks_native/kua-plugin.toml",
-)
-PY
+python scripts/install_native.py --install-dir "$KICAD_KIFACE_DIR" --proxy-dir "$KUA_PROXY_DIR"
 ~~~
 
 Keep the build interpreter and its base Python installation available. Launch KiCad with `KICAD_BLOCKS_PYTHON` pointing to the environment containing the pinned KiCad IPC bindings. These bindings run in a separate worker process. Restart KiCad and open **Blocks → Browse and place blocks**.
@@ -86,7 +76,7 @@ For a standalone GUI test, configure a separate build directory with `-DBLOCKS_T
 
 ## Install the IPC plugin
 
-The older `plugin/kicad-blocks/plugin.json` package is retained temporarily for compatibility and migration testing. It registers a second set of Python actions and some old code paths still contain Tk dialogs. It is **not** the recommended installation, does not satisfy the native UI target, and must not be used as a fallback for missing KUA workflows. The migration is tracked in [issue #72](https://github.com/Uhrendoktor/kicad-blocks/issues/72); the package will be retired after native feature parity and exact-build acceptance.
+The source checkout retains the older `plugin/kicad-blocks/plugin.json` package temporarily for compatibility and migration testing. It registers a second set of Python actions and some old code paths still contain Tk dialogs. It is **not** the recommended installation, does not satisfy the native UI target, and must not be used as a fallback for missing KUA workflows. The migration is tracked in [issue #72](https://github.com/Uhrendoktor/kicad-blocks/issues/72); the package will be retired after native feature parity and exact-build acceptance.
 
 ## Register a shared library folder
 

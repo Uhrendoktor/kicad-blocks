@@ -198,6 +198,7 @@ struct Browser final
         manage->SetToolTip("Library folders, implementations, PCB layouts, profiles and publishing");
         manage->add("libraries", "Libraries…");
         manage->separator();
+        manage->add("catalog-symbol", "Edit project facade in Symbol Editor…");
         manage->add("manage-implementations", "Implementations…");
         manage->add("manage-layouts", "PCB layouts…");
         manage->add("manage-parameters", "Parameters…");
@@ -272,6 +273,7 @@ struct Browser final
         if (auto* control = board.get())
             control->Enable(has_boards);
         if (manage) {
+            manage->enable("catalog-symbol", has_block);
             manage->enable("manage-implementations", has_block);
             manage->enable("manage-layouts", has_block);
             manage->enable("manage-parameters", has_block);

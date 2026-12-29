@@ -80,8 +80,9 @@ jobs:
           from zipfile import ZipFile
           with ZipFile(sys.argv[1]) as archive:
               names = set(archive.namelist())
-          assert any(name.endswith("/plugin/kicad-blocks/plugin.json") for name in names)
-          assert any(name.endswith("/scripts/install_plugin.py") for name in names)
+          assert not any(name.endswith("/plugin.json") for name in names)
+          assert any(name.endswith("/native/kua-plugin.toml") for name in names)
+          assert any(name.endswith("/scripts/install_native.py") for name in names)
           PY
 
       - name: Publish versioned release ZIP and checksum

@@ -849,7 +849,11 @@ def _edit_selected_symbol():
     catalog = Path(symbol.root_file).parent / ".kicad_blocks" / plugin.LIBRARY_CATALOG_NAME
     if not catalog.is_file():
         raise ValueError("The project's generated KBlocks catalog is missing. Refresh the placement first.")
-    if not _ui.edit_symbol(symbol.library, symbol.name, str(catalog)):
+    _open_project_symbol(symbol.name, catalog)
+
+
+def _open_project_symbol(name, catalog):
+    if not _ui.edit_symbol(plugin.LIBRARY_NICKNAME, name, str(catalog)):
         raise ValueError(
             "KiCad could not activate the exact project symbol. Check the KUA Eeschema overlay, "
             "the project library table and any unsaved Symbol Editor changes."
@@ -1495,6 +1499,16 @@ def on_command(action, value=""):
                 _launch([action, directory])
         elif action == "edit-symbol":
             _edit_selected_symbol()
+        elif action == "catalog-symbol":
+            record = _selected
+            if record is None:
+                raise ValueError("Choose a block first.")
+            if _ui.confirm(
+                f"Register or refresh {record.name} in this project's KBlocks catalog and open it "
+                "in Symbol Editor? Save any outstanding Symbol Editor edits first. "
+                "No instance will be placed. Publishing is a separate step."
+            ):
+                _dispatch(action, record.manifest["symbol_name"], record=record)
         elif action == "manage-parameters":
             if _selected is None:
                 raise ValueError("Choose a block first.")
@@ -1575,7 +1589,7 @@ def _dispatch(action, value, *, record=None):
         args = [action, path]
     else:
         args = [action, path, editor.sheet_path(), ",".join(item.uuid for item in editor.selection())]
-    if action in ("place", "implementation", "layout", "publish", "recursive-bom", "recursive-erc"):
+    if action in ("place", "implementation", "layout", "publish", "catalog-symbol", "recursive-bom", "recursive-erc"):
         block_record = record if record is not None else _selected
         if block_record is None:
             raise ValueError("Choose a block first.")
@@ -1670,6 +1684,16 @@ def _poll_workers():
                     _ui.error(str(message))
                 continue
 
+            if action == "catalog-symbol":
+                editor = kua.current_editor
+                if editor.path() != args[1] or editor.sheet_path() != args[2]:
+                    raise ValueError("The active project or sheet changed. Reopen the facade from its project.")
+                catalog = Path(result["catalog"])
+                if (not catalog.is_absolute() or not catalog.is_file()
+                        or catalog.name != plugin.LIBRARY_CATALOG_NAME):
+                    raise ValueError("The generated project library is missing.")
+                _open_project_symbol(args[7], catalog)
+                continue
             if "create_review" in result or "board_review" in result:
                 request = (_creation_form(result["create_review"]) if "create_review" in result
                            else _board_form(result["board_review"]))

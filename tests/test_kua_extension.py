@@ -1127,6 +1127,40 @@ def _project_facade_catalog(tmp_path, block):
     return project_file, catalog
 
 
+def test_open_project_symbol_from_browser_without_placing(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
+    monkeypatch.setattr(plugin, "project_directory", lambda _: tmp_path)
+    monkeypatch.setattr(plugin, "_reload_symbol_library", Mock(return_value=True))
+    ui.confirm.return_value = False
+    command("catalog-symbol")
+    native.launch_worker.assert_not_called()
+    ui.confirm.return_value = True
+    command("catalog-symbol")
+    (args,) = native.launch_worker.call_args.args
+    assert args[:4] == ["catalog-symbol", str(tmp_path / "project.kicad_sch"), "/root", ""]
+    with pytest.raises(ValueError, match="facade name changed"):
+        worker._catalog_action(None, None, args[0], *args[4:7], "replaced")
+    result = worker._catalog_action(None, None, args[0], *args[4:8])
+    catalog = tmp_path / ".kicad_blocks" / plugin.LIBRARY_CATALOG_NAME
+    assert result["catalog"] == str(catalog)
+    assert block.manifest["symbol_name"] in catalog.read_text()
+    assert "KBlocks" in (tmp_path / "sym-lib-table").read_text()
+    assert (tmp_path / "project.kicad_sch").read_bytes() == b""
+    worker._write_worker_result(Path(args[-1]), {"ok": True, **result})
+    browser["_poll_workers"]()
+    ui.error.assert_not_called()
+    ui.edit_symbol.assert_called_once_with(plugin.LIBRARY_NICKNAME, args[7], str(catalog))
+    command("catalog-symbol")
+    (args,) = native.launch_worker.call_args.args
+    worker._write_worker_result(Path(args[-1]), {"ok": True, **result})
+    sys.modules["kua"].current_editor.path = lambda: "different.kicad_sch"
+    browser["_poll_workers"]()
+    assert "project or sheet changed" in ui.error.call_args.args[0]
+    assert ui.edit_symbol.call_count == 1
+    browser["on_editor_reset"]()
+
+
 def test_native_facade_geometry_edits_project_catalog_and_queues_reload(monkeypatch, tmp_path):
     block = _make_native_profile_block(tmp_path)
     project_file, catalog = _project_facade_catalog(tmp_path, block)

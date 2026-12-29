@@ -2091,6 +2091,8 @@ def _ensure_project_facade_catalog(
     project_dir: Path,
     record,
     kicad,
+    *,
+    replace_existing: bool = True,
 ) -> Path:
     """Keep this block's project facade current without replacing local edits.
 
@@ -2116,7 +2118,7 @@ def _ensure_project_facade_catalog(
         LIBRARY_NICKNAME,
         catalog,
         description="KiCad Blocks — all registered functional-block libraries",
-        replace_existing=True,
+        replace_existing=replace_existing,
     )
     table_changed = (
         not table_path.is_file()

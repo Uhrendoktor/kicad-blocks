@@ -21,7 +21,7 @@ Choose **Manage → Implementations…** in the dock to import another schematic
 
 Pin names, numbers, and electrical types are intentionally read-only in this editor because the implementation's root hierarchical labels are the interface source of truth. Publish the block to copy the changed facade geometry into the shared library revision. Publish uses three-way conflict detection and reports any already-placed instances that need an explicit interface migration.
 
-The current Eeschema IPC API cannot launch a GUI Symbol Editor and select an exact library item. The Facade Pin Layout editor therefore provides the supported project-level editing workflow without keyboard injection or pretending to open Symbol Editor. Full native Symbol Editor access remains an upstream API requirement.
+To edit in KiCad's Symbol Editor, use **Manage → Edit project facade in Symbol Editor** in the [native browser](../getting-started.md#what-kicad-loads). Confirm the project catalog update. For a placed facade, use **Properties → Actions → Edit facade in Symbol Editor**. Both commands require the matching [Eeschema overlay](../getting-started.md#enable-native-previews). Save or revert in KiCad before switching to another symbol. Publishing is separate. Keep a copy of custom artwork because catalog regeneration can replace it.
 
 ## Publish a shared implementation and facade
 
