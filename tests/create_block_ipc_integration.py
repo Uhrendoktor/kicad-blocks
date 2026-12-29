@@ -581,6 +581,17 @@ def main() -> None:
             # The root sheet is still the active Eeschema canvas. Place and
             # select the circuit here so this live IPC test does not depend on
             # an editor-navigation API absent from older pinned kipy builds.
+            # Registering KBlocks can reload the project table. Resolve the
+            # pinned fixture through the live adapter after that change, before
+            # asking the placement handler to use its cached LIB_ID.
+            if not plugin_actions._reload_symbol_library(kicad, "Device"):
+                raise AssertionError(plugin_actions._LAST_LIBRARY_RELOAD_WARNING)
+            symbols = kicad.get_library_symbols(["Device"])
+            if not any(item.library == "Device" and item.name == "R" for item in symbols):
+                raise AssertionError(
+                    f"Device:R absent from the reloaded project table ({len(symbols)} entries). "
+                    f"Table: {symbol_table.read_text(encoding='utf-8')}"
+                )
             schematic.place_symbol_from_library(
                 "Device:R",
                 Vector2.from_xy_mm(100, 100),
