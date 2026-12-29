@@ -65,6 +65,15 @@ class ReleasePackageTests(unittest.TestCase):
                 prefix = "kicad-blocks-1.1.0-linux-x86_64/"
                 self.assertIn(prefix + "README.md", names)
                 self.assertIn(prefix + "LICENSE", names)
+                self.assertIn(prefix + "docs/live-kicad/schematic-editor.png", names)
+                domain = prefix + "plugin/kicad-blocks/kicad_blocks/"
+                modules = {path.removeprefix(domain) for path in names if path.startswith(domain)}
+                manifest = archive.read(prefix + "native/domain-files.txt").decode().splitlines()
+                self.assertEqual(modules, set(manifest))
+                self.assertIn("editor_actions.py", modules)
+                self.assertTrue(modules.isdisjoint({"plugin.py", "theme.py", "theme_tokens.py", "ui_components.py"}))
+                for filename in modules:
+                    self.assertNotIn(b"tkinter", archive.read(domain + filename).lower(), filename)
                 self.assertIn(prefix + "VERSION", names)
                 self.assertIn(prefix + "CHANGELOG.md", names)
                 self.assertNotIn(prefix + "scripts/install_plugin.py", names)

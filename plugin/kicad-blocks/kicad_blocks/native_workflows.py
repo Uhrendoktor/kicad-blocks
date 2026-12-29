@@ -3,7 +3,8 @@
 import math
 from pathlib import Path
 
-from . import instance, plugin
+from . import editor_actions as plugin
+from . import instance
 from .model import sha256_file
 
 

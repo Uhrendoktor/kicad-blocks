@@ -16,7 +16,8 @@ import time
 from pathlib import Path
 
 import kua
-from kicad_blocks import plugin, properties
+from kicad_blocks import editor_actions as plugin
+from kicad_blocks import properties
 from kicad_blocks.repository import (
     _symbol_definition_digest_from_file,
     add_library_root,

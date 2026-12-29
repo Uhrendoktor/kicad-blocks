@@ -7,9 +7,22 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from zipfile import ZipFile
 
 host, module = sys.argv[1:]
 archive = str(Path(module).with_suffix(".python.zip"))
+# Check the actual installed import archive, including builds from a full
+# checkout where the legacy desktop plugin is still available for tests.
+with ZipFile(archive) as bundle:
+    modules = {name.split("/", 1)[1] for name in bundle.namelist()
+               if name.startswith("kicad_blocks/") and name.endswith(".py")}
+    expected = Path(__file__).resolve().parents[1] / "domain-files.txt"
+    assert modules == set(expected.read_text(encoding="utf-8").splitlines())
+    assert not modules.intersection({"plugin.py", "theme.py", "theme_tokens.py", "ui_components.py"})
+    assert "editor_actions.py" in modules
+    for name in modules:
+        assert b"tkinter" not in bundle.read(f"kicad_blocks/{name}").lower(), name
+
 sys.path.insert(0, archive)
 from kicad_blocks.instance import snapshot
 from kicad_blocks.model import parse_parameters, parse_pins

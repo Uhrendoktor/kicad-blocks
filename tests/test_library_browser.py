@@ -1142,7 +1142,7 @@ class LibraryBrowserTests(unittest.TestCase):
                 sys.modules,
                 {"kipy": SimpleNamespace(), "kipy.geometry": vector2_module},
             ),
-            patch("kicad_blocks.plugin._focus_schematic_items_in_editor", focus),
+            patch("kicad_blocks.editor_actions._focus_schematic_items_in_editor", focus),
         ):
             result = _start_native_symbol_placement(
                 kicad, None, "buck_converter_ab12cd34"

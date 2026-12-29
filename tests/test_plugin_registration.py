@@ -827,11 +827,11 @@ def main() -> None:
                     facade_editor_client,
                     [block.path.parent],
                 )
-                if not plugin_actions._LAST_LIBRARY_RELOAD_OK:
+                if not plugin_actions.editor_actions._LAST_LIBRARY_RELOAD_OK:
                     raise RuntimeError(
                         "Could not reload the generated KBlocks project catalog before "
                         "checking Edit Facade: "
-                        + str(plugin_actions._LAST_LIBRARY_RELOAD_WARNING)
+                        + str(plugin_actions.editor_actions._LAST_LIBRARY_RELOAD_WARNING)
                     )
 
                 plugin_actions._load_tkinter()
@@ -898,10 +898,10 @@ def main() -> None:
                     raise AssertionError(
                         "Edit Facade must edit the project catalog, not rewrite the shared source catalog."
                     )
-                if not plugin_actions._LAST_LIBRARY_RELOAD_OK:
+                if not plugin_actions.editor_actions._LAST_LIBRARY_RELOAD_OK:
                     raise AssertionError(
                         "Edit Facade persisted the pin change but failed to reload the project library: "
-                        + str(plugin_actions._LAST_LIBRARY_RELOAD_WARNING)
+                        + str(plugin_actions.editor_actions._LAST_LIBRARY_RELOAD_WARNING)
                     )
 
                 status = find_contract_widget(facade_root, "facade-editor.status")

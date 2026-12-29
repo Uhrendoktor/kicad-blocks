@@ -6,12 +6,9 @@ Turn selected schematic circuit items or a hierarchical sheet into a reusable ci
 
 Open **Blocks → Browse and place blocks** to search the library. With the [preview-enabled KiCad build](docs/getting-started.md#enable-native-previews), switch between [Facade, Schematic and PCB layout](docs/visual-evidence.md#live-gal-preview-check) in the dock. **Details** shows pins, parameters and selection context. Select a placed block to edit that instance in Eeschema's **Properties** panel.
 
-<a href="docs/visual-evidence.md">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark.png">
-    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Native Blocks browser with placement controls and selected instance in Properties" width="1024">
-  </picture>
-</a>
+The ECC83 example shows the Push-pull schematic in the dock while the selected instance has a draft BIAS value in Properties.
+
+[![KiCad displaying the ECC83 schematic preview beside the native Block form](docs/live-kicad/schematic-editor.png)](docs/visual-evidence.md#live-gal-preview-check)
 
 ## Install
 

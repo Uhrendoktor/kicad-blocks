@@ -22,6 +22,8 @@ NATIVE_FILES = (
     "docs/explanation/compatibility.md",
     "scripts/install_native.py",
     "native/CMakeLists.txt",
+    "native/domain-files.txt",
+    "docs/live-kicad/schematic-editor.png",
     "native/kua-plugin.toml",
     "native/pyproject.toml",
     "native/uv.lock",
@@ -59,7 +61,11 @@ def _source_commit(root: Path, explicit: str | None) -> str:
 def _iter_package_files(root: Path) -> list[Path]:
     candidates = [root / item for item in TOP_LEVEL_FILES + NATIVE_FILES]
     candidates.extend((root / "native").glob("*.hpp"))
-    candidates.extend((root / PACKAGE_RELATIVE / "kicad_blocks").rglob("*.py"))
+    modules = (root / "native/domain-files.txt").read_text(encoding="utf-8").splitlines()
+    for module in modules:
+        if not re.fullmatch(r"[a-z_]+[.]py", module):
+            raise ValueError(f"Invalid Blocks module name: {module!r}")
+        candidates.append(root / PACKAGE_RELATIVE / "kicad_blocks" / module)
     selected: list[Path] = []
     for path in candidates:
         if path.is_symlink():

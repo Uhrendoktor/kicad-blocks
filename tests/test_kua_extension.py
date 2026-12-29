@@ -14,7 +14,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "plugin" / "kicad-blocks"))
 
-from kicad_blocks import plugin
+from kicad_blocks import editor_actions as plugin
+from kicad_blocks import plugin as legacy
 from kicad_blocks.model import parse_parameters, parse_pins
 from kicad_blocks.repository import create_block
 
@@ -178,7 +179,7 @@ def test_open_implementation_uses_the_checked_occurrence_without_tk(monkeypatch,
     items = [instance]
     monkeypatch.setattr(worker, "_scoped_client", lambda *_: nullcontext((None, schematic, items)))
     monkeypatch.setattr(plugin, "configured_library_roots", lambda: [root])
-    monkeypatch.setattr(plugin, "_load_tkinter", lambda: pytest.fail("unexpected Tk window"))
+    monkeypatch.setattr(legacy, "_load_tkinter", lambda: pytest.fail("unexpected Tk window"))
     launch = Mock()
     monkeypatch.setattr(plugin, "_launch_block_asset", launch)
     args = ("open-implementation", tmp_path / "project.kicad_sch", "/root", "x1")
@@ -302,7 +303,7 @@ def test_native_create_block_worker_runs_domain_operation_without_tk(monkeypatch
     operation.return_value = {"name": "Filter", "source": {}}
     monkeypatch.setattr(plugin, "project_directory", lambda _schematic: tmp_path)
     monkeypatch.setattr(plugin, "_create_and_place", operation)
-    monkeypatch.setattr(plugin, "run_action", lambda *_args, **_kwargs: pytest.fail("Tk dispatcher must not run"))
+    monkeypatch.setattr(legacy, "run_action", lambda *_args, **_kwargs: pytest.fail("Tk dispatcher must not run"))
 
     worker.run("create-block", source, "/root", "")
 

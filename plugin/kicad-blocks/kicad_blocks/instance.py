@@ -3,7 +3,7 @@
 import hashlib
 from pathlib import Path
 
-from . import plugin
+from . import editor_actions as plugin
 from .model import (
     LAYOUT_FIELD_NAME,
     PROFILE_FIELD_NAME,

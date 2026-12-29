@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "plugin" / "kicad-blocks"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+from kicad_blocks import editor_actions
 from kicad_blocks import plugin as plugin_actions
 from kicad_blocks.model import parameter_field_name, parse_parameters, parse_pins
 from kicad_blocks.repository import create_block
@@ -226,7 +227,7 @@ def _assert_initial_state(context: UiTestContext, dialog):
 def _install_update_spy(monkeypatch):
     updates = []
     monkeypatch.setattr(
-        plugin_actions,
+        editor_actions,
         "_update_schematic_item_checked",
         lambda _schematic, target: updates.append(target.reference),
     )
@@ -456,7 +457,7 @@ def test_failed_instance_update_rolls_back_field_values_and_keeps_form_open(
         raise OSError("simulated IPC update failure")
 
     monkeypatch.setattr(
-        plugin_actions,
+        editor_actions,
         "_update_schematic_item_checked",
         fail_update,
     )
