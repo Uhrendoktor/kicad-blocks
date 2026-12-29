@@ -10,6 +10,10 @@ The separate live capture module is an opt-in test tool. The normal Blocks packa
 
 The fixture uses the [ECC83 demo from the matching KiCad source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23/demos/ecc83). Blocks generates the facade and imports the Push-pull schematic variant and Original board. The test switches the dock's own selector. An independent test process reads the private display for each settled page, saves the canvas, dock and editor, and rejects blank or repeated drawings. Inspect all three drawings before accepting the result. A toolbar or an error message alone cannot pass the test.
 
+[Live Eeschema gallery from run 52425535389](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/52425535389/artifacts/18106436715) contains the three rendered drawings. That run used Blocks `28175388` with KUA `5e306666` on Linux. It validated drawing, independent switching and shutdown. It did not interact with a placed instance.
+
+The current capture driver also generates a one-instance project, validates it with KiCad CLI, selects X1 through KUA and checks the **Block** tab in the editor's Properties pane. It stages a bias change during the schematic capture and reverts it before the board capture. The probe leaves the schematic unmodified. Applying changes to a saved project is a separate IPC test.
+
 ## Current KUA-native evidence
 
 | View | Light | Dark |

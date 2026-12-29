@@ -12,16 +12,67 @@ from pathlib import Path
 
 def fixture(root: Path, source: Path):
     """Use the matching KiCad source tree's ECC83 schematic and its routed board."""
-    from kicad_blocks.model import parse_pins
+    from kicad_blocks.model import parse_parameters, parse_pins
     from kicad_blocks.repository import create_block
 
     demo = source / "demos" / "ecc83"
     return create_block(
         root, "ECC83 amplifier", parse_pins("IN:input, OUT:output, POWER:passive, GND:passive"),
+        parameters=parse_parameters("BIAS:number=2.5"),
         description="Push-pull amplifier from the KiCad ECC83 demo.",
         variant_files=[{"value": "Push-pull", "path": demo / "ecc83-pp.kicad_sch", "layout_id": "original"}],
         layout_files=[{"id": "original", "name": "Original", "path": demo / "ecc83-pp.kicad_pcb"}],
     )
+
+
+def placed_fixture(directory, record):
+    """Build a disposable schematic with one occurrence of the generated facade."""
+    import uuid
+
+    from kicad_blocks.operations import find_kicad_cli
+    from kicad_blocks.repository import (
+        build_project_symbol_catalog,
+        register_project_symbol_library,
+    )
+    from kicad_blocks.sexpr import _all, _direct, _dump, _Quoted, parse_sexpr
+
+    directory.mkdir()
+    catalog = build_project_symbol_catalog(directory, [record.path.parent])
+    nickname = record.manifest["library_nickname"]
+    register_project_symbol_library(directory, nickname, catalog)
+    symbol = _direct(parse_sexpr(catalog.read_text(encoding="utf-8")), "symbol")
+    symbol[1] = _Quoted(f'{nickname}:{record.manifest["symbol_name"]}')
+    # Preserve the library definition and copy the real field defaults onto X1.
+    fields = []
+    for prop in _all(symbol, "property"):
+        at = _direct(prop, "at")
+        if prop[1] == "Reference":
+            fields.append('(property "Reference" "X1" (at 148.59 93.98 0) (effects (font (size 1.27 1.27))))')
+        else:
+            fields.append(_dump([*prop[:3], ["at", 148.59, 101.6, 0],
+                                 *(child for child in prop[3:] if child is not at)]))
+    root = uuid.uuid4()
+    item = uuid.uuid4()
+    pins = " ".join(f'(pin "{pin["number"]}" (uuid "{uuid.uuid4()}"))' for pin in record.manifest["pins"])
+    project = directory / "amplifier.kicad_sch"
+    project.write_text(
+        f'''(kicad_sch (version 20250114) (generator "kicad_blocks")
+          (uuid "{root}") (paper "A4")
+          (lib_symbols {_dump(symbol)})
+          (symbol (lib_id {_dump(symbol[1])}) (at 148.59 101.6 0) (unit 1)
+            (in_bom yes) (on_board yes) (uuid "{item}")
+            {" ".join(fields)} {pins}
+            (instances (project "amplifier" (path "/{root}" (reference "X1") (unit 1)))))
+          (sheet_instances (path "/" (page "1"))))\n''', encoding="utf-8",
+    )
+    project.with_suffix(".kicad_pro").write_text("{}\n", encoding="utf-8")
+    svg = directory / "validation"
+    svg.mkdir()
+    subprocess.run([find_kicad_cli(), "sch", "export", "svg", "--output", str(svg), str(project)],
+                   timeout=45, check=True)
+    if not any(svg.glob("*.svg")):
+        raise RuntimeError("The live selection fixture failed KiCad validation.")
+    return project, str(item)
 
 
 def _capture(process, output):
@@ -40,7 +91,7 @@ def _capture(process, output):
             for line in request.read_text().splitlines():
                 area, *bounds = line.split()
                 x, y, w, h = map(int, bounds)
-                if area not in ("editor", "dock", "canvas") or min(x, y) < 0 or (
+                if area not in ("editor", "dock", "canvas", "properties") or min(x, y) < 0 or (
                         x + w > screen.width or y + h > screen.height):
                     raise ValueError(f"Invalid screen bounds: {line}")
                 screen.crop((x, y, x + w, y + h)).save(output / f"{request.stem}-{area}.png")
@@ -56,7 +107,7 @@ def _validate_images(output):
 
     previous = []
     for kind in ("facade", "schematic", "pcb"):
-        for area in ("canvas", "dock", "editor"):
+        for area in ("canvas", "dock", "editor", "properties"):
             if not (output / f"{kind}-{area}.png").is_file():
                 raise RuntimeError(f"Missing {kind} {area} capture.")
         with Image.open(output / f"{kind}-canvas.png") as drawing:
@@ -93,7 +144,8 @@ def main(kua: Path, build: Path, output: Path):
 
     with tempfile.TemporaryDirectory() as work:
         library = Path(work) / "KiCad demos"
-        fixture(library, kua / ".cache/kicad-source")
+        block = fixture(library, kua / ".cache/kicad-source")
+        project, item = placed_fixture(Path(work) / "project", block)
         # Use a fresh handoff folder even when rerunning with an existing gallery.
         requests = Path(work) / "capture"
         requests.mkdir()
@@ -109,11 +161,12 @@ def main(kua: Path, build: Path, output: Path):
                 modloader.install(directory, kua / "build/real-kicad", modules=names, suffix=".kiface")
                 installed.append(directory)
 
-            env = dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library), BLOCKS_LIVE_CAPTURE_DIR=str(requests))
+            env = dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library), BLOCKS_LIVE_CAPTURE_DIR=str(requests),
+                       BLOCKS_LIVE_ITEM=item)
             log = output / "eeschema.log"
             with log.open("wb") as stream:
                 process = subprocess.Popen(
-                    [str(editor), str(kua / "tests/fixtures/modal_properties_flat_smoke.kicad_sch")],
+                    [str(editor), str(project)],
                     env=env, cwd=editor.parent, start_new_session=True, stdout=stream, stderr=subprocess.STDOUT,
                 )
                 try:

@@ -2,6 +2,7 @@
 // Exercise the same menu, dock and choice handlers a person uses. No test
 // renderer, UI automation framework or synthetic OS input is involved.
 #include <kicad_unstable_api/kua.hpp>
+#include <kicad_unstable_api/editor_client.hpp>
 
 #include <wx/wx.h>
 #include <wx/filename.h>
@@ -43,6 +44,7 @@ bool bounds(wxFile& request, wxWindow* window, const char* area)
 class Driver final : public wxTimer
 {
     wxWeakRef<wxFrame> frame;
+    kua::editor_client editor;
     int view = -1;
     int attempts = 0;
     bool ok = true;
@@ -61,7 +63,10 @@ class Driver final : public wxTimer
     }
 
   public:
-    explicit Driver(wxFrame* editor) : frame(editor) { StartOnce(200); }
+    Driver(wxFrame* owner, uint64_t token) : frame(owner), editor(host, kua::editor_frame_handle(token))
+    {
+        StartOnce(200);
+    }
 
     void Notify() override
     {
@@ -104,6 +109,19 @@ class Driver final : public wxTimer
             log("Opening the production library browser");
             wxCommandEvent open(wxEVT_MENU, id);
             menu->GetEventHandler()->ProcessEvent(open);
+            const char* uuid = std::getenv("BLOCKS_LIVE_ITEM");
+            const auto scope = editor.active_scope();
+            if (uuid && scope) {
+                const kua::item_ref item{*scope, uuid};
+                if (editor.set_selected(item, true) != kua::editor_result::applied ||
+                    editor.focus(item, 0.22) != kua::editor_result::applied) {
+                    log("Could not select or focus the generated placement");
+                    ok = false;
+                }
+            } else {
+                log("No active schematic identity");
+                ok = false;
+            }
             view = 0;
             StartOnce(1600);
             return;
@@ -124,6 +142,11 @@ class Driver final : public wxTimer
             const bool editor = bounds(request, frame.get(), "editor");
             const bool dock = bounds(request, panel, "dock");
             const bool drawing = bounds(request, canvas, "canvas");
+            auto* form = wxWindow::FindWindowByName("kicad.blocks.instance", frame.get());
+            if (!bounds(request, form, "properties")) {
+                log("The selected block is missing from native Properties");
+                ok = false;
+            }
             if (!editor || !dock || !drawing || !choice || choice->GetSelection() != view) {
                 log("Missing preview or incorrect active page");
                 ok = false;
@@ -150,6 +173,30 @@ class Driver final : public wxTimer
             return;
         }
         waiting = false;
+        // Edit the actual selected occurrence. Revert rebuilds the form,
+        // so resolve the field again on the next timer turn.
+        auto* bias = wxDynamicCast(wxWindow::FindWindowByName("KB_PARAM_BIAS", frame.get()), wxTextCtrl);
+        auto* apply = wxWindow::FindWindowByName("kicad.blocks.apply", frame.get());
+        auto* revert = wxWindow::FindWindowByName("kicad.blocks.revert", frame.get());
+        if (!bias || !apply || !revert || !bias->IsEnabled()) {
+            log("No editable bias in Properties");
+            ok = false;
+        } else if (view == 0) {
+            if (bias->GetValue() != "2.5" || apply->IsEnabled())
+                ok = false;
+            bias->SetValue("1.8");
+        } else if (view == 1) {
+            if (bias->GetValue() != "1.8" || !apply->IsEnabled() || !revert->IsEnabled())
+                ok = false;
+            wxCommandEvent click(wxEVT_BUTTON, revert->GetId());
+            click.SetEventObject(revert);
+            revert->ProcessWindowEvent(click);
+        } else if (bias->GetValue() != "2.5" || apply->IsEnabled() || editor.modified().value_or(true)) {
+            log("Revert did not restore the clean instance");
+            ok = false;
+        } else {
+            log("Properties draft reverted on the selected facade");
+        }
         ++view;
         if (!panel || view == static_cast<int>(names.size())) {
             log(ok && panel ? "PASS" : "FAIL");
@@ -182,7 +229,7 @@ void created(const KUA_EditorContext* context)
     if (context && context->editor_kind == KUA_EDITOR_SCHEMATIC && !driver) {
         auto* window = kua::editor_window(host, context).get();
         if (auto* frame = wxDynamicCast(window, wxFrame))
-            driver = std::make_unique<Driver>(frame);
+            driver = std::make_unique<Driver>(frame, context->editor_window);
     }
 }
 

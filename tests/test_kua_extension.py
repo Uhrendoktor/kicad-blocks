@@ -1818,3 +1818,24 @@ def test_symbol_editor_targets_saved_root_and_rechecks_occurrence(monkeypatch, t
     assert ui.edit_symbol.call_count == 1
     native.launch_worker.assert_not_called()
     browser["on_editor_reset"]()
+
+def test_live_capture_fixture_contains_one_resolvable_facade(tmp_path):
+    import shutil
+
+    from kicad_blocks.sexpr import _all, _direct, parse_sexpr
+
+    from native.tests.live_capture import placed_fixture
+
+    if not (shutil.which("kicad-cli-nightly") or shutil.which("kicad-cli")):
+        pytest.skip("Requires KiCad CLI")
+    record = create_block(tmp_path / "Library", "Amplifier", parse_pins("IN:input, OUT:output"),
+                          parameters=parse_parameters("BIAS:number=2.5"))
+    project, uuid = placed_fixture(tmp_path / "project", record)
+    schematic = parse_sexpr(project.read_text())
+    [symbol] = _all(schematic, "symbol")
+    assert _direct(symbol, "uuid")[1] == uuid
+    assert _direct(symbol, "lib_id")[1] == f'KBlocks:{record.manifest["symbol_name"]}'
+    fields = {prop[1]: prop[2] for prop in _all(symbol, "property")}
+    assert fields["KB_PARAM_BIAS"] == "2.5"
+    assert fields["Block ID"] == record.manifest["block_id"]
+    assert fields["Reference"] == "X1"
