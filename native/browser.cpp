@@ -818,7 +818,11 @@ class Editor final : public wxEvtHandler
     wxWeakRef<InstancePanel> block;
     kua::window_handle properties;
     wxWeakRef<wxFrame> frame;
-    std::map<std::string, wxMenuItem*> items;
+    std::vector<Command> menu_commands;
+    std::map<std::string, int> command_ids;
+    int selection_count = 0;
+    int symbol_count = 0;
+    bool sheet_selected = false;
     Send send;
     const KUA_HostApi* host{};
     kua::editor_frame_handle editor_frame;
@@ -926,6 +930,41 @@ class Editor final : public wxEvtHandler
             throw std::runtime_error("KiCad Blocks requires an editor menu bar");
 
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) { send("tick", ""); });
+        menu_commands = commands;
+        if (!ensure_menu())
+            throw std::runtime_error("Cannot attach Blocks menu");
+        frame->Bind(wxEVT_IDLE, &Editor::on_idle, this);
+    }
+
+  private:
+    bool enabled(const std::string& action) const
+    {
+        if (action == "create-block")
+            return selection_count == 0 || sheet_selected || symbol_count > 0;
+        if (action == "apply-multiple-pcb-layouts")
+            return selection_count >= 2 && symbol_count == selection_count;
+        if (action == "open-implementation" || action == "configure-instance" || action == "make-local-copy" ||
+            action == "synchronize-local-copy" || action == "apply-pcb-layout")
+            return selection_count == 1 && symbol_count == 1;
+        return true;
+    }
+
+    // KiCad rebuilds its menu bar after CreateKiWindow and on settings changes.
+    // Wait until idle so we never mutate a menu in the middle of a host rebuild.
+    void on_idle(wxIdleEvent& event)
+    {
+        event.Skip();
+        if (frame && !frame->IsBeingDeleted())
+            ensure_menu();
+    }
+
+    bool ensure_menu()
+    {
+        auto* bar = frame->GetMenuBar();
+        if (!bar)
+            return false;
+        if (menu && menu->GetMenuBar() == bar)
+            return true;
         auto owned = std::make_unique<wxMenu>();
         // Keep the four everyday schematic actions directly accessible. The
         // PCB editor only registers a single action and needs no submenus.
@@ -937,7 +976,8 @@ class Editor final : public wxEvtHandler
             {"apply-pcb-layout", "PCB layouts"}, {"apply-multiple-pcb-layouts", "PCB layouts"},
         };
         std::map<std::string, wxMenu*> groups;
-        for (const auto& [action, label, tip] : commands) {
+        command_ids.clear();
+        for (const auto& [action, label, tip] : menu_commands) {
             wxMenu* target = owned.get();
             if (const auto group = sections.find(action); group != sections.end()) {
                 auto& submenu = groups[group->second];
@@ -950,15 +990,18 @@ class Editor final : public wxEvtHandler
                 target = submenu;
             }
             auto* item = target->Append(wxID_ANY, wxString::FromUTF8(label), wxString::FromUTF8(tip));
-            items.emplace(action, item);
+            command_ids.emplace(action, item->GetId());
+            item->Enable(enabled(action));
             target->Bind(
                 wxEVT_MENU, [emit = send, command = action](wxCommandEvent&) { emit(command, ""); }, item->GetId());
         }
-        if (!frame->GetMenuBar()->Append(owned.get(), "&Blocks"))
-            throw std::runtime_error("Cannot attach Blocks menu");
+        if (!bar->Append(owned.get(), "&Blocks"))
+            return false;
         menu = owned.release();
+        return true;
     }
 
+  public:
     /** @brief Detach and destroy this editor's native pane, then remove its Blocks menu. */
     ~Editor() { close(); }
 
@@ -972,6 +1015,8 @@ class Editor final : public wxEvtHandler
     void close()
     {
         timer.Stop();
+        if (frame)
+            frame->Unbind(wxEVT_IDLE, &Editor::on_idle, this);
         activity.reset();
         clear_selection_properties(host, editor_frame);
         if (block) {
@@ -1008,7 +1053,6 @@ class Editor final : public wxEvtHandler
             }
         }
         menu = nullptr;
-        items.clear();
         frame = nullptr;
     }
 
@@ -1102,18 +1146,14 @@ class Editor final : public wxEvtHandler
     /** @brief Enable native menu actions based on the copied current selection summary. */
     void selection(int count, int symbols, bool sheet)
     {
-        if (!frame)
+        selection_count = count;
+        symbol_count = symbols;
+        sheet_selected = sheet;
+        if (!menu)
             return;
-        for (const auto& [key, item] : items) {
-            if (key == "create-block")
-                // Component selections can become blocks when their named labels are included.
-                item->Enable(count == 0 || sheet || symbols > 0);
-            else if (key == "apply-multiple-pcb-layouts")
-                item->Enable(count >= 2 && symbols == count);
-            else if (key == "open-implementation" || key == "configure-instance" || key == "make-local-copy" ||
-                     key == "synchronize-local-copy" || key == "apply-pcb-layout")
-                item->Enable(count == 1 && symbols == 1);
-        }
+        for (const auto& [action, id] : command_ids)
+            if (auto* item = menu->FindItem(id))
+                item->Enable(enabled(action));
     }
 
     /**
@@ -1135,9 +1175,7 @@ class Editor final : public wxEvtHandler
             if (!entry)
                 continue;
 
-            const auto existing = items.find(action);
-            if (existing != items.end() && existing->second)
-                entry->Enable(existing->second->IsEnabled());
+            entry->Enable(enabled(action));
 
             popup.Bind(
                 wxEVT_MENU, [emit = send, command = action](wxCommandEvent&) { emit(command, ""); }, entry->GetId());

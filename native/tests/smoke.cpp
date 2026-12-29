@@ -543,6 +543,12 @@ void probe(const char* path)
     check(popup_dismissal.fired(), "The native Blocks wxPopupMenu was not opened and dismissed");
 
     check(bar->GetMenuCount() == 1, "Missing menu");
+    // Eeschema repopulates its bar after the primary frame notification.
+    delete bar->Remove(0);
+    wxIdleEvent idle;
+    frame->ProcessWindowEvent(idle);
+    frame->ProcessWindowEvent(idle);
+    check(bar->GetMenuCount() == 1, "Host menu rebuild lost or duplicated Blocks");
     auto* menu = bar->GetMenu(0);
     check(menu->GetMenuItemCount() == 9, "Unexpected top-level Blocks command count");
     for (const auto* section : {"Library tools", "Local copy", "Reports", "PCB layouts"}) {
