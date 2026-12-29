@@ -4,7 +4,7 @@ Turn selected schematic circuit items or a hierarchical sheet into a reusable ci
 
 [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
 
-Open **Blocks → Browse and place blocks** to search the library. With the [preview-enabled KiCad build](docs/getting-started.md#build-the-kua-extension), switch between **Facade**, **Schematic** and **PCB layout** in the dock. **Details** shows pins, parameters and selection context. Select a placed block to edit that instance in Eeschema's **Properties** panel.
+Open **Blocks → Browse and place blocks** to search the library. With the [preview-enabled KiCad build](docs/getting-started.md#enable-native-previews), switch between [Facade, Schematic and PCB layout](docs/visual-evidence.md#live-gal-preview-check) in the dock. **Details** shows pins, parameters and selection context. Select a placed block to edit that instance in Eeschema's **Properties** panel.
 
 <a href="docs/visual-evidence.md">
   <picture>

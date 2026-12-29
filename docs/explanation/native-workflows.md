@@ -80,11 +80,11 @@ Extend the [existing integration](architecture.md#native-ui-and-python-service-b
 
 | Capability | Current behavior | Remaining work |
 | --- | --- | --- |
-| Native preview factories | The dock calls [KUA's preview API](https://github.com/Uhrendoktor/kicad-unstable-api/pull/560). Both KIFACEs need the overlay. | Verify real GAL rendering, sheet switching, input and clean shutdown across platforms. |
-| Native Properties | A block-only read-only category and a staged child form coexist with the original grid. | A supported extension slot would avoid relying on the panel's sizer and simplify rebuilding the form when KiCad recreates the grid. |
+| Native preview factories | [Linux live captures](../visual-evidence.md#live-gal-preview-check) show all three drawings with the overlay in both KIFACEs. The editor smoke test checked shutdown. | Verify sheet switching and mouse interaction on representative multi-sheet designs and other platforms. |
+| Native Properties | KUA’s [properties_slot](https://github.com/Uhrendoktor/kicad-unstable-api/blob/41aebd129755032fd934ee3a5e449f26efdf0f58/include/kicad_unstable_api/properties_slot.hpp) attaches the Block form alongside KiCad's grid. The live test checks both views of X1 and draft reversion. | The helper depends on KiCad's panel layout. Retest after host layout changes. |
 | Native library chooser | The Blocks dock lists its own catalog. | KUA needs a provider for extension records in the built-in KiCad chooser. |
 | Context and placement | Shift+right-click uses the existing selection. Placement inserts and selects the facade at sheet center. | Authoritative topmost canvas picking and an Eeschema interactive placement transaction with cancel and undo. |
-| Facade editing | Native fields edit the project catalog's pin geometry. | Opening a specific library item, handling an already dirty player and observing save or revert in Symbol Editor. |
+| Facade editing | The overlay opens the exact project symbol and guards against switching with unsaved edits. Blocks checks the saved file on editor close. | Verify editing, saving, closing and publishing together on a desktop. KiCad owns Save and Revert. KUA lacks direct save notifications. |
 
 Follow [KUA #31](https://github.com/Uhrendoktor/kicad-unstable-api/issues/31) for shared API gaps. Preserve the existing KiCad object ownership boundaries when adding these services.
 
@@ -92,4 +92,4 @@ Follow [KUA #31](https://github.com/Uhrendoktor/kicad-unstable-api/issues/31) fo
 
 In a real Eeschema session, select X1 while browsing a different definition. Change a profile, verify one undo and redo, open its exact implementation, then check X2 and the reopened project. Repeat with a local copy, repeated sheets, stale replies, an invalid value, a changed source, cancellation and reset. Verify ordinary KiCad properties and hotkeys still work.
 
-Capture the full editor with the dock, canvas selection and Block tab visible together. Include a narrow layout, a scoped update review, a conflict and PCB placement in light and dark appearances. Add native preview captures only after KUA #530 is accepted and a Blocks consumer passes its own exact-head live-editor checks. Label standalone wx tests and legacy Tk captures separately. Link each capture to the workflow it demonstrates and keep behavioral checks independent of screenshots.
+Capture the full editor with the dock, canvas selection and Block tab visible together. Include a narrow layout, a scoped update review, a conflict and PCB placement in light and dark appearances. Keep the [Linux live captures](../visual-evidence.md#live-gal-preview-check) tied to the exact pair of builds that produced them. Label standalone wx tests and legacy Tk captures separately. Link each capture to the workflow it demonstrates and keep behavioral checks independent of screenshots.

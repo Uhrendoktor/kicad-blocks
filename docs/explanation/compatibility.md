@@ -11,7 +11,7 @@ This page separates the product's current test evidence from targets that the in
 | CPU architecture | x86_64 |
 | Python | CPython 3.12 |
 | GUI dependencies | C++/wxWidgets matching KiCad, the KUA proxy and the native extension. GAL previews and exact Symbol Editor loading require the [source overlay](../getting-started.md#enable-native-previews). |
-| KiCad interfaces | Eeschema IPC, PCB IPC, KiCad CLI |
+| KiCad interfaces | KUA in Eeschema and PCB Editor, schematic and PCB IPC, KiCad CLI |
 
 The main-branch CI run [#43521663508](https://github.com/Uhrendoktor/kicad-blocks/actions/runs/43521663508) records the earlier full product baseline. The later exact-head validation [#44706326103](https://github.com/Uhrendoktor/kicad-blocks/actions/runs/44706326103), on test-code commit `aa4fc8d2d44e3ce9646b17647215047cd47d0c74`, passed all five jobs and verified a named Eeschema AT-SPI window on CPython 3.12, 3.13, and 3.14. This is a smoke test for the Eeschema application tree, not proof that the plugin's Tk windows or their individual controls are screen-reader accessible.
 
@@ -112,15 +112,13 @@ Use the source installation procedure in [Install and enable KiCad Blocks](../ge
 
 ## Native file chooser evidence boundary
 
-The plugin currently calls Tk's standard `filedialog` API. On Windows and macOS, Tk routes its chooser command to the platform file dialog implementation. The Ubuntu 24.04 GUI validation runner, however, uses the distribution's Tk 8.6.18 runtime. Tk's current Unix/X11 chooser is Tk's own dialog implementation, not an unconditional XDG portal call.
+The [native extension](../../native/browser.cpp) parents `wxFileDialog` and `wxDirDialog` to the invoking editor. Cancelling returns an empty path to the command. The headless worker never opens a chooser.
 
-There is an upstream development path, but it must not be counted as shipped support yet: [TIP 763](https://core.tcl-lang.org/tips/doc/trunk/tip/763.md) is still Draft/Pending and proposes routing Tk's existing open/save/directory chooser commands through `org.freedesktop.portal.FileChooser` on X11. The [`x11-desktop-portal` Tk source branch](https://core.tcl-lang.org/tk/timeline?r=x11-desktop-portal) records implementation commits and says it was tested with KDE Plasma 6.6, GTK and GNOME 50 portal backends. This branch is not the current stable Tk dependency, and the proposal's stated scope is X11; do not infer Wayland/Hyprland parity from it.
-
-GTK4 provides another candidate: `Gtk.FileDialog` (since GTK 4.10) supports asynchronous open/save/folder selection, filters and initial paths; GTK's native chooser API documents Windows `IFileDialog`, macOS `NSOpenPanel`/`NSSavePanel`, and use of `org.freedesktop.portal.FileChooser` when available. Its parent argument is a `GtkWindow`, while KiCad Blocks currently creates Tk windows. Adopting it requires a deliberate parent/ownership architecture, not a detached helper that opens an unowned dialog.
-
-Until a portal-capable Tk build or an adopted GTK backend is integrated and exercised in real sessions, the product must continue to describe the Linux chooser path accurately and leave requirement R6 partial.
+The Windows and macOS wrapper tests cover the legacy Tk implementation. Real desktop acceptance still requires exercising the native dialogs, confirming paths and cancellation, and checking focus restoration and Linux portal behavior on each supported desktop.
 
 ## Accessibility evidence boundary
+
+The Tk and AT-SPI results below describe the legacy integration. The native dock, Properties form and dialogs require separate keyboard and screen-reader testing inside KiCad.
 
 Linux CI runs the Eeschema plugin-discovery workflow inside a private D-Bus session, enables the AT-SPI bus and GTK ATK bridge before Eeschema starts, then resolves Eeschema's X11 client PID from its editor window and inspects the process through `xa11y`. Exact-head run [#44710888957](https://github.com/Uhrendokter/kicad-blocks/actions/runs/44710888957), on `376bfeb2747ecf5d9150971c3b15a21c029581df`, passed this check on CPython 3.12, 3.13, and 3.14; each run exposed a named top-level Eeschema `window`.
 
