@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_SOURCE = ROOT / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN_SOURCE))
 
+from kicad_blocks import editor_actions
 from kicad_blocks import plugin as plugin_actions
 from kicad_blocks.model import parse_parameters, parse_pins
 from kicad_blocks.repository import create_block
@@ -204,8 +205,8 @@ def main(screenshot_path: Path | None = None) -> None:
                             child.destroy()
 
         update_calls: list[str] = []
-        original_update = plugin_actions._update_schematic_item_checked
-        plugin_actions._update_schematic_item_checked = (
+        original_update = editor_actions._update_schematic_item_checked
+        editor_actions._update_schematic_item_checked = (
             lambda _schematic, target: update_calls.append(str(target.reference))
         )
         parent.after(200, drive_form)
@@ -214,7 +215,7 @@ def main(screenshot_path: Path | None = None) -> None:
                 schematic, project, library, parent
             )
         finally:
-            plugin_actions._update_schematic_item_checked = original_update
+            editor_actions._update_schematic_item_checked = original_update
             plugin_actions.messagebox.showinfo = original_showinfo
             plugin_actions.messagebox.showerror = original_showerror
             with contextlib.suppress(plugin_actions.tk.TclError):
