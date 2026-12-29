@@ -108,7 +108,7 @@ class InstancePanel final : public wxPanel
         apply = button(this, footer, "Apply", "apply");
         body->Add(footer, 0, wxEXPAND | wxALL, FromDIP(3));
         SetSizer(body);
-        SetMinSize(FromDIP(wxSize(165, 205)));
+        SetMinSize(FromDIP(wxSize(165, 220)));
     }
 
     void state(const std::string& message, bool dirty, bool busy)
@@ -137,13 +137,13 @@ class InstancePanel final : public wxPanel
         auto* layout = form->GetSizer();
         layout->Clear(true);
         details->GetSizer()->Clear(true);
-        auto* grid = new wxFlexGridSizer(2, FromDIP(7), FromDIP(10));
+        auto* grid = new wxFlexGridSizer(2, FromDIP(3), FromDIP(7));
         grid->AddGrowableCol(1);
-        layout->Add(grid, 0, wxEXPAND | wxALL, FromDIP(9));
+        layout->Add(grid, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(7));
         for (const auto& [key, label, tip, options] : fields) {
             auto* name = new wxStaticText(form, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
             name->SetLabelText(wxString::FromUTF8(label));
-            name->SetMinSize(FromDIP(wxSize(98, -1)));
+            name->SetMinSize(FromDIP(wxSize(86, -1)));
             name->SetToolTip(wxString::FromUTF8(tip));
             grid->Add(name, 0, wxALIGN_CENTER_VERTICAL);
             auto& field = inputs[key];

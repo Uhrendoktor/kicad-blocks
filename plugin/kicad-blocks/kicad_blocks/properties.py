@@ -42,9 +42,9 @@ def _fields(model):
             ("", "Custom"), *((p["id"], p["name"]) for p in model["profiles"]),
         ]
     if model["variants"]:
-        default = model["default"] or "implementation"
-        yield VARIANT, "Implementation", "Choose a variant or enter a KiCad variable.", [
-            ("", f"Default · {default}"), *((v["value"], v["value"]) for v in model["variants"]),
+        default = f"Default · {model['default']}" if model["default"] else "Default"
+        yield VARIANT, "Variant", "Choose an implementation variant or enter a KiCad variable.", [
+            ("", default), *((v["value"], v["value"]) for v in model["variants"]),
         ]
     for p in model["parameters"]:
         choices = [("true", "Yes"), ("false", "No")] if p["type"] == "boolean" else []

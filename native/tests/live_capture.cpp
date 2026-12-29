@@ -3,6 +3,7 @@
 // renderer, UI automation framework or synthetic OS input is involved.
 #include <kicad_unstable_api/kua.hpp>
 #include <kicad_unstable_api/editor_client.hpp>
+#include <kicad_unstable_api/properties_client.hpp>
 
 #include <wx/wx.h>
 #include <wx/filename.h>
@@ -143,6 +144,15 @@ class Driver final : public wxTimer
             const bool dock = bounds(request, panel, "dock");
             const bool drawing = bounds(request, canvas, "canvas");
             auto* form = wxWindow::FindWindowByName("kicad.blocks.instance", frame.get());
+            const kua::properties_client properties(host);
+            const auto nativePanel = properties.panel_for(editor.frame());
+            const auto grid = nativePanel ? properties.grid_for(*nativePanel) : std::nullopt;
+            // The Blocks category must follow KiCad's built-in fields. A
+            // category at index 0 would pass even with "No objects selected".
+            if (!grid || properties.property_index(*grid, "kicad_blocks_selection").value_or(0) == 0) {
+                log("Native selection fields did not precede the Blocks category");
+                ok = false;
+            }
             if (!bounds(request, form, "properties")) {
                 log("The selected block is missing from native Properties");
                 ok = false;
