@@ -1433,7 +1433,7 @@ def _launch_block_asset(
 
 
 def _save_block_variants(
-    record, variants: list[dict], *, default_variant=_KEEP_DEFAULT_VARIANT
+    record, variants: list[dict], *, default_variant=_KEEP_DEFAULT_VARIANT, check_identity=False
 ) -> None:
     """Publish implementation variants and the explicitly selected default."""
     import shutil
@@ -1449,6 +1449,9 @@ def _save_block_variants(
 
     block_path = Path(record.path).resolve()
     manifest = read_manifest(block_path)
+    if check_identity and any(manifest.get(key) != record.manifest.get(key)
+                              for key in ("block_id", "revision", "version")):
+        raise RuntimeError("The block changed while editing implementations. Refresh the library and try again.")
     previous = list(manifest.get("variants", []))
     previous_files = {str(item["file"]) for item in previous}
     previous_layout_by_value = {
@@ -2147,9 +2150,10 @@ def _resolve_variant_text(raw_value: str, project, sheet_variables: dict[str, st
     return value.strip()
 
 
-def open_block_implementation(kicad, record, library_roots, variant: str):
+def open_block_implementation(kicad, record, library_roots, variant: str | None):
     """Open the exact implementation after checking the asset and registering its catalog."""
-    name = resolve_variant_implementation(record.manifest, variant)
+    name = (record.manifest["implementation_file"] if variant is None
+            else resolve_variant_implementation(record.manifest, variant))
     path = block_asset(record, name, ".kicad_sch")
     _register_implementation_catalog(record, library_roots)
     return _launch_block_asset(kicad, path, "implementation schematic")

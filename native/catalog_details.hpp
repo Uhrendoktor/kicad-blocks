@@ -19,6 +19,31 @@ class CatalogDetails final : public wxScrolledWindow
     int wrapped = -1;
     const int gap;
 
+    void show_all()
+    {
+        const auto& [title, intro, groups] = content;
+        wxString full = wxString::FromUTF8(title + "\n" + intro);
+        for (const auto& [section, entries] : groups) {
+            full += "\n\n" + wxString::FromUTF8(section);
+            for (const auto& [name, value] : entries)
+                full += "\n" + wxString::FromUTF8(name + "   " + value);
+        }
+        full += "\n\n" + selection;
+        wxDialog dialog(wxGetTopLevelParent(this), wxID_ANY, wxString::FromUTF8("Block details — " + title),
+                        wxDefaultPosition, FromDIP(wxSize(625, 490)), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+        auto* body = new wxBoxSizer(wxVERTICAL);
+        auto* text = new wxTextCtrl(&dialog, wxID_ANY, full, wxDefaultPosition, wxDefaultSize,
+                                    wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP);
+        text->SetName("kicad.blocks.details.full");
+        text->ShowPosition(0);
+        body->Add(text, 1, wxALL | wxEXPAND, gap);
+        body->Add(dialog.CreateSeparatedButtonSizer(wxCLOSE), 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, gap);
+        dialog.FindWindow(wxID_CLOSE)->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { dialog.EndModal(wxID_CLOSE); });
+        dialog.SetSizer(body);
+        dialog.CentreOnParent();
+        dialog.ShowModal();
+    }
+
     void wrap()
     {
         const int width = GetClientSize().x - 2 * gap;
@@ -71,7 +96,16 @@ class CatalogDetails final : public wxScrolledWindow
         auto* body = GetSizer();
         body->Clear(true);
         const auto& [title, intro, groups] = content;
-        body->Add(label(title, true), 0, wxEXPAND | wxALL, gap);
+        auto* heading = new wxBoxSizer(wxHORIZONTAL);
+        heading->Add(label(title, true), 1, wxALIGN_CENTER_VERTICAL);
+        if (!groups.empty()) {
+            auto* all = new wxButton(this, wxID_ANY, "Full details…", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+            all->SetName("kicad.blocks.details.open");
+            all->SetToolTip("Read and copy full values, paths and KiCad selection IDs");
+            all->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { show_all(); });
+            heading->Add(all, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+        }
+        body->Add(heading, 0, wxEXPAND | wxALL, gap);
         if (!intro.empty()) {
             description = new wxStaticText(this, wxID_ANY, {});
             body->Add(description, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);

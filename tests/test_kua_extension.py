@@ -42,7 +42,8 @@ def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkey
     command, menu = native.Editor.call_args.args
     assert {row[0] for row in menu} == {
         item[2] for _, group in plugin.action_groups() for item in group
-    }
+    } | {"libraries", "library-symbol", "library-implementations", "library-parameters",
+         "library-layouts", "library-profiles"}
     command("manage-library")
     browser["_select"](block)
     command("place")
@@ -398,8 +399,8 @@ def test_native_implementation_manager_adds_variant_with_native_dialogs(monkeypa
     browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
     native = Mock()
     ui = native.Editor.return_value
-    ui.choose.side_effect = [0, -1]
-    ui.prompt.return_value = (True, "boost")
+    ui.manage.side_effect = [("add", 0), ("", -1)]
+    ui.form.return_value = {"value": "boost", "source": "file"}
     ui.file_dialog.return_value = str(source)
 
     browser["initialize"](native)
@@ -418,11 +419,8 @@ def test_native_implementation_manager_adds_variant_with_native_dialogs(monkeypa
     assert (block.path / "implementation_boost.kicad_sch").read_text(
         encoding="utf-8"
     ) == "(kicad_sch)"
-    ui.prompt.assert_called_once_with(
-        "Add implementation",
-        "Enter a unique implementation selector value:",
-        "",
-    )
+    assert ui.form.call_args.args[0] == "Add implementation"
+    assert ui.form.call_args.args[3]["source"] == "file"
     ui.file_dialog.assert_called_once_with(
         "Choose implementation schematic",
         "KiCad schematics (*.kicad_sch)|*.kicad_sch",
@@ -756,7 +754,7 @@ def test_native_profiles_manager_adds_typed_profile_and_layout(monkeypatch, tmp_
         "param-GAIN": "2.5",
         "param-ENABLE": "false",
     }
-    ui.choose.side_effect = [0, 2]
+    ui.manage.side_effect = [("add", -1), ("", -1)]
 
     command("manage-profiles")
 
@@ -771,7 +769,7 @@ def test_native_profiles_manager_adds_typed_profile_and_layout(monkeypatch, tmp_
         "parameters": {"GAIN": "2.5", "ENABLE": "false"},
         "layout": "base",
     }]
-    assert dict(ui.previews.call_args.args[4][2])["Profiles · 1"] == [("Low gain", "Quiet low-gain profile")]
+    assert dict(ui.previews.call_args.args[4][2])["Profiles · 1"] == [("Low gain", "Quiet low-gain profile · Fast · base · GAIN = 2.5 · ENABLE = false")]
     ui.error.assert_not_called()
     browser["on_editor_reset"]()
 
@@ -796,7 +794,7 @@ def test_native_profiles_manager_edits_and_removes_profile(monkeypatch, tmp_path
         "param-GAIN": "3.0",
         "param-ENABLE": "true",
     }
-    ui.choose.side_effect = [1, 0, 1, 1, 1]
+    ui.manage.side_effect = [("edit", 0), ("remove", 0), ("", -1)]
     ui.confirm.return_value = True
 
     command("manage-profiles")
@@ -825,7 +823,7 @@ def test_native_profiles_manager_rejects_external_revision_during_edit(monkeypat
                 "param-GAIN": "2.0", "param-ENABLE": ""}
 
     ui.form.side_effect = edit_while_open
-    ui.choose.side_effect = [0]
+    ui.manage.side_effect = [("add", 0)]
 
     command("manage-profiles")
 
@@ -848,7 +846,7 @@ def test_native_implementation_menu_adds_typed_parameter(monkeypatch, tmp_path):
         "default": "4",
         "description": "Number of output channels",
     }
-    ui.choose.side_effect = [2, 0, 4, 4]
+    ui.manage.side_effect = [("parameters", 0), ("add", 0), ("", -1), ("", -1)]
 
     command("manage-implementations")
 
@@ -877,7 +875,7 @@ def test_native_parameter_manager_rejects_removing_profile_parameter(monkeypatch
         }],
     )
     browser, _native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
-    ui.choose.side_effect = [2, 1, 1]  # Manage parameters, GAIN, Remove.
+    ui.manage.side_effect = [("parameters", 0), ("remove", 0)]
     ui.confirm.return_value = True
 
     command("manage-implementations")
@@ -906,7 +904,7 @@ def test_native_parameter_manager_rejects_stale_revision_during_prompt(monkeypat
         return {"name": "CHANNELS", "type": "string", "default": "2", "description": ""}
 
     ui.form.side_effect = edit_while_open
-    ui.choose.side_effect = [2, 0]
+    ui.manage.side_effect = [("parameters", 0), ("add", 0)]
 
     command("manage-implementations")
 
@@ -929,7 +927,7 @@ def test_native_parameter_manager_edits_existing_typed_default(monkeypatch, tmp_
         "default": "2.25",
         "description": "Updated gain default",
     }
-    ui.choose.side_effect = [2, 1, 0, 3, 4]
+    ui.manage.side_effect = [("parameters", 0), ("edit", 0), ("", -1), ("", -1)]
 
     command("manage-implementations")
 
@@ -982,7 +980,7 @@ def test_native_parameter_manager_rejects_profile_only_metadata_update(monkeypat
         return {"name": "CHANNELS", "type": "string", "default": "2", "description": ""}
 
     ui.form.side_effect = edit_while_open
-    ui.choose.side_effect = [2, 0]
+    ui.manage.side_effect = [("parameters", 0), ("add", 0)]
 
     command("manage-implementations")
 
@@ -1017,7 +1015,7 @@ def test_native_parameter_manager_can_add_first_parameter_without_implementation
         "default": "4",
         "description": "Number of channels",
     }
-    ui.choose.side_effect = [2, 0, 3, 3]
+    ui.manage.side_effect = [("parameters", 0), ("add", -1), ("", -1), ("", -1)]
 
     command("manage-implementations")
 
@@ -1071,7 +1069,7 @@ def test_native_profiles_manager_rejects_profile_only_metadata_update(monkeypatc
                 "param-GAIN": "2.0", "param-ENABLE": ""}
 
     ui.form.side_effect = edit_while_open
-    ui.choose.side_effect = [1, 0]
+    ui.manage.side_effect = [("edit", 0)]
 
     command("manage-profiles")
 
@@ -1103,7 +1101,7 @@ def test_native_profiles_manager_is_available_for_parameter_only_block(monkeypat
         "description": "Default gain for quiet operation",
         "param-GAIN": "0.5",
     }
-    ui.choose.side_effect = [0, 2]
+    ui.manage.side_effect = [("add", -1), ("", -1)]
 
     command("manage-profiles")
 
@@ -1840,3 +1838,79 @@ def test_live_capture_fixture_contains_one_resolvable_facade(tmp_path):
     assert fields["KB_PARAM_BIAS"] == "2.5"
     assert fields["Block ID"] == record.manifest["block_id"]
     assert fields["Reference"] == "X1"
+
+def test_named_default_keeps_base_viewable_and_opens_exact_preview(monkeypatch, tmp_path):
+    record = _make_native_profile_block(tmp_path)
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, record)
+    ui.show_browser.return_value = ""
+    command("manage-library")
+    ui.manage.side_effect = [("default", 1), ("", -1)]
+    command("manage-implementations")
+    command("select", "0")
+    assert ui.details.call_args.args[1] == ["Default · Fast", "Base"]
+    circuits = ui.previews.call_args.args[2]
+    assert [Path(asset[1]).name for asset in circuits] == [
+        record.manifest["variants"][0]["file"], record.manifest["implementation_file"],
+    ]
+    launch = Mock()
+    monkeypatch.setattr(plugin, "_launch_block_asset", launch)
+    monkeypatch.setattr(plugin, "_register_implementation_catalog", Mock())
+    monkeypatch.setattr(plugin, "project_directory", lambda _: tmp_path)
+    for i, asset in enumerate(circuits):
+        command("preview-implementation", str(i))
+        args = native.launch_worker.call_args.args[0]
+        worker._catalog_action(None, None, args[0], *args[4:8])
+        assert launch.call_args.args[1] == Path(asset[1])
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+@pytest.mark.parametrize("kind", ["blank", "0", "1"])
+def test_add_implementation_opens_saved_blank_or_copy(monkeypatch, tmp_path, kind):
+    record = _make_native_profile_block(tmp_path)
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, record)
+    ui.manage.return_value = "add", 0
+    ui.form.return_value = {"value": "Slow", "source": kind}
+    originals = [Path(asset[1]).read_bytes() for asset in ui.previews.call_args.args[2]]
+    command("manage-implementations")
+    ui.error.assert_not_called()
+    filename = Path(ui.previews.call_args.args[2][-1][1])
+    assert filename.parent == record.path
+    if kind == "blank":
+        assert b"(sheet_instances" in filename.read_bytes()
+    else:
+        assert filename.read_bytes() == originals[int(kind)]
+    args = native.launch_worker.call_args.args[0]
+    assert (args[0], args[4], args[7]) == ("implementation", str(record.path), "Slow")
+    browser["on_editor_reset"]()
+
+
+def test_stale_implementation_edit_is_rejected_before_copy(monkeypatch, tmp_path):
+    record = _make_native_profile_block(tmp_path)
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, record)
+    ui.manage.return_value = "add", 0
+    ui.form.return_value = {"value": "Slow", "source": "blank"}
+    plugin._save_block_variants(record, record.manifest["variants"], default_variant="Fast")
+    command("manage-implementations")
+    assert "changed while editing" in ui.error.call_args.args[0]
+    assert not (record.path / "implementation_slow.kicad_sch").exists()
+    native.launch_worker.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+def test_layout_open_and_menu_shortcuts_use_the_chosen_record(monkeypatch, tmp_path):
+    record = _make_native_profile_block(tmp_path)
+    other = create_block(record.path.parent, "Another", parse_pins("A:input, B:output"))
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, other)
+    ui.choose.return_value = next(i for i, item in enumerate(plugin._list_library_records()) if item.path == record.path)
+    command("library-layouts")
+    ui.show_layout_manager.assert_called_once_with(record.name)
+    browser["_select"](other)
+    command("manage-layout-open", "0")
+    args = native.launch_worker.call_args.args[0]
+    assert (args[0], args[4], args[7]) == ("layout", str(record.path), record.manifest["layouts"][0]["file"])
+    ui.error.assert_not_called()
+    command("manage-layout-open", "-1")
+    ui.error.assert_called_once()
+    native.launch_worker.assert_called_once()
+    browser["on_editor_reset"]()

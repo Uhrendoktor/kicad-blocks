@@ -341,3 +341,21 @@ def test_same_selection_external_edit_conflicts_with_draft_without_rereading_unc
     inspector.tick(editor)
     assert inspector.model is None
     ui.visible.assert_called_with(False, False)
+
+
+def test_inspector_defaults_stage_parameters_and_keep_schematic_and_board():
+    ui, launch = Mock(), Mock()
+    inspector = Inspector(ui, launch)
+    inspector.current = ("project", "/root", "uuid", "doc")
+    model = _model("original")
+    model["values"].update(KB_PARAM_OUTPUT_VOLTAGE="5", KB_PROFILE="fast", KB_VARIANT="A", KB_LAYOUT="compact")
+    inspector._render(model)
+    ui.values.return_value = dict(model["values"])
+    inspector.command("defaults", "")
+    values = inspector.drafts[inspector.current][1]
+    assert values == dict(model["values"], KB_PARAM_OUTPUT_VOLTAGE="3.3", KB_PROFILE="")
+    ui.state.assert_called_with("", True, False)
+    inspector.command("revert", "")
+    assert inspector.current not in inspector.drafts
+    assert ui.render.call_args.args[2] == model["values"]
+    launch.assert_not_called()

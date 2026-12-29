@@ -65,6 +65,76 @@ void check(bool ok, const char* message)
     }
 }
 
+void capture_window(wxWindow* window, const wxString& suffix)
+{
+    const char* output = std::getenv("BLOCKS_SCREENSHOT");
+    if (!output)
+        return;
+    wxString file = wxString::FromUTF8(output).BeforeLast('.') + suffix + ".png";
+    window->Update();
+    wxClientDC dc(window);
+    wxBitmap image(dc.GetSize());
+    wxMemoryDC memory(image);
+    memory.Blit({}, dc.GetSize(), &dc, {});
+    memory.SelectObject(wxNullBitmap);
+    check(image.SaveFile(file, wxBITMAP_TYPE_PNG), "Screenshot failed");
+}
+
+// Inspect the actual modal dialog after GTK has laid out and painted it.
+// Close through its button without simulating keyboard or pointer input.
+class DialogCapture final : public wxTimer
+{
+  public:
+    wxString suffix;
+    bool seen = false;
+    void inspect(const wxString& name) {
+        suffix = name;
+        seen = false;
+        check(StartOnce(300), "Could not schedule dialog inspection");
+    }
+
+    void Notify() override
+    {
+        wxDialog* dialog = nullptr;
+        for (auto* window : wxTopLevelWindows) {
+            auto* candidate = wxDynamicCast(window, wxDialog);
+            if (candidate && candidate->IsModal() && candidate->IsShown()) {
+                dialog = candidate;
+                break;
+            }
+        }
+        check(dialog && dialog->GetParent() == frame, "Expected editor-owned dialog");
+        auto find = [dialog](const char* name) { return wxWindow::FindWindowByName(name, dialog); };
+        if (suffix == "-details") {
+            auto* text = wxDynamicCast(find("kicad.blocks.details.full"), wxTextCtrl);
+            check(text && !text->IsEditable() && text->GetValue().Contains("Block ID") &&
+                      text->GetValue().Contains("OUTPUT_VOLTAGE") && text->GetValue().Contains("Current KiCad selection"),
+                  "Missing full catalog values");
+        } else {
+            auto* rows = wxDynamicCast(find("kicad.blocks.manager.rows"), wxListCtrl);
+            auto* add = find("kicad.blocks.manager.add");
+            auto* remove = find("kicad.blocks.manager.remove");
+            check(rows && rows->GetItemCount() && add && add->IsEnabled() && remove, "Missing manager actions");
+            check(remove->GetScreenRect().GetRight() <= dialog->GetScreenRect().GetRight(),
+                  "Manager action clipped");
+            if (suffix == "-implementations") {
+                auto* open = find("kicad.blocks.manager.open");
+                check(open && open->IsEnabled() && !remove->IsEnabled() && rows->GetItemText(0, 1) == "Default",
+                      "Base schematic is unavailable or removable");
+            } else {
+                auto* edit = find("kicad.blocks.manager.edit");
+                check(edit && edit->IsEnabled() && remove->IsEnabled(), "Selected row is not editable");
+            }
+        }
+        capture_window(dialog, suffix);
+        seen = true;
+        auto* close = dialog->FindWindow(wxID_CLOSE);
+        check(close && close->IsShownOnScreen(), "Missing Close button");
+        wxCommandEvent click(wxEVT_BUTTON, close->GetId());
+        close->ProcessWindowEvent(click);
+    }
+};
+
 class PopupDismissTimer final : public wxTimer
 {
   public:
@@ -557,6 +627,10 @@ void probe(const char* path)
                   menu->FindItem(group)->GetSubMenu()->GetMenuItemCount() >= 2,
               "Missing grouped Blocks commands");
     }
+    auto* library_tools = menu->FindItem(menu->FindItem("Library tools"))->GetSubMenu();
+    for (const char* label : {"Library folders…", "Open project facade in Symbol Editor…", "Implementations…",
+                              "PCB layouts…", "Parameters…", "Profiles…"})
+        check(library_tools->FindItem(wxString::FromUTF8(label)) != wxNOT_FOUND, "Missing library editor");
     int id = menu->FindItem("Browse and place blocks");
     check(id != wxNOT_FOUND, "Missing browser action");
     wxCommandEvent click(wxEVT_MENU, id);
@@ -668,6 +742,21 @@ void probe(const char* path)
     command("Implementations…", true);
     command("Profiles…", true);
     command("Publish…", true);
+    command("Edit project facade pins…", true);
+    DialogCapture capture_dialog;
+    for (const auto& entry : std::map<std::string, std::string>{{"Implementations…", "-implementations"},
+                                                               {"Parameters…", "-parameters"},
+                                                               {"Profiles…", "-profiles"}}) {
+        capture_dialog.inspect(wxString::FromUTF8(entry.second));
+        manage->choose(command(entry.first.c_str(), true));
+        check(capture_dialog.seen, "Manager did not open");
+    }
+    auto* details = wxWindow::FindWindowByName("kicad.blocks.details.open", summary);
+    check(details, "Missing full block details action");
+    capture_dialog.inspect("-details");
+    wxCommandEvent show_details(wxEVT_BUTTON, details->GetId());
+    details->ProcessWindowEvent(show_details);
+    check(capture_dialog.seen, "Full details did not open");
     manage->choose(command("PCB layouts…", true));
     wxYield();
     auto* layout_dialog = wxWindow::FindWindowByName("kicad.blocks.layout-manager", frame);
@@ -688,6 +777,12 @@ void probe(const char* path)
               wxWindow::FindWindowByName("kicad.blocks.layout-manager.default", layout_dialog) &&
               wxWindow::FindWindowByName("kicad.blocks.layout-manager.assign", layout_dialog),
           "Native PCB layout manager is missing an editing action");
+    auto* open_pcb = wxWindow::FindWindowByName("kicad.blocks.layout-manager.open", layout_dialog);
+    check(open_pcb && open_pcb->IsEnabled() && layout_dialog->GetLabel().Contains("Buck Converter"),
+          "Missing Open PCB or ambiguous manager target");
+    wxMilliSleep(100);
+    wxYield();
+    capture_window(layout_dialog, "-layouts");
     auto* layout_close = wxWindow::FindWindowByName("kicad.blocks.layout-manager.close", layout_dialog);
     check(layout_close != nullptr, "Native PCB layout manager is missing Close");
     wxCommandEvent close_layout_manager(wxEVT_BUTTON, layout_close->GetId());
@@ -718,6 +813,9 @@ void probe(const char* path)
               wxWindow::FindWindowByName("kicad.blocks.library-manager.unregister", library_dialog) &&
               wxWindow::FindWindowByName("kicad.blocks.library-manager.default", library_dialog),
           "Native library manager is missing a repository action");
+    wxMilliSleep(100);
+    wxYield();
+    capture_window(library_dialog, "-libraries");
     auto* library_close = wxWindow::FindWindowByName("kicad.blocks.library-manager.close", library_dialog);
     check(library_close != nullptr, "Native library manager is missing Close");
     wxCommandEvent close_library_manager(wxEVT_BUTTON, library_close->GetId());
@@ -801,6 +899,12 @@ void probe(const char* path)
     auto* actions = static_cast<blocks_ui::ActionMenu*>(find("kicad.blocks.actions"));
     check(actions && actions->items().FindItem("Open implementation") != wxNOT_FOUND &&
               actions->items().FindItem("Refresh") != wxNOT_FOUND, "Missing instance actions");
+    auto* source = wxDynamicCast(find("kicad.blocks.instance.source"), wxTextCtrl);
+    check(source && !source->IsEditable() && source->GetValue().Contains("X1") &&
+              source->GetValue().Contains("OUTPUT_VOLTAGE") && source->GetValue().Contains("Revision") &&
+              source->GetValue().Contains("PCB layouts"), "Incomplete instance details");
+    check(actions->items().FindItem("Reset parameters to defaults") != wxNOT_FOUND,
+          "Missing parameter reset");
     const int edit_symbol = actions->items().FindItem("Edit facade in Symbol Editor");
     check(edit_symbol != wxNOT_FOUND && actions->items().IsEnabled(edit_symbol), "Missing Symbol Editor action");
     voltage->SetValue("1.8");
@@ -827,20 +931,20 @@ void probe(const char* path)
     block->Refresh();
     wait_for([&] { return painted; }, "Properties form did not paint");
     frame->Update();
-    if (const char* output = std::getenv("BLOCKS_SCREENSHOT")) {
-        auto capture = [&](const wxString& file) {
-            wxClientDC dc(frame);
-            wxBitmap image(dc.GetSize());
-            wxMemoryDC memory(image);
-            memory.Blit({}, dc.GetSize(), &dc, {});
-            memory.SelectObject(wxNullBitmap);
-            check(image.SaveFile(file, wxBITMAP_TYPE_PNG), "Screenshot failed");
-        };
+    if (std::getenv("BLOCKS_SCREENSHOT")) {
         check(apply->IsShownOnScreen() && place->IsShownOnScreen() &&
                   apply->GetScreenRect().GetBottom() <= frame->GetScreenRect().GetBottom() &&
                   place->GetScreenRect().GetBottom() <= frame->GetScreenRect().GetBottom(),
               "Primary actions clipped at constrained size");
-        capture(wxString::FromUTF8(output));
+        capture_window(frame, "");
+        auto* pages = wxDynamicCast(source->GetParent(), wxNotebook);
+        check(pages && pages->GetPageText(0).Contains("X1"), "Instance reference invisible in Properties");
+        pages->SetSelection(1);
+        wxYield();
+        wxMilliSleep(100);
+        wxYield();
+        capture_window(frame, "-source");
+        pages->SetSelection(0);
     }
     click_button(apply);
     wait_for([&] {

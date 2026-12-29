@@ -127,9 +127,34 @@ class Inspector:
         ]
         if model["layouts"]:
             actions.insert(0, ("open-board", "Open PCB"))
-        path, _, revision, _ = model["identity"]
+        if model["parameters"]:
+            actions.insert(0, ("defaults", "Reset parameters to defaults"))
+        path, block_id, revision, _ = model["identity"]
         lines = [f"Version {model['version']} · {revision[:12]}", path, model["implementation"]]
-        lines.extend(f"{p['number']} · {p['name']} · {p['electrical_type']}" for p in model["pins"])
+        if model["pins"]:
+            lines.append("\nPins")
+            lines.extend(f"{p['number']} · {p['name']} · {p['electrical_type']}" for p in model["pins"])
+        if model["parameters"]:
+            lines.append("\nParameters")
+            for item in model["parameters"]:
+                key = item["name"]
+                applied = model["values"].get(parameter_field_name(key), "")
+                lines.append(f"{key} ({item['type']}) · {applied} · Default {item['default']}")
+                if item.get("description"):
+                    lines.append(item["description"])
+        if model["layouts"]:
+            lines.append("\nPCB layouts")
+            for item in model["layouts"]:
+                active = item.get("id") == model["values"].get(LAYOUT)
+                lines.append(f"{item.get('name') or item.get('id')} · {item['file']}" + (" (applied)" if active else ""))
+        if model["profiles"]:
+            lines.append("\nProfiles")
+            for profile in model["profiles"]:
+                overrides = ", ".join(f"{key} = {value}" for key, value in profile.get("parameters", {}).items())
+                lines.append(" · ".join(filter(None, [
+                    profile["name"], profile.get("variant"), profile.get("layout"), overrides,
+                ])))
+        lines.extend(["\nSource", model["source"], f"Block ID · {block_id}", f"Revision · {revision}"])
         self.summary = title, lines[:3]
         self.ui.render(title, list(_fields(model)), values, lines, actions, not model["missing"] and not conflict)
         self.ui.visible(True, self.focus)
@@ -275,9 +300,18 @@ class Inspector:
             if action == "reread" and self.current:
                 self.select(self.current)
             return
-        if action == "draft":
+        if action in ("draft", "defaults"):
             values = self.ui.values()
-            _edit(model, values, value)
+            if action == "defaults":
+                saved = self.drafts.get(self.current)
+                if model["missing"] or (saved and saved[0] != model["identity"]):
+                    return
+                for item in model["parameters"]:
+                    values[parameter_field_name(item["name"])] = str(item["default"])
+                if PROFILE in values:
+                    values[PROFILE] = ""
+            else:
+                _edit(model, values, value)
             self.ui.set_values(values)
             dirty = values != model["values"]
             if dirty:
