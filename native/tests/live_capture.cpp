@@ -140,7 +140,7 @@ class Driver final : public wxTimer
         if (!waiting) {
             auto* choice = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.preview", panel), wxChoice);
             wxFile request(prefix + ".tmp", wxFile::write);
-            const bool editor = bounds(request, frame.get(), "editor");
+            const bool editorCaptured = bounds(request, frame.get(), "editor");
             const bool dock = bounds(request, panel, "dock");
             const bool drawing = bounds(request, canvas, "canvas");
             auto* form = wxWindow::FindWindowByName("kicad.blocks.instance", frame.get());
@@ -157,7 +157,7 @@ class Driver final : public wxTimer
                 log("The selected block is missing from native Properties");
                 ok = false;
             }
-            if (!editor || !dock || !drawing || !choice || choice->GetSelection() != view) {
+            if (!editorCaptured || !dock || !drawing || !choice || choice->GetSelection() != view) {
                 log("Missing preview or incorrect active page");
                 ok = false;
             }
