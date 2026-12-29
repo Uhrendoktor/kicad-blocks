@@ -443,6 +443,18 @@ def _import_catalog_facade_edit(block: BlockRecord, manifest: dict) -> bool:
     return True
 
 
+def _facade_interface(symbol: list) -> list[tuple[str, str, str]]:
+    """Compare pin identities independently of drawing order or geometry."""
+    pins = []
+    for unit in _all(symbol, "symbol"):
+        for pin in _all(unit, "pin"):
+            number, name = _direct(pin, "number"), _direct(pin, "name")
+            if not number or len(number) < 2 or not name or len(name) < 2:
+                raise ValueError("A facade pin is missing its name or number.")
+            pins.append((str(number[1]), str(name[1]), str(pin[1])))
+    return sorted(pins)
+
+
 def import_project_catalog_facade_edit(
     block: BlockRecord,
     project_catalog: Path,
@@ -513,6 +525,12 @@ def import_project_catalog_facade_edit(
             "Facade symbol conflict: the project catalog and the block's standalone "
             "facade asset both changed since the last publish. Reconcile those edits "
             "manually; neither version was overwritten."
+        )
+
+    if _facade_interface(project_symbol) != _facade_interface(asset_symbol):
+        raise ValueError(
+            "The Symbol Editor changed the facade pin interface. Restore the pin names, "
+            "numbers and electrical types, then edit the implementation interface instead."
         )
 
     standalone = copy.deepcopy(project_tree)

@@ -823,6 +823,7 @@ class Editor final : public wxEvtHandler
     std::unique_ptr<Results> activity = std::make_unique<Results>();
     kua::properties_slot<InstancePanel> block;
     wxWeakRef<wxFrame> frame;
+    wxWeakRef<wxWindow> symbol_editor;
     std::vector<Command> menu_commands;
     std::map<std::string, int> command_ids;
     int selection_count = 0;
@@ -1223,7 +1224,18 @@ class Editor final : public wxEvtHandler
 
     bool edit_symbol(const std::string& library, const std::string& name, const std::string& catalog)
     {
-        return frame && kua::editor_client(host, editor_frame).open_library_symbol(library, name, catalog).has_value();
+        if (!frame)
+            return false;
+        const auto token = kua::editor_client(host, editor_frame).open_library_symbol(library, name, catalog);
+        if (!token)
+            return false;
+        symbol_editor = kua::borrowed_wx_window(host, token->value()).get();
+        return symbol_editor.get() != nullptr;
+    }
+
+    bool symbol_editor_open() const
+    {
+        return symbol_editor && !symbol_editor->IsBeingDeleted();
     }
 
     void visible(bool show, bool focus)
@@ -1425,6 +1437,7 @@ void kua_bind_plugin(py::module_& module)
     py::class_<Editor>(module, "Editor")
         .def(py::init<const py::function&, const std::vector<Command>&>())
         .def("edit_symbol", &Editor::edit_symbol)
+        .def("symbol_editor_open", &Editor::symbol_editor_open)
         .def("show_browser", &Editor::show_browser)
         .def("show_layout_manager", &Editor::show_layout_manager)
         .def("layout_manager_rows", &Editor::layout_manager_rows)

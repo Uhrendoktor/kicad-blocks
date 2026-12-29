@@ -748,7 +748,8 @@ jobs:
             echo original > "build/test-install/$name.kiface"
             echo proxy > "build/test-proxy/$name.kiface"
           done
-          PYTHONPATH=build/native/_deps/kua-src python build/source/kicad-blocks-*/scripts/install_native.py \
+          python -m pip install build/native/_deps/kua-src
+          python build/source/kicad-blocks-*/scripts/install_native.py \
             --install-dir build/test-install --proxy-dir build/test-proxy
           for part in kicad_blocks_native.so kicad_blocks_native.python.zip kua_python_host.so; do
             cmp "build/native/plugins/kicad_blocks_native/native/extensions/$part" \

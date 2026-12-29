@@ -1161,6 +1161,42 @@ def test_open_project_symbol_from_browser_without_placing(monkeypatch, tmp_path)
     browser["on_editor_reset"]()
 
 
+def test_symbol_editor_close_offers_only_reviewed_catalog_change(monkeypatch, tmp_path):
+    record = _make_native_profile_block(tmp_path)
+    _, catalog = _project_facade_catalog(tmp_path, record)
+    browser, native, ui, _command = _native_profile_browser(monkeypatch, tmp_path, record)
+    name = record.manifest["symbol_name"]
+    identity = [str(record.path), record.manifest["block_id"], record.manifest["revision"]]
+    ui.symbol_editor_open.return_value = False
+    browser["_open_project_symbol"](name, catalog, identity)
+    browser["_poll_symbol_editor"]()
+    ui.confirm.assert_not_called()
+    original = catalog.read_text()
+    edited = original.replace('(property "Value" "', '(property "Value" "Edited ', 1)
+    assert edited != original
+    browser["_open_project_symbol"](name, catalog, identity)
+    catalog.write_text(edited)
+    ui.symbol_editor_open.return_value = True
+    browser["_poll_symbol_editor"]()
+    ui.confirm.assert_not_called()
+    # Switching dock targets must not retarget the eventual publish.
+    browser["_select"](None)
+    ui.symbol_editor_open.return_value = False
+    ui.confirm.return_value = True
+    browser["_poll_symbol_editor"]()
+    browser["_poll_symbol_editor"]()
+    ui.confirm.assert_called_once()
+    native.launch_worker.assert_called_once()
+    (args,) = native.launch_worker.call_args.args
+    assert args[0] == "publish"
+    assert args[4:7] == identity
+    monkeypatch.setattr(plugin, "project_directory", lambda _: tmp_path)
+    catalog.write_text(original)
+    with pytest.raises(ValueError, match="changed after review"):
+        worker._catalog_action(None, None, "publish", *args[4:8])
+    browser["on_editor_reset"]()
+
+
 def test_native_facade_geometry_edits_project_catalog_and_queues_reload(monkeypatch, tmp_path):
     block = _make_native_profile_block(tmp_path)
     project_file, catalog = _project_facade_catalog(tmp_path, block)

@@ -653,6 +653,18 @@ class BlockRepositoryTests(unittest.TestCase):
         )
         self.assertFalse(import_project_catalog_facade_edit(record, project_catalog))
 
+    def test_publish_rejects_symbol_editor_pin_renumbering_before_writing(self):
+        record = create_block(self.root, "Invalid Pin Edit", self.pins)
+        catalog = build_project_symbol_catalog(self.project, [self.root])
+        asset = record.path / record.manifest["symbol_file"]
+        original = asset.read_bytes()
+        text = catalog.read_text(encoding="utf-8")
+        self.assertIn('(number "1"', text)
+        catalog.write_text(text.replace('(number "1"', '(number "99"', 1), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "facade pin interface"):
+            import_project_catalog_facade_edit(record, catalog)
+        self.assertEqual(asset.read_bytes(), original)
+
     def test_publish_rejects_conflicting_project_and_shared_facade_edits(self):
         record = create_block(self.root, "Conflicting Facade", self.pins)
         project_catalog = build_project_symbol_catalog(self.project, [self.root])

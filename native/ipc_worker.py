@@ -225,6 +225,11 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
             raise RuntimeError("The chosen PCB layout changed. Refresh the browser and try again.")
         plugin._launch_block_asset(client, plugin.block_asset(record, option, ".kicad_pcb"), "PCB layout")
     elif action == "publish":
+        if option:
+            from kicad_blocks.repository import _symbol_definition_digest_from_file
+            catalog = project / ".kicad_blocks" / plugin.LIBRARY_CATALOG_NAME
+            if _symbol_definition_digest_from_file(catalog, record.manifest["symbol_name"]) != option:
+                raise ValueError("The project facade changed after review. Check it before publishing.")
         result = plugin._publish_record(roots, record, client, project, schematic)
         instances = result["instances"]
         message = (

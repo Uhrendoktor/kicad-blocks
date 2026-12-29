@@ -18,6 +18,7 @@ from pathlib import Path
 import kua
 from kicad_blocks import plugin, properties
 from kicad_blocks.repository import (
+    _symbol_definition_digest_from_file,
     add_library_root,
     remove_library_root,
     set_library_root,
@@ -30,6 +31,7 @@ _visible = []
 _selected = None
 _search_query = ""
 _workers = []
+_symbol_edits = {}
 _layout_manager_target = None
 _WORKER_RESULT_LIMIT = 512_000
 _WORKER_TIMEOUT_SECONDS = 120
@@ -289,6 +291,7 @@ def on_editor_reset():
     for directory, _result_file, _started, _args in _workers:
         directory.cleanup()
     _workers.clear()
+    _symbol_edits.clear()
     if _ui is not None:
         _ui.close()
         _ui = None
@@ -849,15 +852,49 @@ def _edit_selected_symbol():
     catalog = Path(symbol.root_file).parent / ".kicad_blocks" / plugin.LIBRARY_CATALOG_NAME
     if not catalog.is_file():
         raise ValueError("The project's generated KBlocks catalog is missing. Refresh the placement first.")
-    _open_project_symbol(symbol.name, catalog)
+    _open_project_symbol(symbol.name, catalog, live["identity"][:3])
 
 
-def _open_project_symbol(name, catalog):
+def _open_project_symbol(name, catalog, identity):
+    path = kua.current_editor.path()
+    digest = _symbol_definition_digest_from_file(catalog, name)
     if not _ui.edit_symbol(plugin.LIBRARY_NICKNAME, name, str(catalog)):
         raise ValueError(
             "KiCad could not activate the exact project symbol. Check the KUA Eeschema overlay, "
             "the project library table and any unsaved Symbol Editor changes."
         )
+    # Keep the original baseline when the user reactivates a symbol.
+    _symbol_edits.setdefault((catalog, name), (path, tuple(identity), digest))
+    _ui.schedule(900)
+
+
+def _poll_symbol_editor():
+    """Compare only the opened definitions when the native player closes."""
+    if not _symbol_edits:
+        return
+    if _ui.symbol_editor_open():
+        _ui.schedule(900)
+        return
+    edits = _symbol_edits.copy()
+    _symbol_edits.clear()
+    owner = _ui
+    for (catalog, name), (path, identity, before) in edits.items():
+        if _ui is not owner or kua.current_editor.path() != path:
+            continue
+        after = _symbol_definition_digest_from_file(catalog, name)
+        if after == before:
+            continue
+        # Resolve against the originally opened record, never the current
+        # dock row. A local copy or newer revision needs explicit review.
+        record = next((r for r in plugin._list_library_records()
+                       if (str(r.path), r.manifest["block_id"], r.manifest["revision"]) == identity
+                       and r.manifest["symbol_name"] == name), None)
+        if record is None:
+            owner.report(f"Saved project facade {name}. Review its source and revision before publishing.", False)
+        elif (owner.confirm(f"Project facade {name} changed. Publish {record.name} to the shared library "
+                            "and refresh compatible placements? Schematic Undo cannot revert shared files.")
+              and _ui is owner and kua.current_editor.path() == path):
+            _dispatch("publish", after, record=record)
 
 
 def _manage_facade_geometry():
@@ -1463,6 +1500,7 @@ def on_command(action, value=""):
         return
     try:
         if action == "tick":
+            _poll_symbol_editor()
             if _inspector:
                 _inspector.tick(kua.current_editor)
             _poll_workers()
@@ -1692,7 +1730,7 @@ def _poll_workers():
                 if (not catalog.is_absolute() or not catalog.is_file()
                         or catalog.name != plugin.LIBRARY_CATALOG_NAME):
                     raise ValueError("The generated project library is missing.")
-                _open_project_symbol(args[7], catalog)
+                _open_project_symbol(args[7], catalog, args[4:7])
                 continue
             if "create_review" in result or "board_review" in result:
                 request = (_creation_form(result["create_review"]) if "create_review" in result
