@@ -1715,3 +1715,36 @@ def test_native_pcb_review_lists_all_port_mappings_and_supports_cancel(monkeypat
     ui.review.return_value = True
     assert browser["_board_form"](rows)["entries"][0]["net-0"] == "/PWR,A"
     browser["on_editor_reset"]()
+
+
+def test_symbol_editor_targets_saved_root_and_rechecks_occurrence(monkeypatch, tmp_path):
+    record = _make_native_profile_block(tmp_path)
+    root, catalog = _project_facade_catalog(tmp_path, record)
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, record)
+    editor = sys.modules["kua"].current_editor
+    item = SimpleNamespace(item_class="SCH_SYMBOL", document_uuid="doc", sheet_path="/root/child", uuid="one")
+    symbol = SimpleNamespace(root_file=str(root), library=plugin.LIBRARY_NICKNAME,
+                             name=record.manifest["symbol_name"])
+    editor.path = lambda: str(tmp_path / "sub" / "child.kicad_sch")
+    editor.document_uuid = lambda: "doc"
+    editor.sheet_path = lambda: item.sheet_path
+    editor.selection = lambda: [item]
+    editor.symbol = lambda _item: symbol
+    state = command.__globals__
+    inspector = state["_inspector"]
+    inspector.current = state["properties"].target(editor, [item])
+    inspector.model = {"identity": ["saved"]}
+    monkeypatch.setattr(state["properties"], "read_symbol", lambda *_: {"identity": ["saved"]})
+    browser["_select"](None)
+    command("edit-symbol")
+    ui.edit_symbol.assert_called_once_with(plugin.LIBRARY_NICKNAME, symbol.name, str(catalog))
+    ui.error.assert_not_called()
+    inspector.drafts[inspector.current] = ({}, {})
+    command("edit-symbol")
+    inspector.drafts.clear()
+    item.uuid = "replacement"
+    command("edit-symbol")
+    assert ui.error.call_count == 2
+    assert ui.edit_symbol.call_count == 1
+    native.launch_worker.assert_not_called()
+    browser["on_editor_reset"]()

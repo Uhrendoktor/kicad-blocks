@@ -22,6 +22,8 @@
 #include <pybind11/stl.h>
 
 #include <kicad_unstable_api/properties_client.hpp>
+#include <kicad_unstable_api/properties_slot.hpp>
+#include <kicad_unstable_api/editor_client.hpp>
 #include <wx/choicdlg.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
@@ -198,6 +200,7 @@ struct Browser final
         manage->separator();
         manage->add("manage-implementations", "Implementations…");
         manage->add("manage-layouts", "PCB layouts…");
+        manage->add("manage-parameters", "Parameters…");
         manage->add("manage-profiles", "Profiles…");
         manage->separator();
         manage->add("publish", "Publish…");
@@ -271,6 +274,7 @@ struct Browser final
         if (manage) {
             manage->enable("manage-implementations", has_block);
             manage->enable("manage-layouts", has_block);
+            manage->enable("manage-parameters", has_block);
             manage->enable("manage-profiles", has_block && can_manage_profiles);
             manage->enable("publish", has_implementations);
         }
@@ -815,8 +819,7 @@ class Editor final : public wxEvtHandler
 {
     wxTimer timer{this};
     std::unique_ptr<Results> activity = std::make_unique<Results>();
-    wxWeakRef<InstancePanel> block;
-    kua::window_handle properties;
+    kua::properties_slot<InstancePanel> block;
     wxWeakRef<wxFrame> frame;
     std::vector<Command> menu_commands;
     std::map<std::string, int> command_ids;
@@ -1019,16 +1022,7 @@ class Editor final : public wxEvtHandler
             frame->Unbind(wxEVT_IDLE, &Editor::on_idle, this);
         activity.reset();
         clear_selection_properties(host, editor_frame);
-        if (block) {
-            auto* parent = block->GetParent();
-            if (parent && parent->GetSizer())
-                parent->GetSizer()->Detach(block.get());
-            block->Hide();
-            block->Destroy();
-            block = nullptr;
-            if (parent && !parent->IsBeingDeleted())
-                parent->Layout();
-        }
+        block.reset();
         library_manager.reset();
         layout_manager.reset();
         browser.reset();
@@ -1223,21 +1217,11 @@ class Editor final : public wxEvtHandler
 
     // Only the child is ours. KiCad keeps the panel, its own grid and the
     // AUI pane. Explicit Configure can reveal a hidden pane, selection cannot.
-    bool attach()
+    bool attach() { return frame && block.attach(host, editor_frame, send); }
+
+    bool edit_symbol(const std::string& library, const std::string& name, const std::string& catalog)
     {
-        if (block)
-            return true;
-        const auto token = kua::properties_client(host).panel_for(editor_frame);
-        if (!frame || !token)
-            return false;
-        auto* panel = kua::borrowed_wx_window(host, token->value()).get();
-        if (!panel || !panel->GetSizer())
-            return false;
-        properties = *token;
-        block = new InstancePanel(panel, send);
-        block->Hide();
-        panel->GetSizer()->Add(block.get(), 1, wxEXPAND);
-        return true;
+        return frame && kua::editor_client(host, editor_frame).open_library_symbol(library, name, catalog).has_value();
     }
 
     void visible(bool show, bool focus)
@@ -1252,7 +1236,7 @@ class Editor final : public wxEvtHandler
         if (show && focus) {
             const kua::aui_client docking(host);
             if (auto manager = docking.manager_for(editor_frame)) {
-                (void)docking.show_pane(*manager, properties, true);
+                (void)docking.show_pane(*manager, block.panel(), true);
                 (void)docking.update(*manager);
             }
             block->focus();
@@ -1263,10 +1247,10 @@ class Editor final : public wxEvtHandler
     // notification. Leave the live form (including focus and draft) untouched.
     bool restore_summary(const std::string& title, const Strings& info)
     {
-        if (!block || block->IsBeingDeleted())
+        if (!block.refresh(host, editor_frame))
             return false;
         const kua::properties_client client(host);
-        const auto grid = client.grid_for(properties);
+        const auto grid = client.grid_for(block.panel());
         if (grid && !client.property_index(*grid, category))
             show_selection_properties(host, editor_frame, title, info);
         return true;
@@ -1438,6 +1422,7 @@ void kua_bind_plugin(py::module_& module)
 {
     py::class_<Editor>(module, "Editor")
         .def(py::init<const py::function&, const std::vector<Command>&>())
+        .def("edit_symbol", &Editor::edit_symbol)
         .def("show_browser", &Editor::show_browser)
         .def("show_layout_manager", &Editor::show_layout_manager)
         .def("layout_manager_rows", &Editor::layout_manager_rows)

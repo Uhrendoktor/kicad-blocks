@@ -121,6 +121,7 @@ class Inspector:
         title = f"{model['title']} · {scope}"
         actions = [
             ("show-source", "Show in library"),
+            ("edit-symbol", "Edit facade in Symbol Editor"),
             ("synchronize-local-copy", "Synchronize…") if model["local"] else ("make-local-copy", "Make local…"),
             ("recursive-bom", "Export BOM…"), ("recursive-erc", "Run ERC…"),
         ]

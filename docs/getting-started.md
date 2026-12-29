@@ -15,11 +15,13 @@ Enable the KiCad API in **Preferences → Plugins** in each editor you use. Save
 
 Launch **Blocks → Browse and place blocks** from Eeschema to open the native dockable pane. Closing the pane hides it; the menu shows the same pane again. The KUA build bundles the Python entry and its declared pure-Python dependencies beside the shared library. There is one user-facing KUA plugin entrypoint.
 
-Choose **Facade**, **Schematic**, **PCB layout** or **Details** below the results. The dock displays zoom controls when a drawing is available. The **Schematic** and **PCB layout** views each offer a selector and a button to open the corresponding stored file. **Manage** groups library folders, implementations, PCB layouts, profiles and publishing. The refresh button beside search reloads the catalog.
+Choose **Facade**, **Schematic**, **PCB layout** or **Details** below the results. The dock displays zoom controls when a drawing is available. The **Schematic** and **PCB layout** views each offer a selector and a button to open the corresponding stored file. **Manage** groups library folders, implementations, PCB layouts, parameters, profiles and publishing. The refresh button beside search reloads the catalog.
 
 The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. Find publishing, facade geometry and validation in **Library tools**, project synchronization in **Local copy**, BOM and ERC in **Reports**, and board import commands in **PCB layouts**.
 
 Select a placed facade to edit it in **Properties → Block**. The asterisk indicates unsaved changes. Choose **Apply** or **Revert** before switching to an action that uses saved values. Use **Source and pins** for the file and connections. **Actions → Open implementation** resolves the selected instance's local copy, variant and project variables. **Shift+right-click** on the canvas opens commands for the current selection. Ordinary right-click stays with KiCad.
+
+**Properties → Actions → Edit facade in Symbol Editor** opens the selected instance's symbol from the root project's generated KBlocks catalog. KUA checks the library path and the active symbol identifier. Save or revert outstanding changes in the Symbol Editor before switching symbols. Saving edits affects the generated project catalog. Rebuilding the catalog can replace them. Publishing an implementation remains a separate command.
 
 ## Check the supported environment
 

@@ -269,6 +269,7 @@ def on_canvas_input(event):
             ("configure-instance", "Configure selected block", "Show Block in Properties"),
             ("open-implementation", "Open implementation", "Open this instance's applied implementation"),
             ("show-source", "Show in library", "Locate this block in the browser"),
+            ("edit-symbol", "Edit facade in Symbol Editor", "Open the project library symbol for this instance"),
         ]
     return bool(_ui.popup_context_menu(commands, event.screen_x, event.screen_y))
 
@@ -827,6 +828,32 @@ def _manage_layout_assign(value):
         record, layouts, default_id, variant_layouts,
         layout_implementations, item["id"],
     )
+
+
+def _edit_selected_symbol():
+    """Target the selected occurrence's project catalog, independent of the browser."""
+    editor = kua.current_editor
+    selection = editor.selection()
+    current = properties.target(editor, selection)
+    if (not current or not _inspector or current != _inspector.current or not _inspector.model
+            or _inspector.model.get("unavailable")):
+        raise ValueError("Select a block and wait for its Properties to load first.")
+    if _inspector.pending or current in _inspector.drafts:
+        raise ValueError("Finish the current operation or apply or revert the draft first.")
+    symbol = editor.symbol(selection[0])
+    if not symbol or symbol.library != plugin.LIBRARY_NICKNAME or not symbol.name:
+        raise ValueError("This instance has no project-local KBlocks library symbol.")
+    live = properties.read_symbol(symbol, selection[0].uuid)
+    if not live or live["identity"] != _inspector.model["identity"]:
+        raise ValueError("This block changed. Refresh Properties before editing its facade.")
+    catalog = Path(symbol.root_file).parent / ".kicad_blocks" / plugin.LIBRARY_CATALOG_NAME
+    if not catalog.is_file():
+        raise ValueError("The project's generated KBlocks catalog is missing. Refresh the placement first.")
+    if not _ui.edit_symbol(symbol.library, symbol.name, str(catalog)):
+        raise ValueError(
+            "KiCad could not activate the exact project symbol. Check the KUA Eeschema overlay, "
+            "the project library table and any unsaved Symbol Editor changes."
+        )
 
 
 def _manage_facade_geometry():
@@ -1466,6 +1493,12 @@ def on_command(action, value=""):
             directory = _ui.output(False)
             if directory:
                 _launch([action, directory])
+        elif action == "edit-symbol":
+            _edit_selected_symbol()
+        elif action == "manage-parameters":
+            if _selected is None:
+                raise ValueError("Choose a block first.")
+            _manage_parameters(_selected)
         elif action == "manage-implementations":
             _manage_implementations()
         elif action == "edit-facade":

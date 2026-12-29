@@ -653,9 +653,11 @@ void probe(const char* path)
     };
     command("Libraries…", true);
     command("Publish…", false);
+    command("Parameters…", false);
     command("PCB layouts…", false);
     search->Clear();
     wxYield();
+    command("Parameters…", true);
     choose("kicad.blocks.preview", 3);  // Never capture a simulated drawing.
     check(!shown("Zoom in") && !shown("Fit preview") && !shown("kicad.blocks.layout") &&
               !shown("kicad.blocks.variant"), "Details still shows preview controls");
@@ -799,13 +801,19 @@ void probe(const char* path)
     auto* actions = static_cast<blocks_ui::ActionMenu*>(find("kicad.blocks.actions"));
     check(actions && actions->items().FindItem("Open implementation") != wxNOT_FOUND &&
               actions->items().FindItem("Refresh") != wxNOT_FOUND, "Missing instance actions");
+    const int edit_symbol = actions->items().FindItem("Edit facade in Symbol Editor");
+    check(edit_symbol != wxNOT_FOUND && actions->items().IsEnabled(edit_symbol), "Missing Symbol Editor action");
     voltage->SetValue("1.8");
+    check(!actions->items().IsEnabled(edit_symbol), "Draft did not gate Symbol Editor");
     check(!actions->items().IsEnabled(actions->items().FindItem("Open implementation")) &&
               actions->items().IsEnabled(actions->items().FindItem("Refresh")), "Draft did not gate instance actions");
     check(apply->IsEnabled(), "No staged change");
     // Simulate KiCad rebuilding its own grid while the selection is unchanged.
+    check(layout->Detach(block), "Could not simulate removal from the host sizer");
     properties_delete(kPropertiesGrid, "kicad_blocks_selection");
     wait_for([&] { return properties_category && properties_read_only.size() == 3; }, "Lost grid rows");
+    check(block->GetContainingSizer() == layout && layout->GetItemCount() == 2,
+          "Properties slot was lost or duplicated during host refresh");
     check(voltage == find("KB_PARAM_OUTPUT_VOLTAGE") && voltage->GetValue() == "1.8" && apply->IsEnabled(),
           "Rebuilding summary rows discarded the draft or replaced its control");
     click_button(revert);
