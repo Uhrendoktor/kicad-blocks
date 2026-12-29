@@ -755,11 +755,13 @@ jobs:
             cmp "build/native/plugins/kicad_blocks_native/native/extensions/$part" \
                 "build/test-install/kicad-unstable-api/extensions/$part"
           done
+          # Keep the default Xvfb pointer outside both fixed-size test windows.
+          # A tooltip under the pointer obscures wxClientDC readback on GTK.
           for theme in light dark; do
             gtk=Adwaita
             if [[ "$theme" == dark ]]; then gtk=Adwaita:dark; fi
             GTK_THEME="$gtk" BLOCKS_SCREENSHOT="$PWD/build/native-browser-$theme.png" \
-              xvfb-run -a -s "-screen 0 1440x960x24" ctest --test-dir build/native --output-on-failure
+              xvfb-run -a -s "-screen 0 2880x1920x24" ctest --test-dir build/native --output-on-failure
           done
       - uses: actions/upload-artifact@v4
         with:

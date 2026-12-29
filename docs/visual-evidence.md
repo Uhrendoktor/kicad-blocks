@@ -66,8 +66,8 @@ Build the [standalone test host](getting-started.md#build-the-kua-extension) in 
 out="$PWD/artifacts/visual-docs"
 mkdir -p "$out"
 GTK_THEME=Adwaita BLOCKS_SCREENSHOT="$out/native-browser-light.png" \
-  xvfb-run -a -s "-screen 0 1440x960x24" ctest --test-dir build/native-test --output-on-failure
+  xvfb-run -a -s "-screen 0 2880x1920x24" ctest --test-dir build/native-test --output-on-failure
 GTK_THEME=Adwaita:dark BLOCKS_SCREENSHOT="$out/native-browser-dark.png" \
-  xvfb-run -a -s "-screen 0 1440x960x24" ctest --test-dir build/native-test --output-on-failure
+  xvfb-run -a -s "-screen 0 2880x1920x24" ctest --test-dir build/native-test --output-on-failure
 xvfb-run -a -s "-screen 0 1600x1000x24" python tests/capture_visual_docs.py --output-dir "$out"
 ~~~
