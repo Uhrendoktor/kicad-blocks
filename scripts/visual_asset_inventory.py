@@ -21,6 +21,9 @@ THEMED_VIEWS = (
 ASSET_NAMES = frozenset(
     {
         *(f"{view}-{theme}.png" for view in THEMED_VIEWS for theme in ("light", "dark")),
+        *(f"native-browser-{theme}-{page}.png" for theme in ("light", "dark") for page in (
+            "narrow", "source", "details", "picker", "implementations", "parameters", "profiles", "layouts", "libraries",
+        )),
         "block-picker-initial.png",
         "block-picker-filtered.png",
         "block-picker-profile.png",

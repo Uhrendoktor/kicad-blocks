@@ -110,6 +110,10 @@ class DialogCapture final : public wxTimer
             check(text && !text->IsEditable() && text->GetValue().Contains("Block ID") &&
                       text->GetValue().Contains("OUTPUT_VOLTAGE") && text->GetValue().Contains("Current KiCad selection"),
                   "Missing full catalog values");
+        } else if (suffix == "-picker") {
+            auto* rows = wxDynamicCast(find("kicad.blocks.manager.rows"), wxListCtrl);
+            auto* select = find("kicad.blocks.manager.select");
+            check(rows && rows->GetItemCount() == 2 && select && select->IsEnabled(), "Missing library chooser");
         } else {
             auto* rows = wxDynamicCast(find("kicad.blocks.manager.rows"), wxListCtrl);
             auto* add = find("kicad.blocks.manager.add");
@@ -127,6 +131,18 @@ class DialogCapture final : public wxTimer
             }
         }
         capture_window(dialog, suffix);
+        if (suffix == "-parameters") {
+            auto* search = wxDynamicCast(find("kicad.blocks.manager.search"), wxSearchCtrl);
+            auto* detail = wxDynamicCast(find("kicad.blocks.manager.detail"), wxTextCtrl);
+            auto* edit = find("kicad.blocks.manager.edit");
+            check(search && detail, "Missing manager filter or detail");
+            search->SetValue("missing");
+            check(!edit->IsEnabled(), "Filtered-out parameter is still editable");
+            search->SetValue("boolean");
+            check(edit->IsEnabled() && detail->GetValue().Contains("ENABLE") &&
+                      !detail->GetValue().Contains("OUTPUT_VOLTAGE"),
+                  "Filtering changed the selected parameter identity");
+        }
         seen = true;
         auto* close = dialog->FindWindow(wxID_CLOSE);
         check(close && close->IsShownOnScreen(), "Missing Close button");
@@ -744,6 +760,10 @@ void probe(const char* path)
     command("Publish…", true);
     command("Edit project facade pins…", true);
     DialogCapture capture_dialog;
+    capture_dialog.inspect("-picker");
+    wxCommandEvent library_command(wxEVT_MENU, library_tools->FindItem(wxString::FromUTF8("Parameters…")));
+    library_tools->GetEventHandler()->ProcessEvent(library_command);
+    check(capture_dialog.seen, "Library tools did not offer a block picker");
     for (const auto& entry : std::map<std::string, std::string>{{"Implementations…", "-implementations"},
                                                                {"Parameters…", "-parameters"},
                                                                {"Profiles…", "-profiles"}}) {
@@ -752,7 +772,8 @@ void probe(const char* path)
         check(capture_dialog.seen, "Manager did not open");
     }
     auto* details = wxWindow::FindWindowByName("kicad.blocks.details.open", summary);
-    check(details, "Missing full block details action");
+    check(details && details->GetLabel() == wxString::FromUTF8("Full details…"),
+          "Missing full block details action or caption");
     capture_dialog.inspect("-details");
     wxCommandEvent show_details(wxEVT_BUTTON, details->GetId());
     details->ProcessWindowEvent(show_details);
@@ -878,9 +899,9 @@ void probe(const char* path)
     auto find = [](const char* name) { return wxWindow::FindWindowByName(name, properties_panel); };
     wait_for([&] { return find("KB_PARAM_OUTPUT_VOLTAGE") != nullptr; }, "No live Properties fields");
     check(properties_category && properties_values.size() == 3 && properties_read_only.size() == 3 &&
-              properties_values["kicad_blocks_instance"].find("X1") != std::string::npos &&
+              properties_values["kicad_blocks_instance"] == "X1 · Shared" &&
               properties_values["kicad_blocks_revision"].find("Version") == 0 &&
-              !properties_values["kicad_blocks_implementation"].empty(),
+              properties_values["kicad_blocks_implementation"] == "Base",
           "Block Properties were not resolved from the selected instance");
     check(std::all_of(properties_read_only.begin(), properties_read_only.end(),
                       [](const auto& item) { return item.second; }),

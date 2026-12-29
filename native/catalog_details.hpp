@@ -35,6 +35,7 @@ class CatalogDetails final : public wxScrolledWindow
         auto* text = new wxTextCtrl(&dialog, wxID_ANY, full, wxDefaultPosition, wxDefaultSize,
                                     wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP);
         text->SetName("kicad.blocks.details.full");
+        text->SetMargins(FromDIP(8), FromDIP(6));
         text->ShowPosition(0);
         body->Add(text, 1, wxALL | wxEXPAND, gap);
         body->Add(dialog.CreateSeparatedButtonSizer(wxCLOSE), 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, gap);
@@ -99,7 +100,9 @@ class CatalogDetails final : public wxScrolledWindow
         auto* heading = new wxBoxSizer(wxHORIZONTAL);
         heading->Add(label(title, true), 1, wxALIGN_CENTER_VERTICAL);
         if (!groups.empty()) {
-            auto* all = new wxButton(this, wxID_ANY, "Full details…", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+            auto* all = new wxButton(this, wxID_ANY, wxString::FromUTF8("Full details…"),
+                                     wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+            all->SetMinSize(FromDIP(wxSize(98, 31)));
             all->SetName("kicad.blocks.details.open");
             all->SetToolTip("Read and copy full values, paths and KiCad selection IDs");
             all->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { show_all(); });

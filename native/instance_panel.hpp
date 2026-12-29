@@ -47,7 +47,7 @@ class InstancePanel final : public wxPanel
             // An unknown saved selector must stay visible for repair.
             if (!combo->IsEditable()) {
                 keys.push_back(value);
-                combo->Append("Unknown · " + wxString::FromUTF8(value));
+                combo->Append(wxString::FromUTF8("Unknown · " + value));
                 combo->SetSelection(static_cast<int>(keys.size() - 1));
             } else {
                 combo->ChangeValue(wxString::FromUTF8(value));
@@ -101,6 +101,7 @@ class InstancePanel final : public wxPanel
         details = new wxTextCtrl(book, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                                  wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP);
         details->SetName("kicad.blocks.instance.source");
+        details->SetMargins(FromDIP(6), FromDIP(4));
         book->AddPage(details, "Source and pins");
         body->Add(book, 1, wxEXPAND);
         status = new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
@@ -141,7 +142,7 @@ class InstancePanel final : public wxPanel
     }
 
     void render(const std::string& title, const std::vector<Field>& fields, const Values& values,
-                const Strings& info, const Choices& actions, bool editable)
+                const Strings& info, const Choices& actions, const Strings& summary, bool editable)
     {
         filling = true;
         writable = editable;
@@ -151,9 +152,11 @@ class InstancePanel final : public wxPanel
         auto* layout = form->GetSizer();
         layout->Clear(true);
         reference.clear();
-        const auto separator = title.find(" · ");
-        if (separator != std::string::npos && separator <= 8)
-            reference = wxString::FromUTF8(title.substr(0, separator));
+        if (summary.size() == 3) {
+            const auto separator = summary.front().find(" · ");
+            if (separator <= 8)
+                reference = wxString::FromUTF8(summary.front().substr(0, separator));
+        }
         auto* grid = new wxFlexGridSizer(2, FromDIP(3), FromDIP(7));
         grid->AddGrowableCol(1);
         layout->Add(grid, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(7));
@@ -207,7 +210,7 @@ class InstancePanel final : public wxPanel
         commands->reset();
         commands->add("reread", "Refresh");
         clean_actions.clear();
-        if (info.size() >= 3) {
+        if (summary.size() == 3) {
             commands->add("open-implementation", "Open implementation");
             commands->add("review", "Update instance…");
             clean_actions = {"open-implementation", "review"};

@@ -181,6 +181,7 @@ struct Browser final
         auto* assets = new wxBoxSizer(wxHORIZONTAL);
         variants = new wxChoice(parent, wxID_ANY);
         variants->SetName("kicad.blocks.variant");
+        variants->SetMinSize(parent->FromDIP(wxSize(95, -1)));
         variants->SetToolTip("Circuit implementation to preview and open");
         assets->Add(variants.get(), 1, wxALIGN_CENTER_VERTICAL);
         const wxWeakRef<wxChoice> implementation_choice = variants;
@@ -190,11 +191,13 @@ struct Browser final
                 return;
             send("preview-implementation", std::to_string(choice->GetSelection()));
         });
+        open->SetMinSize(parent->FromDIP(wxSize(132, 31)));
         body->Add(assets, 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
         auto* circuits = assets;
         assets = new wxBoxSizer(wxHORIZONTAL);
         layouts = new wxChoice(parent, wxID_ANY);
         layouts->SetName("kicad.blocks.layout");
+        layouts->SetMinSize(parent->FromDIP(wxSize(95, -1)));
         layouts->SetToolTip("Stored PCB layout to preview and open");
         assets->Add(layouts.get(), 1, wxALIGN_CENTER_VERTICAL);
         const wxWeakRef<wxChoice> layout_choice = layouts;
@@ -204,6 +207,7 @@ struct Browser final
         });
 
         body->Add(assets, 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        board->SetMinSize(parent->FromDIP(wxSize(100, 31)));
         preview->bind(variants.get(), layouts.get(), circuits, assets);
 
         auto* actions = row();
@@ -820,10 +824,10 @@ void clear_selection_properties(const KUA_HostApi* host, kua::editor_frame_handl
 }
 
 void show_selection_properties(const KUA_HostApi* host, kua::editor_frame_handle frame,
-                               const std::string& title, const Strings& info)
+                               const Strings& summary)
 {
     clear_selection_properties(host, frame);
-    if (info.size() < 3)
+    if (summary.size() != block_rows.size())
         return;
     const kua::properties_client properties(host);
     const auto panel = properties.panel_for(frame);
@@ -834,10 +838,9 @@ void show_selection_properties(const KUA_HostApi* host, kua::editor_frame_handle
                      kua::property_operation_result::applied)
         return;
     const char* labels[] = {"Instance", "Source", "Implementation"};
-    const char* values[] = {title.c_str(), info[0].c_str(), info[2].c_str()};
     for (size_t i = 0; i < block_rows.size(); ++i) {
         const auto* name = block_rows[i];
-        if (properties.append_string_in_category(*grid, category, labels[i], name, values[i]) !=
+        if (properties.append_string_in_category(*grid, category, labels[i], name, summary[i].c_str()) !=
                 kua::property_operation_result::applied ||
             properties.set_read_only(*grid, name, true) != kua::property_operation_result::applied) {
             clear_selection_properties(host, frame);
@@ -1300,14 +1303,14 @@ class Editor final : public wxEvtHandler
 
     // A native grid rebuild can discard the category without a selection
     // notification. Leave the live form (including focus and draft) untouched.
-    bool restore_summary(const std::string& title, const Strings& info)
+    bool restore_summary(const Strings& summary)
     {
         if (!block.refresh(host, editor_frame))
             return false;
         const kua::properties_client client(host);
         const auto grid = client.grid_for(block.panel());
         if (grid && !client.property_index(*grid, category))
-            show_selection_properties(host, editor_frame, title, info);
+            show_selection_properties(host, editor_frame, summary);
         return true;
     }
 
@@ -1320,11 +1323,11 @@ class Editor final : public wxEvtHandler
     }
 
     void render(const std::string& title, const std::vector<Field>& fields, const Values& values,
-                const Strings& info, const Choices& actions, bool editable)
+                const Strings& info, const Choices& actions, const Strings& summary, bool editable)
     {
         if (block) {
-            show_selection_properties(host, editor_frame, title, info);
-            block->render(title, fields, values, info, actions, editable);
+            show_selection_properties(host, editor_frame, summary);
+            block->render(title, fields, values, info, actions, summary, editable);
         }
     }
 

@@ -453,8 +453,7 @@ def test_native_pcb_layout_manager_adds_board_to_captured_block(monkeypatch, tmp
     browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
     native = Mock()
     ui = native.Editor.return_value
-    ui.prompt.return_value = (True, "Controller")
-    ui.choose.side_effect = [1, 0]  # Existing board, then Default implementation.
+    ui.form.return_value = {"name": "Controller", "source": "file", "implementation": "Default"}
     ui.file_dialog.return_value = str(source)
 
     browser["initialize"](native)
@@ -623,8 +622,7 @@ def test_native_pcb_layout_manager_first_variant_layout_is_also_default(monkeypa
     browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
     native = Mock()
     ui = native.Editor.return_value
-    ui.prompt.return_value = (True, "Boost")
-    ui.choose.side_effect = [0, 1]  # Blank board, then the named variant.
+    ui.form.return_value = {"name": "Boost", "source": "blank", "implementation": "boost"}
 
     browser["initialize"](native)
     browser["on_editor_created"]()
@@ -671,16 +669,15 @@ def test_native_pcb_layout_manager_rejects_external_revision_during_add(monkeypa
     native = Mock()
     ui = native.Editor.return_value
 
-    def change_block_while_prompt_is_open(_title, _message, _initial):
+    def change_block_while_prompt_is_open(*_args):
         plugin._save_block_variants(
             block,
             [{"value": "external", "source": str(external_variant)}],
             default_variant=None,
         )
-        return True, "Controller"
+        return {"name": "Controller", "source": "file", "implementation": "Default"}
 
-    ui.prompt.side_effect = change_block_while_prompt_is_open
-    ui.choose.side_effect = [1, 0]  # Existing board, then Default.
+    ui.form.side_effect = change_block_while_prompt_is_open
     ui.file_dialog.return_value = str(board)
     browser["initialize"](native)
     browser["on_editor_created"]()
@@ -1200,7 +1197,7 @@ def test_native_facade_geometry_edits_project_catalog_and_queues_reload(monkeypa
     block = _make_native_profile_block(tmp_path)
     project_file, catalog = _project_facade_catalog(tmp_path, block)
     browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, block)
-    ui.choose.side_effect = [0, 2]  # First pin, then Close.
+    ui.manage.side_effect = [("edit", 0), ("", -1)]
     ui.form.return_value = {"x": "1.27", "y": "2.54", "angle": "90", "length": "2.54"}
 
     commands = native.Editor.call_args.args[1]
@@ -1210,6 +1207,7 @@ def test_native_facade_geometry_edits_project_catalog_and_queues_reload(monkeypa
     rows, _digest = plugin._facade_pin_geometry_rows(
         catalog, block.manifest["symbol_name"]
     )
+    assert ui.manage.call_args.args[2][0][3:] == ["1.27", "2.54", "90", "2.54"]
     assert (rows[0]["x"], rows[0]["y"], rows[0]["angle"], rows[0]["length"]) == (
         "1.27", "2.54", "90", "2.54"
     )
@@ -1232,7 +1230,7 @@ def test_native_facade_geometry_rejects_external_catalog_change(monkeypatch, tmp
         )
         return {"x": "1.27", "y": "2.54", "angle": "90", "length": "2.54"}
 
-    ui.choose.side_effect = [0]
+    ui.manage.side_effect = [("edit", 0)]
     ui.form.side_effect = change_catalog_during_prompt
 
     before_rows, _before_hash = plugin._facade_pin_geometry_rows(
@@ -1902,7 +1900,9 @@ def test_layout_open_and_menu_shortcuts_use_the_chosen_record(monkeypatch, tmp_p
     record = _make_native_profile_block(tmp_path)
     other = create_block(record.path.parent, "Another", parse_pins("A:input, B:output"))
     browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, other)
-    ui.choose.return_value = next(i for i, item in enumerate(plugin._list_library_records()) if item.path == record.path)
+    ui.manage.return_value = "select", next(
+        i for i, item in enumerate(plugin._list_library_records()) if item.path == record.path
+    )
     command("library-layouts")
     ui.show_layout_manager.assert_called_once_with(record.name)
     browser["_select"](other)

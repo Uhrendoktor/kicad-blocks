@@ -654,14 +654,23 @@ def _manage_layout_add():
     record, layouts, default_id, variant_layouts, layout_implementations, implementations = (
         _refresh_layout_manager()
     )
-    accepted, name = _ui.prompt(
-        "Add PCB layout",
-        "Enter a unique name for this PCB layout:",
-        "",
+    values = _ui.form(
+        f"Add PCB layout — {record.name}", "Save a board in this block and open it in PCB Editor.",
+        [
+            ("name", "Layout name", "A unique name for this board", []),
+            ("source", "Start from", "Choose a blank board or import a file",
+             [("blank", "Blank board"), ("file", "Existing KiCad PCB file…")]),
+            ("implementation", "Implementation", "Use this board for the selected implementation",
+             [(item, item) for item in implementations]),
+        ],
+        {"source": "blank", "implementation": "Default"}, "Add and open",
     )
-    if not accepted:
+    if values is None:
         return
-    name = name.strip()
+    name = values["name"].strip()
+    linked_implementation = values["implementation"]
+    if linked_implementation not in implementations:
+        raise ValueError("The selected implementation is no longer available.")
     if not name or len(name) > 80:
         raise ValueError("Enter a PCB layout name of 1 to 80 characters.")
     from kicad_blocks.model import slugify
@@ -673,20 +682,13 @@ def _manage_layout_add():
     ):
         raise ValueError(f"A layout named {name!r} already exists.")
 
-    mode = _ui.choose(
-        "Add PCB layout",
-        "Choose a starting point for this layout:",
-        ["Create a new empty board", "Use an existing KiCad PCB file"],
-    )
-    if mode < 0:
-        return
-
+    mode = values["source"]
     temporary_source = None
     try:
-        if mode == 0:
+        if mode == "blank":
             temporary_source = plugin._new_blank_pcb_source()
             source = str(temporary_source)
-        elif mode == 1:
+        elif mode == "file":
             source = _ui.file_dialog(
                 "Choose PCB layout",
                 "KiCad PCB files (*.kicad_pcb)|*.kicad_pcb",
@@ -696,17 +698,6 @@ def _manage_layout_add():
                 return
         else:
             raise ValueError("Choose a supported PCB starting point.")
-
-        implementation_index = _ui.choose(
-            "Use for implementation",
-            "Choose the implementation that can use this PCB layout:",
-            implementations,
-        )
-        if implementation_index < 0:
-            return
-        if implementation_index >= len(implementations):
-            raise ValueError("The selected implementation is no longer available.")
-        linked_implementation = implementations[implementation_index]
 
         item = {
             "id": layout_id,
@@ -937,22 +928,17 @@ def _manage_facade_geometry():
     rows, expected_hash = plugin._facade_pin_geometry_rows(
         catalog_path, symbol_name
     )
-    choices = [
-        f"{row['name']}  ·  pin {row['number']}  ·  {row['electrical_type']}"
-        for row in rows
-    ]
-    choices.append("Close")
-
+    index = 0
     while True:
-        index = _ui.choose(
-            f"Facade pins — {record.name}",
-            "Choose a pin to edit its position, angle and length:",
-            choices,
+        action, index = _ui.manage(
+            f"Project facade pins — {record.name}",
+            ["Pin", "Name", "Type", "X (mm)", "Y (mm)", "Angle (°)", "Length (mm)"],
+            [[str(row[key]) for key in ("number", "name", "electrical_type", "x", "y", "angle", "length")]
+             for row in rows],
+            [("edit", "Edit pin…", list(range(len(rows))))], index,
         )
-        if index < 0 or index == len(rows):
+        if action != "edit" or not 0 <= index < len(rows):
             return
-        if not 0 <= index < len(rows):
-            raise ValueError("Choose a current facade pin from the list.")
 
         row = rows[index]
         numbers = {"x": "X (mm)", "y": "Y (mm)", "angle": "Angle (°)", "length": "Length (mm)"}
@@ -1458,14 +1444,22 @@ def _board_form(rows):
     return {"board": str(board), "output": output, "entries": entries, "review": rows}
 
 
-def _catalog_target():
-    if _selected is not None:
-        return _selected
-    records = plugin._list_library_records()
+def _choose_record(records):
+    """Select by original row identity, including when names collide or results are filtered."""
     if not records:
         raise ValueError("Register a library with at least one block first.")
-    index = _ui.choose("Library block", "Choose a block", [f"{r.name} · {r.path.parent}" for r in records])
-    return records[index] if 0 <= index < len(records) else None
+    initial = next((i for i, record in enumerate(records)
+                    if _selected and record.path == _selected.path), 0)
+    action, index = _ui.manage(
+        "Choose a library block", ["Block", "Library", "Description", "Folder"],
+        [[r.name, r.path.parent.name, r.manifest.get("description") or "", str(r.path)] for r in records],
+        [("select", "Select block", list(range(len(records))))], initial,
+    )
+    return records[index] if action == "select" and 0 <= index < len(records) else None
+
+
+def _catalog_target():
+    return _selected if _selected is not None else _choose_record(plugin._list_library_records())
 
 
 def _catalog_report(action):
@@ -1526,13 +1520,10 @@ def on_command(action, value=""):
         elif action in ("library-symbol", "library-implementations", "library-layouts",
                         "library-parameters", "library-profiles"):
             records = plugin._list_library_records()
-            if not records:
-                raise ValueError("Register a library with at least one block first.")
-            index = _ui.choose("Library block", "Choose a block to edit",
-                               [f"{r.name} · {r.path.parent}" for r in records])
-            if 0 <= index < len(records):
+            record = _choose_record(records)
+            if record:
                 _records[:] = records
-                _selected = records[index]
+                _selected = record
                 _ui.show_browser()
                 _ui.clear_search()
                 _search("")

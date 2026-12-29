@@ -155,8 +155,12 @@ class Inspector:
                     profile["name"], profile.get("variant"), profile.get("layout"), overrides,
                 ])))
         lines.extend(["\nSource", model["source"], f"Block ID · {block_id}", f"Revision · {revision}"])
-        self.summary = title, lines[:3]
-        self.ui.render(title, list(_fields(model)), values, lines, actions, not model["missing"] and not conflict)
+        # Keep the grid compact. The full title, filename and revision are selectable in Source and pins.
+        reference = model["title"].partition(" · ")[0]
+        implementation = model["values"].get(VARIANT) or model["default"] or "Base"
+        self.summary = [f"{reference} · {scope}", f"Version {model['version']} · {revision[:8]}", implementation]
+        self.ui.render(title, list(_fields(model)), values, lines, actions, self.summary,
+                       not model["missing"] and not conflict)
         self.ui.visible(True, self.focus)
         self.focus = False
         warning = model["warning"]
@@ -169,7 +173,7 @@ class Inspector:
     def _render_unavailable(self, message):
         """Clear stale controls when the live library no longer has a usable schema."""
         self.model = {"unavailable": True}
-        self.ui.render("Block unavailable", [], {}, [message], [], False)
+        self.ui.render("Block unavailable", [], {}, [message], [], [], False)
         self.ui.visible(True, False)
         self.ui.state(message, False, False)
 
@@ -205,7 +209,7 @@ class Inspector:
                     signature = (symbol.root_file, symbol.library, symbol.name,
                                  symbol.reference, tuple(symbol.fields)) if symbol else None
                     if self.model and signature == self.last_symbol:
-                        if self.ui.restore_summary(*self.summary):
+                        if self.ui.restore_summary(self.summary):
                             self.ui.schedule(900)
                         elif self.ui.attach():
                             self._render(self.model)

@@ -17,7 +17,7 @@ Launch **Blocks → Browse and place blocks** from Eeschema to open the native d
 
 Choose **Facade**, **Schematic**, **PCB layout** or **Details** below the results. The dock displays zoom controls when a drawing is available. The **Schematic** and **PCB layout** views each offer a selector and a button to open the corresponding stored file. **Manage** groups library folders, implementations, PCB layouts, parameters, profiles and publishing. The refresh button beside search reloads the catalog.
 
-The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. **Library tools** lets you choose a block and open an editor directly. In the dock, **Manage** uses the highlighted library block. The title of each manager identifies the block it will change.
+The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. **Library tools** lets you choose a block and open an editor directly. In the dock, **Manage** uses the highlighted library block. The title of each manager identifies the block it will change. Filter the chooser or a table by any column, including filenames and descriptions. See the [native editor gallery](visual-evidence.md#current-kua-native-evidence).
 
 | To do this | Choose |
 | --- | --- |
