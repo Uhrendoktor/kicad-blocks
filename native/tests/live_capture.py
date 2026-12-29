@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -21,6 +22,54 @@ def fixture(root: Path, source: Path):
         variant_files=[{"value": "Push-pull", "path": demo / "ecc83-pp.kicad_sch", "layout_id": "original"}],
         layout_files=[{"id": "original", "name": "Original", "path": demo / "ecc83-pp.kicad_pcb"}],
     )
+
+
+def _capture(process, output):
+    """Take a fresh X11 readback for each settled page, outside KiCad's DC cache."""
+    from PIL import ImageGrab
+
+    start = time.monotonic()
+    requests = [output / f"{kind}.txt" for kind in ("startup-failed", "facade", "schematic", "pcb")]
+    while process.poll() is None:
+        if time.monotonic() - start > 100:
+            raise subprocess.TimeoutExpired(process.args, 100)
+        for request in requests.copy():
+            if not request.is_file():
+                continue
+            screen = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+            for line in request.read_text().splitlines():
+                area, *bounds = line.split()
+                x, y, w, h = map(int, bounds)
+                if area not in ("editor", "dock", "canvas") or min(x, y) < 0 or (
+                        x + w > screen.width or y + h > screen.height):
+                    raise ValueError(f"Invalid screen bounds: {line}")
+                screen.crop((x, y, x + w, y + h)).save(output / f"{request.stem}-{area}.png")
+            request.with_suffix(".done").touch()
+            requests.remove(request)
+        time.sleep(0.05)
+    return process.returncode
+
+
+def _validate_images(output):
+    """Reject blank GAL surfaces and stale captures even when the controls differ."""
+    from PIL import Image, ImageChops, ImageStat
+
+    previous = []
+    for kind in ("facade", "schematic", "pcb"):
+        for area in ("canvas", "dock", "editor"):
+            if not (output / f"{kind}-{area}.png").is_file():
+                raise RuntimeError(f"Missing {kind} {area} capture.")
+        with Image.open(output / f"{kind}-canvas.png") as drawing:
+            w, h = drawing.size
+            center = drawing.crop((w // 6, h // 4, 5 * w // 6, 3 * h // 4)).convert("RGB")
+            if max(upper - lower for lower, upper in center.getextrema()) < 35:
+                raise RuntimeError(f"Blank {kind} canvas.")
+            thumbnail = center.resize((128, 128))
+            for other in previous:
+                difference = ImageStat.Stat(ImageChops.difference(other, thumbnail))
+                if max(difference.mean) < 2:
+                    raise RuntimeError(f"Repeated {kind} drawing.")
+            previous.append(thumbnail)
 
 
 def main(kua: Path, build: Path, output: Path):
@@ -45,6 +94,9 @@ def main(kua: Path, build: Path, output: Path):
     with tempfile.TemporaryDirectory() as work:
         library = Path(work) / "KiCad demos"
         fixture(library, kua / ".cache/kicad-source")
+        # Use a fresh handoff folder even when rerunning with an existing gallery.
+        requests = Path(work) / "capture"
+        requests.mkdir()
         staged, installed = [], []
         try:
             plugin_dir.mkdir(parents=True, exist_ok=True)
@@ -57,7 +109,7 @@ def main(kua: Path, build: Path, output: Path):
                 modloader.install(directory, kua / "build/real-kicad", modules=names, suffix=".kiface")
                 installed.append(directory)
 
-            env = dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library), BLOCKS_LIVE_CAPTURE_DIR=str(output))
+            env = dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library), BLOCKS_LIVE_CAPTURE_DIR=str(requests))
             log = output / "eeschema.log"
             with log.open("wb") as stream:
                 process = subprocess.Popen(
@@ -65,8 +117,8 @@ def main(kua: Path, build: Path, output: Path):
                     env=env, cwd=editor.parent, start_new_session=True, stdout=stream, stderr=subprocess.STDOUT,
                 )
                 try:
-                    code = process.wait(timeout=100)
-                except subprocess.TimeoutExpired:
+                    code = _capture(process, requests)
+                except Exception:
                     os.killpg(process.pid, signal.SIGTERM)
                     try:
                         process.wait(timeout=8)
@@ -74,14 +126,14 @@ def main(kua: Path, build: Path, output: Path):
                         os.killpg(process.pid, signal.SIGKILL)
                         process.wait()
                     raise
+                finally:
+                    for png in requests.glob("*.png"):
+                        shutil.copy2(png, output)
             messages = log.read_text(encoding="utf-8", errors="replace")
             print(messages[-3000:])
             if code or "[blocks-live] PASS" not in messages:
                 raise RuntimeError(f"Native Blocks preview test failed (Eeschema exit {code}).")
-            for kind in ("facade", "schematic", "pcb"):
-                for area in ("canvas", "dock", "editor"):
-                    if not (output / f"{kind}-{area}.png").is_file():
-                        raise RuntimeError(f"Missing {kind} {area} capture.")
+            _validate_images(requests)
         finally:
             for dest in staged:
                 dest.unlink(missing_ok=True)

@@ -759,7 +759,7 @@ jobs:
             gtk=Adwaita
             if [[ "$theme" == dark ]]; then gtk=Adwaita:dark; fi
             GTK_THEME="$gtk" BLOCKS_SCREENSHOT="$PWD/build/native-browser-$theme.png" \
-              xvfb-run -a -s "-screen 0 1024x700x24" ctest --test-dir build/native --output-on-failure
+              xvfb-run -a -s "-screen 0 1440x960x24" ctest --test-dir build/native --output-on-failure
           done
       - uses: actions/upload-artifact@v4
         with:

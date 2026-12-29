@@ -9,7 +9,7 @@ Open **Blocks → Browse and place blocks** to search the library. With the [pre
 <a href="docs/visual-evidence.md">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark.png">
-    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Native Blocks browser with placement controls and selected instance in Properties" width="810">
+    <img src="https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png" alt="Native Blocks browser with placement controls and selected instance in Properties" width="1024">
   </picture>
 </a>
 

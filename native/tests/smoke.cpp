@@ -588,15 +588,13 @@ void probe(const char* path)
     check(wxWindow::FindWindowByName("kicad.blocks.library", frame) == panel,
           "Symbol Editor closed the browser pane");
 
-    wxListBox* records{};
-    wxSearchCtrl* search{};
-    for (auto* child : panel->GetChildren()) {
-        if (auto* list = wxDynamicCast(child, wxListBox))
-            records = list;
-        if (auto* ctrl = wxDynamicCast(child, wxSearchCtrl))
-            search = ctrl;
-    }
+    auto* records = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.records", panel), wxListBox);
+    auto* search = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.search", panel), wxSearchCtrl);
+    auto* count = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.result-count", panel), wxStaticText);
     check(search && records && records->GetCount() == 2, "Library did not load");
+    check(count && count->GetLabel() == "2 blocks" &&
+              wxWindow::FindWindowByName("kicad.blocks.section.blocks", panel),
+          "Missing Blocks heading or result count");
     auto choose = [&](const char* name, int index) {
         auto* choice = wxDynamicCast(wxWindow::FindWindowByName(name, panel), wxChoice);
         check(choice && choice->IsEnabled(), "Missing preview selector");
@@ -639,9 +637,11 @@ void probe(const char* path)
     check(loads[KUA_PREVIEW_SYMBOL] == initial_loads, "Camera lost on view switch");
     search->SetValue("signal");
     wxYield();
+    check(count->GetLabel() == "1 block", "Filtered result count is stale");
     check(records->GetCount() == 1 && records->GetString(0).StartsWith("Signal Driver"), "Search failed");
     search->SetValue("absent");
     auto* place = wxWindow::FindWindowByLabel("Place block", panel);
+    check(count->GetLabel() == "0 blocks", "Empty result count is stale");
     check(records->IsEmpty() && place && !place->IsEnabled(), "Stale selection");
     check(previews.empty(), "Filter retained a stale preview");
     auto* manage = static_cast<blocks_ui::ActionMenu*>(wxWindow::FindWindowByName("kicad.blocks.manage", panel));
@@ -912,7 +912,7 @@ int main(int argc, char** argv)
     frame = new wxFrame(nullptr, wxID_ANY, "Test editor");
     frame->SetSize(wxSize(900, 600));
     frame->SetMenuBar(new wxMenuBar);
-    frame->SetClientSize(std::getenv("BLOCKS_NARROW") ? wxSize(610, 520) : wxSize(990, 640));
+    frame->SetClientSize(std::getenv("BLOCKS_NARROW") ? wxSize(610, 520) : wxSize(1366, 900));
     canvas_panel = new wxPanel(frame, wxID_ANY);
     canvas_panel->SetSize(frame->GetClientSize());
     canvas_panel->Bind(wxEVT_RIGHT_UP, on_canvas_right_up);

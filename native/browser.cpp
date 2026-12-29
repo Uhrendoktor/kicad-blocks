@@ -109,6 +109,7 @@ struct Browser final
     wxWeakRef<wxPanel> panel;
     wxWeakRef<wxSearchCtrl> search;
     wxWeakRef<wxListBox> records;
+    wxWeakRef<wxStaticText> result_count;
     wxWeakRef<CatalogDetails> summary;
     wxWeakRef<wxChoice> variants;
     wxWeakRef<wxChoice> layouts;
@@ -139,6 +140,7 @@ struct Browser final
         };
 
         search = new wxSearchCtrl(parent, wxID_ANY);
+        search->SetName("kicad.blocks.search");
         search->SetDescriptiveText("Search blocks or pins");
         search->SetToolTip("Search by block, pin or parameter");
         search->Bind(wxEVT_TEXT, [send](wxCommandEvent& e) {
@@ -155,7 +157,18 @@ struct Browser final
         refresh->Bind(wxEVT_BUTTON, [send](wxCommandEvent&) { send("refresh", ""); });
         tools->Add(refresh, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
 
+        auto* collection = new wxBoxSizer(wxHORIZONTAL);
+        auto* heading = new wxStaticText(parent, wxID_ANY, "Blocks");
+        heading->SetName("kicad.blocks.section.blocks");
+        heading->SetFont(heading->GetFont().Bold());
+        collection->Add(heading, 0, wxALIGN_CENTER_VERTICAL);
+        collection->AddStretchSpacer();
+        result_count = new wxStaticText(parent, wxID_ANY, "0 blocks");
+        result_count->SetName("kicad.blocks.result-count");
+        collection->Add(result_count.get(), 0, wxALIGN_CENTER_VERTICAL);
+        body->Add(collection, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
         records = new wxListBox(parent, wxID_ANY);
+        records->SetName("kicad.blocks.records");
         records->Bind(wxEVT_LISTBOX, [send](wxCommandEvent& e) {
             send("select", std::to_string(e.GetSelection()));
         });
@@ -240,6 +253,11 @@ struct Browser final
     {
         if (auto* control = records.get())
             fill(*control, labels, index);
+        if (auto* count = result_count.get()) {
+            const char* suffix = labels.size() == 1 ? " block" : " blocks";
+            count->SetLabel(wxString::FromUTF8(std::to_string(labels.size()) + suffix));
+            count->GetParent()->Layout();
+        }
     }
 
     /**

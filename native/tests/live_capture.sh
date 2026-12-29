@@ -12,7 +12,7 @@ uv="$RUNNER_TEMP/kua-venv/bin/uv"
 export PATH="$RUNNER_TEMP/blocks-venv/bin:$PATH"
 python="$RUNNER_TEMP/blocks-venv/bin/python"
 "$uv" pip install --python "$python" pybind11==3.1.0 -r tools/python-sdk-codegen-requirements.txt \
-    psutil portalocker pycparser
+    psutil portalocker pycparser "pillow>=11,<14"
 cmake -S "$native" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DBLOCKS_LIVE_CAPTURE=ON -DFETCHCONTENT_SOURCE_DIR_KUA="$kua" \
     -DKUA_WX_BUILD_CONFIG="$kua/.cache/kicad-build/kua-wx-build-config.json" \

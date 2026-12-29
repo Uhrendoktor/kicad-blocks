@@ -8,7 +8,7 @@ The standalone wx test uses the packaged extension and a test editor. Its screen
 
 The separate live capture module is an opt-in test tool. The normal Blocks package excludes it. The exact-source KUA job can build it with `BLOCKS_LIVE_CAPTURE=ON` and stage the packaged Blocks extension and both matching proxies in a disposable KiCad install. It runs Eeschema in a private virtual display and opens **Blocks → Browse and place blocks** through the editor menu.
 
-The fixture uses the [ECC83 demo from the matching KiCad source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23/demos/ecc83). Blocks generates the facade and imports the Push-pull schematic variant and Original board. The test switches the dock's own selector, checks that the visible GAL child draws a nonuniform center, and captures the canvas, dock and editor for each view. Inspect all three drawings before accepting the result. A toolbar or an error message alone cannot pass the test.
+The fixture uses the [ECC83 demo from the matching KiCad source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23/demos/ecc83). Blocks generates the facade and imports the Push-pull schematic variant and Original board. The test switches the dock's own selector. An independent test process reads the private display for each settled page, saves the canvas, dock and editor, and rejects blank or repeated drawings. Inspect all three drawings before accepting the result. A toolbar or an error message alone cannot pass the test.
 
 ## Current KUA-native evidence
 
@@ -62,8 +62,8 @@ Build the [standalone test host](getting-started.md#build-the-kua-extension) in 
 out="$PWD/artifacts/visual-docs"
 mkdir -p "$out"
 GTK_THEME=Adwaita BLOCKS_SCREENSHOT="$out/native-browser-light.png" \
-  xvfb-run -a -s "-screen 0 1024x700x24" ctest --test-dir build/native-test --output-on-failure
+  xvfb-run -a -s "-screen 0 1440x960x24" ctest --test-dir build/native-test --output-on-failure
 GTK_THEME=Adwaita:dark BLOCKS_SCREENSHOT="$out/native-browser-dark.png" \
-  xvfb-run -a -s "-screen 0 1024x700x24" ctest --test-dir build/native-test --output-on-failure
+  xvfb-run -a -s "-screen 0 1440x960x24" ctest --test-dir build/native-test --output-on-failure
 xvfb-run -a -s "-screen 0 1600x1000x24" python tests/capture_visual_docs.py --output-dir "$out"
 ~~~

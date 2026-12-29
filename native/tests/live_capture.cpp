@@ -4,7 +4,8 @@
 #include <kicad_unstable_api/kua.hpp>
 
 #include <wx/wx.h>
-#include <wx/dcscreen.h>
+#include <wx/filename.h>
+#include <wx/file.h>
 #include <wx/weakref.h>
 #include <wx/wizard.h>
 
@@ -26,37 +27,17 @@ void log(const char* message)
     std::fflush(stderr);
 }
 
-bool capture(wxWindow* window, const wxString& file, bool checkDrawing = false)
+// The parent test process reads the actual Xvfb screen independently.
+// wxScreenDC can reuse the first Cairo image across page transitions on GTK.
+bool bounds(wxFile& request, wxWindow* window, const char* area)
 {
     if (!window || !window->IsShownOnScreen())
         return false;
     const auto rect = window->GetScreenRect();
     if (rect.width < 80 || rect.height < 60)
         return false;
-    wxScreenDC screen;
-    wxBitmap image(rect.GetSize());
-    wxMemoryDC memory(image);
-    const bool copied = memory.Blit({}, rect.GetSize(), &screen, rect.GetPosition());
-    memory.SelectObject(wxNullBitmap);
-    if (!copied || !image.SaveFile(file, wxBITMAP_TYPE_PNG))
-        return false;
-    if (!checkDrawing)
-        return true;
-
-    // Reject a flat center even if the sheet picker or window chrome painted.
-    // The exported crops still need inspection for the actual model contents.
-    const auto pixels = image.ConvertToImage();
-    if (!pixels.IsOk())
-        return false;
-    int light = 0, dark = 765;
-    for (int y = pixels.GetHeight() / 4; y < 3 * pixels.GetHeight() / 4; ++y) {
-        for (int x = pixels.GetWidth() / 6; x < 5 * pixels.GetWidth() / 6; ++x) {
-            const int sample = pixels.GetRed(x, y) + pixels.GetGreen(x, y) + pixels.GetBlue(x, y);
-            light = std::max(light, sample);
-            dark = std::min(dark, sample);
-        }
-    }
-    return light - dark > 45;
+    return request.Write(wxString::Format("%s %d %d %d %d\n", wxString::FromUTF8(area),
+                                         rect.x, rect.y, rect.width, rect.height));
 }
 
 class Driver final : public wxTimer
@@ -65,6 +46,7 @@ class Driver final : public wxTimer
     int view = -1;
     int attempts = 0;
     bool ok = true;
+    bool waiting = false;
 
     bool select(wxWindow* panel, const char* name, int index)
     {
@@ -106,7 +88,10 @@ class Driver final : public wxTimer
                     return;
                 }
                 log("No enabled Eeschema frame with the Blocks menu");
-                capture(frame.get(), dir + "startup-failed.png");
+                wxFile request(dir + "startup-failed.txt", wxFile::write);
+                bounds(request, frame.get(), "editor");
+                request.Close();
+                wxMilliSleep(300);
                 frame->Close();
                 return;
             }
@@ -133,14 +118,38 @@ class Driver final : public wxTimer
             }
         }
         const auto prefix = dir + wxString::FromUTF8(names.at(view));
-        const bool dock = capture(panel, prefix + "-dock.png");
-        const bool editor = capture(frame.get(), prefix + "-editor.png");
-        const bool drawing = capture(canvas, prefix + "-canvas.png", true);
-        log(names.at(view));
-        if (!dock || !editor || !drawing) {
-            log("Missing or flat preview, inspect the editor image");
-            ok = false;
+        if (!waiting) {
+            auto* choice = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.preview", panel), wxChoice);
+            wxFile request(prefix + ".tmp", wxFile::write);
+            const bool editor = bounds(request, frame.get(), "editor");
+            const bool dock = bounds(request, panel, "dock");
+            const bool drawing = bounds(request, canvas, "canvas");
+            if (!editor || !dock || !drawing || !choice || choice->GetSelection() != view) {
+                log("Missing preview or incorrect active page");
+                ok = false;
+            }
+            request.Close();
+            if (!wxRenameFile(prefix + ".tmp", prefix + ".txt")) {
+                log("Could not request live capture");
+                frame->Close();
+                return;
+            }
+            log(names.at(view));
+            attempts = 0;
+            waiting = true;
+            StartOnce(100);
+            return;
         }
+        if (!wxFileExists(prefix + ".done")) {
+            if (++attempts < 120) {
+                StartOnce(100);
+                return;
+            }
+            log("Screen capture timed out");
+            frame->Close();
+            return;
+        }
+        waiting = false;
         ++view;
         if (!panel || view == static_cast<int>(names.size())) {
             log(ok && panel ? "PASS" : "FAIL");
@@ -152,6 +161,9 @@ class Driver final : public wxTimer
         // The first named implementation contains KiCad's ECC83 circuit.
         if (view == 1 && !select(panel, "kicad.blocks.variant", 1))
             ok = false;
+        panel->Layout();
+        panel->Refresh();
+        panel->Update();
         StartOnce(1600);
     }
 };
