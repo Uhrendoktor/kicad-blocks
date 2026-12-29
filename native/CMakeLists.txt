@@ -14,11 +14,25 @@ option(BLOCKS_TEST_HOST "Build for the standalone wxWidgets test host only" OFF)
 if(NOT BLOCKS_TEST_HOST)
     set(editor_wx WX)
 endif()
+# KUA archives package directories recursively. Stage only the modules in
+# the source release, even when building in a checkout with the old IPC UI.
+set(domain_manifest "${CMAKE_CURRENT_SOURCE_DIR}/domain-files.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${domain_manifest}")
+file(STRINGS "${domain_manifest}" domain_files)
+file(SHA256 "${domain_manifest}" domain_key)
+set(domain_dir "${CMAKE_CURRENT_BINARY_DIR}/domain/${domain_key}/kicad_blocks")
+foreach(module IN LISTS domain_files)
+    if(NOT module MATCHES "^[a-z_]+[.]py$")
+        message(FATAL_ERROR "Invalid Blocks module name: ${module}")
+    endif()
+    configure_file("../plugin/kicad-blocks/kicad_blocks/${module}" "${domain_dir}/${module}" COPYONLY)
+endforeach()
+
 # KUA loads one module. Only IPC calls need a separate process, because
 # Eeschema must be free to serve them on its main thread.
 kua_add_python_extension(kicad_blocks_native ${editor_wx}
     ENTRY extension.py BINDINGS browser.cpp WORKER ipc_worker.py
-    PYPROJECT pyproject.toml PACKAGES ../plugin/kicad-blocks/kicad_blocks)
+    PYPROJECT pyproject.toml PACKAGES "${domain_dir}")
 
 if(BLOCKS_TEST_HOST)
     enable_testing()

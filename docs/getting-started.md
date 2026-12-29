@@ -76,6 +76,8 @@ For a standalone GUI test, configure a separate build directory with `-DBLOCKS_T
 
 ## Install the IPC plugin
 
+The [native package list](../native/domain-files.txt) includes only the Python domain and editor operations. Both the source ZIP and the KUA runtime archive exclude the legacy dispatcher, Tk dialogs, theme code and controls.
+
 The source checkout retains the older `plugin/kicad-blocks/plugin.json` package temporarily for compatibility and migration testing. It registers a second set of Python actions and some old code paths still contain Tk dialogs. It is **not** the recommended installation, does not satisfy the native UI target, and must not be used as a fallback for missing KUA workflows. The migration is tracked in [issue #72](https://github.com/Uhrendoktor/kicad-blocks/issues/72); the package will be retired after native feature parity and exact-build acceptance.
 
 ## Register a shared library folder

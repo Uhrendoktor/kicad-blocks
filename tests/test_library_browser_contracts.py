@@ -348,15 +348,15 @@ def test_place_button_registers_selected_block_and_starts_native_placement(monke
     root, context, _records, _library, _project = _new_browser(monkeypatch, tmp_path)
     context.action_calls.clear()
     monkeypatch.setattr(
-        plugin_actions, "_register_block",
+        plugin_actions.editor_actions, "_register_block",
         lambda *_args, **_kwargs: context.action_calls.append("register-block"),
     )
-    monkeypatch.setattr(plugin_actions, "_LAST_LIBRARY_RELOAD_OK", True)
+    monkeypatch.setattr(plugin_actions.editor_actions, "_LAST_LIBRARY_RELOAD_OK", True)
     monkeypatch.setattr(
         plugin_actions, "_minimize_placement_windows", lambda _window: []
     )
     monkeypatch.setattr(
-        plugin_actions, "_start_native_symbol_placement",
+        plugin_actions.editor_actions, "_start_native_symbol_placement",
         lambda *_args, **_kwargs: context.action_calls.append("start-placement"),
     )
     monkeypatch.setattr(
@@ -1024,12 +1024,12 @@ def test_place_block_reload_failure_uses_inline_status_without_popup(monkeypatch
     root, context, _records, _library, _project = _new_browser(monkeypatch, tmp_path)
     placements = []
     monkeypatch.setattr(
-        plugin_actions, "_register_block",
+        plugin_actions.editor_actions, "_register_block",
         lambda *_args, **_kwargs: context.action_calls.append("registered"),
     )
-    monkeypatch.setattr(plugin_actions, "_LAST_LIBRARY_RELOAD_OK", False)
+    monkeypatch.setattr(plugin_actions.editor_actions, "_LAST_LIBRARY_RELOAD_OK", False)
     monkeypatch.setattr(
-        plugin_actions,
+        plugin_actions.editor_actions,
         "_LAST_LIBRARY_RELOAD_WARNING",
         "Restart Eeschema to reload the project symbol table.",
     )
@@ -1044,7 +1044,7 @@ def test_place_block_reload_failure_uses_inline_status_without_popup(monkeypatch
         lambda *_args, **_kwargs: pytest.fail("Placement success must not use a popup."),
     )
     monkeypatch.setattr(
-        plugin_actions, "_start_native_symbol_placement",
+        plugin_actions.editor_actions, "_start_native_symbol_placement",
         lambda *_args, **_kwargs: placements.append(True),
     )
     try:
@@ -1066,13 +1066,13 @@ def test_place_block_reload_failure_uses_inline_status_without_popup(monkeypatch
 def test_place_button_reports_ready_state_without_success_popup(monkeypatch, tmp_path):
     root, context, _records, _library, _project = _new_browser(monkeypatch, tmp_path)
     monkeypatch.setattr(
-        plugin_actions, "_register_block",
+        plugin_actions.editor_actions, "_register_block",
         lambda *_args, **_kwargs: context.action_calls.append("registered"),
     )
-    monkeypatch.setattr(plugin_actions, "_LAST_LIBRARY_RELOAD_OK", True)
+    monkeypatch.setattr(plugin_actions.editor_actions, "_LAST_LIBRARY_RELOAD_OK", True)
     monkeypatch.setattr(plugin_actions, "_minimize_placement_windows", lambda _window: [])
     monkeypatch.setattr(
-        plugin_actions, "_start_native_symbol_placement",
+        plugin_actions.editor_actions, "_start_native_symbol_placement",
         lambda *_args, **_kwargs: (context.action_calls.append("placement-started") or object(), False),
     )
     monkeypatch.setattr(
@@ -1105,7 +1105,7 @@ def test_place_block_registration_failure_uses_inline_status_and_keeps_browser_o
         context.action_calls.append("registration-failed")
         raise RuntimeError("project library table could not be written")
 
-    monkeypatch.setattr(plugin_actions, "_register_block", fail_register)
+    monkeypatch.setattr(plugin_actions.editor_actions, "_register_block", fail_register)
     monkeypatch.setattr(
         plugin_actions.messagebox,
         "showerror",

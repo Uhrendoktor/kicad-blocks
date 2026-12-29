@@ -11,7 +11,7 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from kicad_blocks import plugin
+from kicad_blocks import editor_actions as plugin
 
 
 @contextmanager

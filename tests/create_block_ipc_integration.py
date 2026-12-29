@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(PLUGIN))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from kicad_blocks import plugin as plugin_actions
+from kicad_blocks import editor_actions as plugin_actions
 from kicad_blocks.model import parse_pins, render_implementation_schematic
 from kicad_blocks.repository import (
     LIBRARY_CATALOG_NAME,
@@ -493,7 +493,7 @@ def main() -> None:
                 before = list_blocks(library_root)
                 with (
                     patch.dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library_root)),
-                    patch.object(plugin_actions, "_load_tkinter", side_effect=AssertionError),
+                    patch.dict(sys.modules, {"tkinter": None, "kicad_blocks.plugin": None}),
                     tempfile.TemporaryDirectory(prefix="kicad-blocks-worker-") as directory,
                 ):
                     review = run_extension_action(*args)["create_review"]
