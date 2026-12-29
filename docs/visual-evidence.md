@@ -6,13 +6,19 @@ The standalone wx test uses the packaged extension and a test editor. Its screen
 
 ## Live GAL preview check
 
-The separate live capture module is an opt-in test tool. The normal Blocks package excludes it. The exact-source KUA job can build it with `BLOCKS_LIVE_CAPTURE=ON` and stage the packaged Blocks extension and both matching proxies in a disposable KiCad install. It runs Eeschema in a private virtual display and opens **Blocks → Browse and place blocks** through the editor menu.
+Open **Blocks → Browse and place blocks** in the [matching KiCad build](getting-started.md#enable-native-previews). Select a block and switch the view below the results. The same [ECC83 demo](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23/demos/ecc83) provides all three drawings here. The facade shows the four external pins, the schematic shows the Push-pull implementation and the Original layout shows the routed board.
 
-The fixture uses the [ECC83 demo from the matching KiCad source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23/demos/ecc83). Blocks generates the facade and imports the Push-pull schematic variant and Original board. The test switches the dock's own selector. An independent test process reads the private display for each settled page, saves the canvas, dock and editor, and rejects blank or repeated drawings. Inspect all three drawings before accepting the result. A toolbar or an error message alone cannot pass the test.
+| Facade | Schematic | PCB layout |
+| --- | --- | --- |
+| ![Generated symbol with IN, OUT, POWER and GND pins](live-kicad/facade-canvas.png) | ![Two amplifier stages in the Push-pull implementation](live-kicad/schematic-canvas.png) | ![Tracks and components around the central tube socket](live-kicad/pcb-canvas.png) |
 
-[Live Eeschema gallery from run 52425535389](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/52425535389/artifacts/18106436715) contains the three rendered drawings. That run used Blocks `28175388` with KUA `5e306666` on Linux. It validated drawing, independent switching and shutdown. It did not interact with a placed instance.
+Select a placed instance to edit it in **Properties → Block**. The editor below has X1 selected. KiCad's symbol properties remain visible above the Block tab. The asterisk marks a draft change to BIAS from 2.5 to 1.8. **Revert** restored 2.5 before the test captured the PCB layout, leaving the schematic unmodified.
 
-The current capture driver also generates a one-instance project, validates it with KiCad CLI, selects X1 through KUA and checks the **Block** tab in the editor's Properties pane. It stages a bias change during the schematic capture and reverts it before the board capture. The probe leaves the schematic unmodified. Applying changes to a saved project is a separate IPC test.
+![Eeschema displaying symbol properties and a Block draft beside the docked schematic preview](live-kicad/schematic-editor.png)
+
+These images come directly from [KUA run 52505461975](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/52505461975/job/162437818540) on Linux x86_64 under Xvfb with [Blocks 6c559da5](https://github.com/Uhrendoktor/kicad-blocks/commit/6c559da551a48bc1f88e165dabf79d0500da2e3d) and [KUA 41aebd12](https://github.com/Uhrendoktor/kicad-unstable-api/commit/41aebd129755032fd934ee3a5e449f26efdf0f58). The [original gallery and log](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/52505461975/artifacts/18138397794) include the editor, dock, canvas and Properties pane for each view.
+
+The exact-source job builds the optional test module with `BLOCKS_LIVE_CAPTURE=ON` and stages the production extension and both proxies in a disposable KiCad install. It validates the one-instance fixture with KiCad CLI, selects X1 through KUA and opens the dock through the Eeschema menu. An independent process captures each settled view from the private display and rejects blank or repeated drawings. Applying changes to a saved project is a separate IPC test.
 
 ## Current KUA-native evidence
 
@@ -28,7 +34,6 @@ Open a capture at full resolution when comparing the former workflow or reviewin
 
 | View | Light | Dark |
 | --- | --- | --- |
-| Native catalog browser and placement controls (no embedded preview) | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark.png) |
 | Search across libraries | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/library-browser-light.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/library-browser-dark.png) |
 | Inspect the facade and pins | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/library-browser-details-light.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/library-browser-details-dark.png) |
 | Implementation schematic shown in a management-workflow capture | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/library-browser-schematic-light.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/library-browser-schematic-dark.png) |
