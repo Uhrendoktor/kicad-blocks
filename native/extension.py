@@ -272,9 +272,8 @@ def _refresh_details(items=None, *, selection_unavailable=False, reload=False):
 def on_canvas_input(event):
     """Open the native Blocks context menu on schematic Shift+right-click.
 
-    The menu operates on the editor's current selection or current sheet. It
-    deliberately does not infer a clicked object from geometric GAL candidates:
-    KUA does not yet expose KiCad's authoritative visible/topmost hit-test.
+    Ask the overlay to select the clicked symbol, including KiCad's ambiguity
+    menu. Older hosts retain the explicit selection workflow.
     Other events and PCB input continue through KiCad's normal canvas handling.
     """
     if _ui is None or kua.current_editor.kind() != kua.EditorKind.schematic:
@@ -282,6 +281,16 @@ def on_canvas_input(event):
     # Shift is KUA_UI_CANVAS_MOD_SHIFT. Leave ordinary KiCad right-click alone.
     if event.event_kind != kua.CanvasEventKind.right_up or event.modifiers != 1:
         return False
+
+    picked = None
+    if _ui.has_schematic_tools() is True:
+        picked = _ui.select_symbol_at(event.world_x, event.world_y)
+        if picked < 0:
+            return True
+        if picked:
+            on_selection_changed()
+            if _inspector:
+                _inspector.tick(kua.current_editor)
 
     commands = [
         (
@@ -295,7 +304,12 @@ def on_canvas_input(event):
             "Open the Functional Block Library browser.",
         ),
     ]
-    if _inspector and _inspector.model and not _inspector.model.get("unavailable"):
+    if picked == 0 and kua.current_editor.selection():
+        # A miss must never offer actions on a previously selected occurrence.
+        commands = commands[1:]
+    if (picked != 0 and _inspector and _inspector.model and not _inspector.model.get("unavailable")
+            and (picked is None or _inspector.current == properties.target(
+                kua.current_editor, kua.current_editor.selection()))):
         commands += [
             ("configure-instance", "Configure selected block", "Show Block in Properties"),
             ("open-implementation", "Open implementation", "Open this instance's applied implementation"),
@@ -357,8 +371,14 @@ def _search(query, *, reload=False):
     _search_query = str(query)
     _visible[:] = plugin._filter_library_records(_records, _search_query)
     selected = plugin._preferred_library_selection(_visible, _selected)
-    _ui.results([f"{r.name}  ·  {r.path.parent.name}" for r in _visible],
-                _visible.index(selected) if selected else -1)
+    # Keep distinct registered roots even when folder basenames collide.
+    roots = list(dict.fromkeys([*(Path(p).resolve() for p in plugin.configured_library_roots()),
+                                *(r.path.parent.resolve() for r in _visible)]))
+    names = [root.name for root in roots]
+    titles = [name if name and names.count(name) == 1 else str(path)
+              for path, name in zip(roots, names, strict=True)]
+    _ui.results([r.name for r in _visible], _visible.index(selected) if selected else -1,
+                titles, [roots.index(r.path.parent.resolve()) for r in _visible])
     _select(selected, reload=reload)
 
 
@@ -874,22 +894,61 @@ def _open_project_symbol(name, catalog, identity):
     _ui.schedule(900)
 
 
+def _symbol_command(command):
+    """Only save or revert the exact library item opened through this schematic."""
+    owner = _ui
+    for (catalog, name), (path, identity, before) in list(_symbol_edits.items()):
+        if path != kua.current_editor.path():
+            continue
+        args = plugin.LIBRARY_NICKNAME, name, str(catalog)
+        state = owner.symbol_action(*args, "query")
+        if state not in (1, 2):
+            continue
+        if command == "save" and state == 2:
+            if _symbol_definition_digest_from_file(catalog, name) != before:
+                raise ValueError("This facade changed on disk. Reload the library before saving.")
+            if not owner.confirm(
+                f"Save all pending edits in the project KBlocks library, including {name}? "
+                "Publishing to the shared library requires a separate confirmation."
+            ):
+                return
+            if (_ui is not owner or kua.current_editor.path() != path
+                    or _symbol_definition_digest_from_file(catalog, name) != before):
+                raise ValueError("The active project or saved facade changed. Review it again.")
+        if state == 2:
+            result = owner.symbol_action(*args, command)
+            if result == 0 or (command == "save" and result != 1):
+                raise ValueError("KiCad could not complete the operation. Check the active symbol and library.")
+        if command == "save":
+            _poll_symbol_editor()
+        return
+    raise ValueError("Activate a project facade opened through Blocks in this schematic first.")
+
+
 def _poll_symbol_editor():
-    """Compare only the opened definitions when the native player closes."""
+    """Review saved changes on a clean active tab or after closing the editor."""
     if not _symbol_edits:
         return
-    if _ui.symbol_editor_open():
-        _ui.schedule(900)
-        return
-    edits = _symbol_edits.copy()
-    _symbol_edits.clear()
     owner = _ui
-    for (catalog, name), (path, identity, before) in edits.items():
+    opened = owner.symbol_editor_open()
+    if opened:
+        owner.schedule(900)
+        if owner.has_schematic_tools() is not True:
+            return
+    for (catalog, name), (path, identity, before) in list(_symbol_edits.items()):
+        key = catalog, name
+        if not opened:
+            _symbol_edits.pop(key, None)
         if _ui is not owner or kua.current_editor.path() != path:
+            continue
+        if opened and owner.symbol_action(plugin.LIBRARY_NICKNAME, name, str(catalog), "query") != 1:
             continue
         after = _symbol_definition_digest_from_file(catalog, name)
         if after == before:
             continue
+        # A modal prompt can pump another timer. Consume this disk version first.
+        if opened:
+            _symbol_edits[key] = (path, identity, after)
         # Resolve against the originally opened record, never the current
         # dock row. A local copy or newer revision needs explicit review.
         record = next((r for r in plugin._list_library_records()
@@ -1486,6 +1545,14 @@ def on_command(action, value=""):
             if _inspector:
                 _inspector.tick(kua.current_editor)
             _poll_workers()
+        elif action == "symbol-properties":
+            on_selection_changed()
+            _inspector.tick(kua.current_editor)
+            if not _inspector.model or _inspector.model.get("unavailable"):
+                raise ValueError("This block cannot be resolved. Check the source in Properties.")
+            on_command(value)
+        elif action in ("save-project-symbol", "revert-project-symbol"):
+            _symbol_command("save" if action == "save-project-symbol" else "revert")
         elif action == "configure-instance":
             editor = kua.current_editor
             key = properties.target(editor, editor.selection())
@@ -1590,8 +1657,7 @@ def on_command(action, value=""):
             _search(value)
         elif action == "select":
             index = int(value)
-            if 0 <= index < len(_visible):
-                _select(_visible[index])
+            _select(_visible[index] if 0 <= index < len(_visible) else None)
         elif action in ("publish", "publish-block"):
             target = _catalog_target()
             if target and _ui.confirm(
@@ -1629,6 +1695,14 @@ def _dispatch(action, value, *, record=None):
         block_record = record if record is not None else _selected
         if block_record is None:
             raise ValueError("Choose a block first.")
+        if action == "place" and _ui.has_schematic_tools() is True:
+            if any(request[3][0] == "prepare-placement" for request in _workers):
+                raise ValueError("A block is already being prepared for placement.")
+            root = _ui.document_uuid()
+            if not root or not args[2]:
+                raise ValueError("Open a saved schematic sheet before placing a block.")
+            args[0] = "prepare-placement"
+            value = json.dumps([block_record.manifest["symbol_name"], root])
         if action == "layout":
             choices = plugin._layout_choices(block_record)
             if not 0 <= int(value) < len(choices):
@@ -1723,7 +1797,7 @@ def _poll_workers():
                     _ui.error(str(message))
                 continue
 
-            if action == "catalog-symbol":
+            if action in ("catalog-symbol", "prepare-placement"):
                 editor = kua.current_editor
                 if editor.path() != args[1] or editor.sheet_path() != args[2]:
                     raise ValueError("The active project or sheet changed. Reopen the facade from its project.")
@@ -1731,7 +1805,18 @@ def _poll_workers():
                 if (not catalog.is_absolute() or not catalog.is_file()
                         or catalog.name != plugin.LIBRARY_CATALOG_NAME):
                     raise ValueError("The generated project library is missing.")
-                _open_project_symbol(args[7], catalog, args[4:7])
+                if action == "prepare-placement":
+                    name, root = json.loads(args[7])
+                    if (owner.document_uuid() != root
+                            or _symbol_definition_digest_from_file(catalog, name) != result["digest"]
+                            or not any((str(r.path), r.manifest["block_id"], r.manifest["revision"],
+                                        r.manifest["symbol_name"]) == (*args[4:7], name)
+                                       for r in plugin._list_library_records())):
+                        raise ValueError("The schematic or block changed while preparing placement. Try again.")
+                    if not owner.place_symbol(root, args[2], plugin.LIBRARY_NICKNAME, name, str(catalog)):
+                        raise ValueError("KiCad could not start placement. Finish the active tool and check the library.")
+                else:
+                    _open_project_symbol(args[7], catalog, args[4:7])
                 continue
             if "create_review" in result or "board_review" in result:
                 request = (_creation_form(result["create_review"]) if "create_review" in result

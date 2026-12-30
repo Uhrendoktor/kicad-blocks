@@ -8,6 +8,9 @@
 #include <wx/wx.h>
 #include <wx/filename.h>
 #include <wx/file.h>
+#include <wx/notebook.h>
+#include <wx/dynlib.h>
+#include <kicad_unstable_api/schematic_tools.h>
 #include <wx/weakref.h>
 #include <wx/wizard.h>
 
@@ -20,6 +23,7 @@
 namespace
 {
 const KUA_HostApi* host{};
+const KUA_SchematicToolsV1* tools{};
 const char* output{};
 constexpr std::array<const char*, 3> names{"facade", "schematic", "pcb"};
 
@@ -50,6 +54,72 @@ class Driver final : public wxTimer
     int attempts = 0;
     bool ok = true;
     bool waiting = false;
+
+    // Exercise the negotiated host table. Only the disposable build has
+    // this extra test helper to drive KiCad tool events and move a real pin.
+    bool exercise_tools()
+    {
+        const auto scope = editor.active_scope();
+        const auto token = editor.frame().value();
+        auto* library = std::getenv("BLOCKS_LIVE_LIBRARY");
+        auto* name = std::getenv("BLOCKS_LIVE_NAME");
+        auto* file = std::getenv("BLOCKS_LIVE_CATALOG");
+        auto* path = std::getenv("BLOCKS_LIVE_KIFACE");
+        if (!tools || !scope || !library || !name || !file || !path) {
+            log("Missing native tools or fixture identity");
+            return false;
+        }
+        wxDynamicLibrary module(wxString::FromUTF8(path), wxDL_VERBATIM | wxDL_NOW);
+        using Step = int32_t (*)(wxWindow*, int32_t);
+        auto step = module.IsLoaded() ? reinterpret_cast<Step>(module.GetSymbol("KUA_TestToolStep")) : nullptr;
+        if (!step || step(frame.get(), 0) != 1) {
+            log("Expected one real schematic symbol before placement");
+            return false;
+        }
+        const auto* root = scope->document_uuid.c_str();
+        const auto* sheet = scope->sheet_path.c_str();
+        const int page = step(frame.get(), 5);
+        std::fprintf(stderr, "[blocks-live] Symbol Properties page=%d\\n", page);
+        const int miss = tools->select_symbol_at(token, root, sheet, 5000000, 5000000);
+        const int hit = tools->select_symbol_at(token, root, sheet, 148590000, 101600000);
+        std::fprintf(stderr, "[blocks-live] Eeschema pick miss=%d hit=%d\n", miss, hit);
+        const bool picked = miss == 0 && hit == 1 &&
+                            tools->select_symbol_at(token, "stale", sheet, 0, 0) == -1;
+        const auto place = [&] { return tools->place_symbol(token, root, sheet, library, name, file); };
+        bool placed = false;
+        if (!tools->place_symbol(token, "stale", sheet, library, name, file) &&
+            !tools->place_symbol(token, root, sheet, library, name, "/wrong.kicad_sym") && place()) {
+            const bool busy = place() == 0;
+            const int cancelled = step(frame.get(), 1);
+            log("Cancelled native placement");
+            if (place()) {
+                const int committed = step(frame.get(), 2);
+                const int undone = step(frame.get(), 3);
+                std::fprintf(stderr, "[blocks-live] placement busy=%d cancel=%d commit=%d undo=%d\n",
+                             busy, cancelled, committed, undone);
+                placed = busy && cancelled == 1 && committed == 2 && undone == 1;
+            }
+        }
+        if (!placed)
+            log("Interactive placement contract failed");
+        const auto player = editor.open_library_symbol(library, name, file);
+        if (!player) {
+            log("Could not open the project facade in Symbol Editor");
+            return false;
+        }
+        auto* window = kua::borrowed_wx_window(host, player->value()).get();
+        auto action = [&](int op) { return tools->symbol_editor(player->value(), library, name, file, op); };
+        const int before = action(KUA_SYMBOL_QUERY);
+        const int edit = before == 1 ? step(window, 4) : -1;
+        const int dirty = action(KUA_SYMBOL_QUERY);
+        const int wrong = tools->symbol_editor(player->value(), library, "wrong", file, KUA_SYMBOL_SAVE_LIBRARY);
+        const int saved = dirty == 2 ? action(KUA_SYMBOL_SAVE_LIBRARY) : -1;
+        std::fprintf(stderr, "[blocks-live] Symbol Editor before=%d edit=%d dirty=%d wrong=%d saved=%d\n",
+                     before, edit, dirty, wrong, saved);
+        if (window && action(KUA_SYMBOL_QUERY) == 1)
+            window->Close();
+        return page == 1 && picked && placed && before == 1 && edit == 1 && dirty == 2 && wrong == 0 && saved == 1;
+    }
 
     bool select(wxWindow* panel, const char* name, int index)
     {
@@ -110,6 +180,13 @@ class Driver final : public wxTimer
             log("Opening the production library browser");
             wxCommandEvent open(wxEVT_MENU, id);
             menu->GetEventHandler()->ProcessEvent(open);
+            if (auto* library = wxWindow::FindWindowByName("kicad.blocks.library")) {
+                auto* top = wxGetTopLevelParent(library);
+                if (top != frame.get()) {
+                    top->Move(500, 140);
+                    top->Raise();
+                }
+            }
             const char* uuid = std::getenv("BLOCKS_LIVE_ITEM");
             const auto scope = editor.active_scope();
             if (uuid && scope) {
@@ -128,17 +205,13 @@ class Driver final : public wxTimer
             return;
         }
 
-        auto* panel = wxWindow::FindWindowByName("kicad.blocks.library", frame.get());
-        wxWindow* canvas = nullptr;
-        if (panel) {
-            for (auto* child : panel->GetChildren()) {
-                if (child->GetName() == "kicad.blocks.preview.canvas" && child->IsShownOnScreen())
-                    canvas = child;
-            }
-        }
+        auto* panel = wxWindow::FindWindowByName("kicad.blocks.library");
+        auto* book = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.preview", panel), wxNotebook);
+        auto* canvas = book && book->GetCurrentPage() ?
+            wxWindow::FindWindowByName("kicad.blocks.preview.canvas", book->GetCurrentPage()) : nullptr;
         const auto prefix = dir + wxString::FromUTF8(names.at(view));
         if (!waiting) {
-            auto* choice = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.preview", panel), wxChoice);
+            auto* choice = book;
             wxFile request(prefix + ".tmp", wxFile::write);
             const bool editorCaptured = bounds(request, frame.get(), "editor");
             const bool dock = bounds(request, panel, "dock");
@@ -209,11 +282,14 @@ class Driver final : public wxTimer
         }
         ++view;
         if (!panel || view == static_cast<int>(names.size())) {
+            ok = exercise_tools() && ok;
             log(ok && panel ? "PASS" : "FAIL");
             frame->Close();
             return;
         }
-        if (!select(panel, "kicad.blocks.preview", view))
+        if (book)
+            book->SetSelection(view);
+        else
             ok = false;
         // The first named implementation contains KiCad's ECC83 circuit.
         if (view == 1 && !select(panel, "kicad.blocks.variant", 1))
@@ -258,4 +334,12 @@ const KUA_ExtensionApi api{KUA_EXTENSION_ABI_V1, "org.uhrendoktor.blocks.live-te
 extern "C" KUA_EXTENSION_EXPORT const KUA_ExtensionApi* KUA_GetExtension(uint32_t abi)
 {
     return abi == KUA_EXTENSION_ABI_V1 ? &api : nullptr;
+}
+
+
+extern "C" KUA_EXTENSION_EXPORT void KUA_BindSchematicToolsV1(
+    const KUA_HostApi* apiHost, const KUA_SchematicToolsV1* apiTools)
+{
+    if (apiHost == host)
+        tools = apiTools;
 }

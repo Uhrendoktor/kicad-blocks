@@ -11,8 +11,7 @@ from zipfile import ZipFile
 
 host, module = sys.argv[1:]
 archive = str(Path(module).with_suffix(".python.zip"))
-# Check the actual installed import archive, including builds from a full
-# checkout where the legacy desktop plugin is still available for tests.
+# Check every module in the actual installed import archive.
 with ZipFile(archive) as bundle:
     modules = {name.split("/", 1)[1] for name in bundle.namelist()
                if name.startswith("kicad_blocks/") and name.endswith(".py")}
@@ -39,7 +38,7 @@ with tempfile.TemporaryDirectory() as home:
         profiles=[{"id": "standard", "name": "Standard 3.3 V", "parameters": {}}],
         layout_files=[{"id": "compact", "name": "Compact", "path": board}],
     )
-    create_block(library, "Signal Driver", parse_pins("IN:input, OUT:output"))
+    create_block(Path(home) / "Documents" / "KiCad" / "Blocks", "Signal Driver", parse_pins("IN:input, OUT:output"))
 
     fields = {"KB_PARAM_OUTPUT_VOLTAGE": "3.3", "KB_PARAM_ENABLE": "true",
               "KB_PROFILE": "standard", "KB_LAYOUT": "compact"}
