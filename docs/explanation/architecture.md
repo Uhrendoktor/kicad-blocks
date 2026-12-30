@@ -20,9 +20,9 @@ See the [native workflow and migration plan](native-workflows.md) for how the br
 
 ## Native preview boundary
 
-The [preview client](../../native/preview.hpp) creates KUA child windows on demand. **Facade** addresses the block's catalog and symbol directly. **Schematic** follows the implementation selector, including its default. **PCB layout** follows the stored board selector. **Details** uses the same catalog record and copied selection context.
+The [preview client](../../native/preview.hpp) creates KUA child windows on demand. **Facade** addresses the block's catalog and symbol directly. **Schematic** follows the implementation selector, including its default. **PCB** follows the stored board selector. **Details** uses the same catalog record and copied selection context.
 
-KiCad owns drawing and input. Each child has its own document snapshot, viewport and Fit control. Switching views keeps loaded cameras. Changing an asset, refreshing the library, filtering the record away or resetting the editor releases obsolete views. A failed load hides the old drawing and leaves an inline diagnostic. No screenshot or CLI export supplies the dock image.
+KiCad owns drawing and input. Each child has its own document snapshot, viewport and Fit control. Switching views keeps loaded cameras. Changing an asset, refreshing the library, filtering the record away or resetting the editor releases obsolete views. A failed load hides the old drawing and leaves an inline diagnostic. No screenshot or CLI export supplies the preview image.
 
 [Build both KIFACEs with the overlay](../getting-started.md#enable-native-previews). The wx test host exercises preview requests, layout, camera commands and teardown with a substitute API. Real GAL drawing requires validation inside the matching KiCad build.
 

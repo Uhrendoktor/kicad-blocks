@@ -66,19 +66,36 @@ class SymbolIntegration final : public wxEvtHandler, public wxEventFilter
         const int gap = page->FromDIP(10);
         auto* body = new wxBoxSizer(wxVERTICAL);
         auto* title = new wxStaticText(page.get(), wxID_ANY, wxString::FromUTF8(
-            symbol->reference + "  ·  " + symbol->library + ":" + symbol->name));
+            symbol->reference + "  ·  " + symbol->library + ":" + symbol->name),
+            wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
         title->SetFont(title->GetFont().Bold().Larger());
-        body->Add(title, 0, wxALL, gap);
+        title->SetToolTip(title->GetLabelText());
+        body->Add(title, 0, wxALL | wxEXPAND, gap);
         auto* fields = new wxListCtrl(page.get(), wxID_ANY, wxDefaultPosition, page->FromDIP(wxSize(340, 140)),
-                                      wxLC_REPORT | wxLC_SINGLE_SEL | wxBORDER_SIMPLE);
+                                      wxLC_REPORT | wxLC_SINGLE_SEL | wxBORDER_THEME);
         fields->SetName("Applied block settings");
-        fields->AppendColumn("Field", wxLIST_FORMAT_LEFT, page->FromDIP(210));
-        fields->AppendColumn("Applied value", wxLIST_FORMAT_LEFT, page->FromDIP(270));
+        fields->AppendColumn("Setting");
+        fields->AppendColumn("Applied value");
+        fields->AppendColumn("Symbol field");
         for (const auto& [key, value] : symbol->fields) {
-            if (key.rfind("KB_", 0) != 0)
+            if (key.rfind("KB_", 0) != 0 && key != "Block ID")
                 continue;
-            const auto row = fields->InsertItem(fields->GetItemCount(), wxString::FromUTF8(key));
-            fields->SetItem(row, 1, value.empty() ? wxString("Default") : wxString::FromUTF8(value));
+            const std::string label = key == "KB_VARIANT" ? "Implementation" :
+                                      key == "KB_PROFILE" ? "Profile" :
+                                      key == "KB_LAYOUT" ? "PCB layout" :
+                                      key.rfind("KB_PARAM_", 0) == 0 ? key.substr(9) : key;
+            const auto row = fields->InsertItem(fields->GetItemCount(), wxString::FromUTF8(label));
+            auto text = wxString::FromUTF8(value);
+            if (text.empty() && (key == "KB_VARIANT" || key == "KB_LAYOUT"))
+                text = "Default";
+            else if (text.empty() && key == "KB_PROFILE")
+                text = "Custom";
+            fields->SetItem(row, 1, text);
+            fields->SetItem(row, 2, wxString::FromUTF8(key));
+        }
+        for (int col = 0; col < 3; ++col) {
+            fields->SetColumnWidth(col, wxLIST_AUTOSIZE);
+            fields->SetColumnWidth(col, std::max(fields->GetColumnWidth(col), page->FromDIP(col == 1 ? 250 : 155)));
         }
         body->Add(fields, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
         auto* prompt = new wxStaticText(page.get(), wxID_ANY,

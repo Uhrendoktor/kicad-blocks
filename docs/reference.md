@@ -33,7 +33,7 @@ This page describes exact action names, files, instance fields, parameter syntax
 
 ## Action map
 
-In the [KUA extension](getting-started.md#what-kicad-loads), **Blocks → Browse and place blocks** opens the floating library browser. The [preview-enabled build](getting-started.md#enable-native-previews) displays the facade, schematic or PCB using KiCad's own renderer. Choose **Schematic** or **PCB layout** to see its selector and Open button. Use **Manage** for library and block maintenance. **Place block** inserts the facade. Select the placed instance to edit it in Properties.
+In the [KUA extension](getting-started.md#what-kicad-loads), **Blocks → Browse and place blocks** opens the floating library browser. The [preview-enabled build](getting-started.md#enable-native-previews) displays the facade, schematic or PCB using KiCad's own renderer. Choose **Schematic** or **PCB** to see its selector and Open button. Use **Manage** for library and block maintenance. **Place block** inserts the facade. Select the placed instance to edit it in Properties.
 
 Press **E** over a KBlocks symbol and open **KiCad Blocks** for configuration, implementation, PCB, source and facade actions. The matching Eeschema overlay adds **Preferences → Manage KiCad Blocks Libraries** alongside KiCad’s library table commands in the schematic editor and its project manager while Eeschema is loaded.
 

@@ -81,7 +81,7 @@ def _capture(process, output):
     from PIL import ImageGrab
 
     start = time.monotonic()
-    requests = [output / f"{kind}.txt" for kind in ("startup-failed", "facade", "schematic", "pcb")]
+    requests = [output / f"{kind}.txt" for kind in ("startup-failed", "facade", "schematic", "pcb", "symbol")]
     while process.poll() is None:
         if time.monotonic() - start > 100:
             raise subprocess.TimeoutExpired(process.args, 100)
@@ -116,6 +116,13 @@ def _validate_images(output):
             center = drawing.crop((w // 6, h // 4, 5 * w // 6, 3 * h // 4)).convert("RGB")
             if max(upper - lower for lower, upper in center.getextrema()) < 35:
                 raise RuntimeError(f"Blank {kind} canvas.")
+            # The ECC83 fixture's drawing has red and blue features on
+            # muted backgrounds. Exclude the grid when checking the fit.
+            red, _, blue = drawing.convert("RGB").split()
+            ink = ImageChops.difference(red, blue).point(lambda v: 255 if v > 65 else 0)
+            box = ink.getbbox()
+            if not box or box[2] - box[0] < w / 3 or box[3] - box[1] < h / 3:
+                raise RuntimeError(f"Undersized {kind} drawing {box} on a {w} by {h} canvas.")
             thumbnail = center.resize((128, 128))
             for other in previous:
                 difference = ImageStat.Stat(ImageChops.difference(other, thumbnail))

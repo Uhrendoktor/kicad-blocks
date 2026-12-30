@@ -4,7 +4,9 @@ Turn selected schematic circuit items or a hierarchical sheet into a reusable ci
 
 [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
 
-Open **Blocks → Browse and place blocks** to search the library. With the [preview-enabled KiCad build](docs/getting-started.md#enable-native-previews), switch between [Facade, Schematic and PCB layout](docs/visual-evidence.md#live-gal-preview-check) in the dock. **Details** shows pins, parameters and selection context. Select a placed block to edit that instance in Eeschema's **Properties** panel.
+Open **Blocks → Browse and place blocks** to search across libraries in a floating window. The [preview-enabled build](docs/getting-started.md#enable-native-previews) shows **Facade**, **Schematic**, **PCB** and **Details** tabs. Manage folders in **Preferences → Manage KiCad Blocks Libraries** in Eeschema or its project manager while Eeschema is open.
+
+Press **E** over a placed block and choose **KiCad Blocks** to configure the instance, edit its facade, find its source or open its schematic and PCB. Select the block to keep its editable parameters visible in Eeschema’s **Properties** panel.
 
 The ECC83 example shows the [Push-pull schematic](docs/live-kicad/schematic-dock.png) in the browser while X1 has a draft BIAS value in Properties. Switch views to inspect the [facade](docs/live-kicad/facade-dock.png) or [routed PCB layout](docs/live-kicad/pcb-dock.png).
 

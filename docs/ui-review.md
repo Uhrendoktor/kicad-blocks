@@ -17,18 +17,9 @@ Every modal must support Escape/cancel where cancellation is safe, have a useful
 
 ## Density and visual hierarchy
 
-The shared panels follow the compact slate treatment established in
-`kicad-jlcpcb-interface`: restrained surfaces, a cool accent, quiet secondary
-text, flat controls, and compact 29 px table rows. The reusable implementation
-now lives in `kicad_blocks.theme` and `kicad_blocks.ui_components`: shared
-spacing and typography tokens, semantic light/dark palettes (using an explicit override or KiCad's active color theme, with a platform-neutral light fallback), flat text tabs
-with an active underline, and scrollbars that reveal their draggable thumb on
-hover or movement. The Functional Block Library uses unbordered preview and
-overview surfaces so hierarchy comes from spacing and typography rather than
-nested outlines. Use one clear primary action, keep related secondary actions
-in the same toolbar, and expose details only where they support the current
-task. Preserve KiCad's active color theme, keyboard access, and semantic UI
-contracts.
+Use native wxWidgets controls, system fonts and KiCad's active appearance. Keep the search and library folders on the left. The right side needs space for the drawing, its camera controls and the active source selector. Hide controls that do not apply to the current tab. The action row stays visible when browsing a long list or scrolling through Details.
+
+Use the same action names in the browser, menu and Properties. Show both the setting name and its actual symbol field in the KiCad Blocks tab. Long field values should be available by scrolling or copying from Source and pins.
 
 ## Window inventory and design decisions
 

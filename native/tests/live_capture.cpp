@@ -9,6 +9,7 @@
 #include <wx/filename.h>
 #include <wx/file.h>
 #include <wx/notebook.h>
+#include <wx/listctrl.h>
 #include <wx/dynlib.h>
 #include <kicad_unstable_api/schematic_tools.h>
 #include <wx/weakref.h>
@@ -45,6 +46,53 @@ bool bounds(wxFile& request, wxWindow* window, const char* area)
     return request.Write(wxString::Format("%s %d %d %d %d\n", wxString::FromUTF8(area),
                                          rect.x, rect.y, rect.width, rect.height));
 }
+
+// The Symbol Properties dialog runs a nested loop. Inspect the actual tab
+// while the editor is disabled and let the display reader grab it before
+// cancelling through the dialog's own button.
+class SymbolCapture final : public wxTimer
+{
+    const wxString prefix = wxString::FromUTF8(output) + "/symbol";
+    bool requested = false;
+
+  public:
+    bool captured = false;
+
+    void Notify() override
+    {
+        auto* page = wxWindow::FindWindowByName("kicad.blocks.symbol-page");
+        auto* book = page ? wxDynamicCast(page->GetParent(), wxNotebook) : nullptr;
+        auto* dialog = book ? wxDynamicCast(wxGetTopLevelParent(book), wxDialog) : nullptr;
+        if (!dialog || !dialog->IsShown()) {
+            StartOnce(100);
+            return;
+        }
+        if (book->GetCurrentPage() != page) {
+            book->SetSelection(book->FindPage(page));
+            dialog->CentreOnScreen();
+            dialog->Raise();
+            StartOnce(600);
+            return;
+        }
+        if (!requested) {
+            auto* values = wxDynamicCast(wxWindow::FindWindowByName("Applied block settings", page), wxListCtrl);
+            wxFile request(prefix + ".tmp", wxFile::write);
+            if (!values || !values->GetItemCount() || !bounds(request, dialog, "properties"))
+                return;
+            request.Close();
+            requested = wxRenameFile(prefix + ".tmp", prefix + ".txt");
+        }
+        if (!wxFileExists(prefix + ".done")) {
+            StartOnce(100);
+            return;
+        }
+        if (auto* cancel = dialog->FindWindow(wxID_CANCEL)) {
+            wxCommandEvent click(wxEVT_BUTTON, wxID_CANCEL);
+            click.SetEventObject(cancel);
+            captured = cancel->ProcessWindowEvent(click);
+        }
+    }
+};
 
 class Driver final : public wxTimer
 {
@@ -85,7 +133,12 @@ class Driver final : public wxTimer
                 preferences = true;
         }
         log(preferences ? "Library preferences installed" : "Missing library preferences");
+        SymbolCapture capture;
+        capture.StartOnce(300);
         const int page = step(frame.get(), 5);
+        capture.Stop();
+        if (!capture.captured)
+            log("No Symbol Properties capture");
         std::fprintf(stderr, "[blocks-live] Symbol Properties page=%d\n", page);
         // The native schematic canvas uses 100 nm internal units.
         constexpr double iuPerMm = 1e4;
@@ -127,7 +180,8 @@ class Driver final : public wxTimer
                      before, edit, dirty, wrong, saved);
         if (window && action(KUA_SYMBOL_QUERY) == 1)
             window->Close();
-        return preferences && page == 1 && picked && placed && before == 1 && edit == 1 && dirty == 2 && wrong == 0 && saved == 1;
+        return preferences && page == 1 && capture.captured && picked && placed && before == 1 &&
+               edit == 1 && dirty == 2 && wrong == 0 && saved == 1;
     }
 
     bool select(wxWindow* panel, const char* name, int index)
@@ -186,16 +240,6 @@ class Driver final : public wxTimer
             }
             frame->SetSize(20, 20, 1540, 960);
             frame->Raise();
-            log("Opening the production library browser");
-            wxCommandEvent open(wxEVT_MENU, id);
-            menu->GetEventHandler()->ProcessEvent(open);
-            if (auto* library = wxWindow::FindWindowByName("kicad.blocks.library")) {
-                auto* top = wxGetTopLevelParent(library);
-                if (top != frame.get()) {
-                    top->Move(500, 140);
-                    top->Raise();
-                }
-            }
             const char* uuid = std::getenv("BLOCKS_LIVE_ITEM");
             const auto scope = editor.active_scope();
             if (uuid && scope) {
@@ -208,6 +252,18 @@ class Driver final : public wxTimer
             } else {
                 log("No active schematic identity");
                 ok = false;
+            }
+            // Focusing the selected occurrence brings Eeschema forward.
+            // Put the floating window on top before reading back any tab.
+            log("Opening the production library browser");
+            wxCommandEvent open(wxEVT_MENU, id);
+            menu->GetEventHandler()->ProcessEvent(open);
+            if (auto* library = wxWindow::FindWindowByName("kicad.blocks.library")) {
+                auto* top = wxGetTopLevelParent(library);
+                if (top != frame.get()) {
+                    top->Move(500, 140);
+                    top->Raise();
+                }
             }
             view = 0;
             StartOnce(1600);

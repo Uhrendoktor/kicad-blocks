@@ -5,6 +5,7 @@
 #include <kicad_unstable_api/preview_client.hpp>
 #include <array>
 #include <optional>
+#include <wx/timer.h>
 #include <wx/weakref.h>
 
 namespace
@@ -19,6 +20,7 @@ class Preview final : public wxEvtHandler
         wxWeakRef<wxWindow> window;
         std::optional<kua::preview_widget> widget;
         Asset source;
+        bool autoFit = true;
 
         void clear()
         {
@@ -31,6 +33,7 @@ class Preview final : public wxEvtHandler
             if (widget)
                 (void)widget->destroy();
             widget.reset();
+            autoFit = true;
         }
     };
     const KUA_HostApi* host;
@@ -47,9 +50,28 @@ class Preview final : public wxEvtHandler
     wxBoxSizer* circuitRow = nullptr;
     wxBoxSizer* boardRow = nullptr;
     std::array<Page, 3> pages;
+    wxTimer fitTimer{this};
     std::array<Assets, 3> assets;
     std::string identity;
     CatalogInfo details;
+
+    // GTK allocates the GAL surface after the notebook's page-change
+    // event. Fit the realized drawing area, and preserve manual zoom.
+    void fit_visible(wxTimerEvent&)
+    {
+        const int index = selector ? selector->GetSelection() : -1;
+        if (index < 0 || index >= 3)
+            return;
+        auto& page = pages[index];
+        if (page.autoFit && page.widget && page.window && page.window->IsShownOnScreen())
+            (void)page.widget->fit();
+    }
+
+    void resized(wxSizeEvent& event)
+    {
+        event.Skip();
+        fitTimer.StartOnce(120);
+    }
 
     void controls(bool enabled)
     {
@@ -132,6 +154,8 @@ class Preview final : public wxEvtHandler
             holders[index]->GetSizer()->Add(child, 1, wxEXPAND);
             child->Show();
             panel->Layout();
+            holders[index]->Layout();
+            child->Layout();
 
             // Load at the final native client size so the first fit is meaningful.
             const auto result = index == 0 ? page.widget->load(kua::symbol_preview_source{library, item})
@@ -151,6 +175,8 @@ class Preview final : public wxEvtHandler
         controls(true);
         panel->Layout();
         (void)page.widget->refresh();
+        if (page.autoFit)
+            fitTimer.StartOnce(120);
     }
 
     void changed(wxBookCtrlEvent& event)
@@ -175,9 +201,11 @@ class Preview final : public wxEvtHandler
         if (index < 0 || index >= 3 || !pages[index].window || !pages[index].widget)
             return;
         auto& view = *pages[index].widget;
-        if (event.GetEventObject() == fit.get())
+        if (event.GetEventObject() == fit.get()) {
+            pages[index].autoFit = true;
             (void)view.fit();
-        else if (auto viewport = view.viewport()) {
+        } else if (auto viewport = view.viewport()) {
+            pages[index].autoFit = false;
             viewport->scale *= event.GetEventObject() == plus.get() ? 1.25 : 0.8;
             (void)view.set_viewport(*viewport);
         }
@@ -188,6 +216,7 @@ class Preview final : public wxEvtHandler
             wxPanel* owner, wxBoxSizer* body, CatalogDetails* info, int gap)
         : host(api), client(api, frame), parent(token), panel(owner), summary(info)
     {
+        Bind(wxEVT_TIMER, &Preview::fit_visible, this, fitTimer.GetId());
         auto* toolbar = new wxBoxSizer(wxHORIZONTAL);
         title = new wxStaticText(owner, wxID_ANY, "Block", wxDefaultPosition, wxDefaultSize,
                                  wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
@@ -213,6 +242,7 @@ class Preview final : public wxEvtHandler
         const char* labels[] = {"Facade", "Schematic", "PCB", "Details"};
         for (size_t i = 0; i < holders.size(); ++i) {
             holders[i] = new wxPanel(selector.get());
+            holders[i]->Bind(wxEVT_SIZE, &Preview::resized, this);
             auto* layout = new wxBoxSizer(wxVERTICAL);
             notices[i] = new wxStaticText(holders[i].get(), wxID_ANY, "", wxDefaultPosition,
                                           wxDefaultSize, wxST_NO_AUTORESIZE);
@@ -258,6 +288,7 @@ class Preview final : public wxEvtHandler
 
     ~Preview() override
     {
+        fitTimer.Stop();
         if (selector)
             selector->Unbind(wxEVT_NOTEBOOK_PAGE_CHANGED, &Preview::changed, this);
         for (auto& page : pages)
