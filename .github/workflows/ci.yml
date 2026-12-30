@@ -135,7 +135,7 @@ jobs:
           python3 -m venv "${RUNNER_TEMP}/kicad-blocks-venv"
           PY="${RUNNER_TEMP}/kicad-blocks-venv/bin/python"
           "$PY" -m pip install --upgrade pip
-          "$PY" -m pip install -r docs/requirements.txt pytest ruff resvg_py pillow platformdirs 'lark>=1.3,<2' xa11y==0.16.0
+          "$PY" -m pip install -r docs/requirements.txt pytest ruff platformdirs 'lark>=1.3,<2'
           "$PY" --version
           "$PY" -m pip --version
 
@@ -243,19 +243,17 @@ jobs:
             || ! command -v dbus-run-session >/dev/null 2>&1 \
             || ! command -v dbus-send >/dev/null 2>&1 \
             || ! package_installed at-spi2-core \
-            || ! package_installed libatk-bridge2.0-0t64 \
-            || ! python3 -c "import tkinter" >/dev/null 2>&1; then
+            || ! package_installed libatk-bridge2.0-0t64; then
             if [[ "$(id -u)" -eq 0 ]]; then
               apt-get -o Acquire::Languages=none update
               apt-get install -y --no-install-recommends \
-                xvfb xdotool python3-tk x11-apps dbus-daemon dbus-bin at-spi2-core libatk-bridge2.0-0t64
+                xvfb xdotool x11-apps dbus-daemon dbus-bin at-spi2-core libatk-bridge2.0-0t64
             else
               sudo -n apt-get -o Acquire::Languages=none update
               sudo -n apt-get install -y --no-install-recommends \
-                xvfb xdotool python3-tk x11-apps dbus-daemon dbus-bin at-spi2-core libatk-bridge2.0-0t64
+                xvfb xdotool x11-apps dbus-daemon dbus-bin at-spi2-core libatk-bridge2.0-0t64
             fi
           fi
-          python3 -c "import tkinter; print('System Python Tkinter available')"
           EESCHEMA="$(command -v eeschema-nightly || command -v eeschema || true)"
           if [[ -z "$EESCHEMA" ]]; then
             echo "::error::KiCad Eeschema executable was not installed with the nightly package."
@@ -278,52 +276,6 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24" \
             "${RUNNER_TEMP}/kicad-blocks-venv/bin/python" tests/test_eeschema_gui.py
-
-      - name: Verify native-rendered functional block picker
-        shell: bash
-        run: |
-          xvfb-run -a -s "-screen 0 1280x800x24" \
-            "${RUNNER_TEMP}/kicad-blocks-venv/bin/python" tests/test_library_picker_gui.py
-
-      - name: Build Tk 9.1 runtime for KiCad-managed plugin environment
-        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'issue-41/tk91-managed-plugin-runtime' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          timeout --signal=TERM --kill-after=15s 840s \
-            bash scripts/build_tk91_accessibility_probe.sh "${RUNNER_TEMP}/kicad-blocks-tk91-managed"
-
-      - name: Verify KiCad plugin discovery and managed environment
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "${GITHUB_HEAD_REF:-}" == "issue-41/tk91-managed-plugin-runtime" ]]; then
-            TK91_ROOT="${RUNNER_TEMP}/kicad-blocks-tk91-managed"
-            test -x "$TK91_ROOT/cpython/bin/python3.14"
-            # Tcl/Tk 9.1's script libraries are packaged in ZipFS archives;
-            # do not override TCL_LIBRARY/TK_LIBRARY with non-existent plain directories.
-            env \
-              KICAD_TEST_PYTHON="$TK91_ROOT/cpython/bin/python3.14" \
-              KICAD_EXPECT_TK91=1 \
-              LD_LIBRARY_PATH="$TK91_ROOT/tcltk/lib:$TK91_ROOT/cpython/lib:${LD_LIBRARY_PATH:-}" \
-              dbus-run-session -- bash scripts/run_with_atspi.sh \
-                xvfb-run -a -s "-screen 0 1280x800x24" \
-                bash scripts/run_tk91_with_orca.sh \
-                "${RUNNER_TEMP}/kicad-blocks-venv/bin/python" tests/test_plugin_registration.py
-          else
-            dbus-run-session -- bash scripts/run_with_atspi.sh \
-              xvfb-run -a -s "-screen 0 1280x800x24" \
-              "${RUNNER_TEMP}/kicad-blocks-venv/bin/python" tests/test_plugin_registration.py
-          fi
-
-      - name: Upload Edit Facade GUI diagnostics
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: edit-facade-gui-diagnostics
-          path: ${{ runner.temp }}/edit-facade-gui-debug.xwd
-          if-no-files-found: ignore
-          compression-level: 1
 
       - name: Verify real KiCad IPC placement (headless)
         shell: bash
@@ -377,15 +329,13 @@ jobs:
           python3 scripts/publish_pinned_ipc_wheel.py \
             "$WHEELHOUSE" --repo "$GITHUB_REPOSITORY" --source-sha "$KIPY_SHA"
           "$PY" -m pip install "$WHEELHOUSE/$EXPECTED"
-          "$PY" -m pip install 'resvg_py>=0.5,<0.6' 'Pillow>=10,<14' 'platformdirs>=4.3,<5' 'lark>=1.3,<2' 'xa11y==0.16.0'
+          "$PY" -m pip install 'platformdirs>=4.3,<5' 'lark>=1.3,<2'
           "$PY" -c "from kipy import KiCad; from kipy.schematic import Schematic; print('CPython 3.13 KiCad IPC bindings available')"
 
-      - name: Verify KiCad plugin discovery on CPython 3.13
+      - name: Verify the native IPC worker dependencies on CPython 3.13
         shell: bash
         run: |
-          dbus-run-session -- bash scripts/run_with_atspi.sh \
-            xvfb-run -a -s "-screen 0 1280x800x24" \
-            "${RUNNER_TEMP}/kicad-blocks-venv-cp313/bin/python" tests/test_plugin_registration.py
+          PYTHONPATH=plugin/kicad-blocks "${RUNNER_TEMP}/kicad-blocks-venv-cp313/bin/python" -c "from kipy import KiCad; from native import ipc_worker"
 
       - name: Set up CPython 3.14.4
         uses: actions/setup-python@v5
@@ -424,15 +374,13 @@ jobs:
           python3 scripts/publish_pinned_ipc_wheel.py \
             "$WHEELHOUSE" --repo "$GITHUB_REPOSITORY" --source-sha "$KIPY_SHA"
           "$PY" -m pip install "$WHEELHOUSE/$EXPECTED"
-          "$PY" -m pip install 'resvg_py>=0.5,<0.6' 'Pillow>=10,<14' 'platformdirs>=4.3,<5' 'lark>=1.3,<2' 'xa11y==0.16.0'
+          "$PY" -m pip install 'platformdirs>=4.3,<5' 'lark>=1.3,<2'
           "$PY" -c "from kipy import KiCad; from kipy.schematic import Schematic; print('CPython 3.14 KiCad IPC bindings available')"
 
-      - name: Verify KiCad plugin discovery on CPython 3.14
+      - name: Verify the native IPC worker dependencies on CPython 3.14
         shell: bash
         run: |
-          dbus-run-session -- bash scripts/run_with_atspi.sh \
-            xvfb-run -a -s "-screen 0 1280x800x24" \
-            "${RUNNER_TEMP}/kicad-blocks-venv-cp314/bin/python" tests/test_plugin_registration.py
+          PYTHONPATH=plugin/kicad-blocks "${RUNNER_TEMP}/kicad-blocks-venv-cp314/bin/python" -c "from kipy import KiCad; from native import ipc_worker"
 
       # Release publication is deliberately after validation and best-effort:
       # a transient GitHub upload outage must not mask a green KiCad test suite.
@@ -474,228 +422,23 @@ jobs:
           git push origin refs/tags/v1
 
 
-  ui-interaction-contracts:
-    # These tests exercise real Tk widgets and only stub KiCad/filesystem
-    # boundaries. They do not need the KiCad CLI or a running editor.
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Tk and virtual display
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get -o Acquire::Languages=none update
-          sudo apt-get install -y --no-install-recommends python3-tk xvfb
-          python3 -c "import tkinter; print('System Tkinter available')"
-          xvfb-run -a -s "-screen 0 1280x800x24" python3 -c "import tkinter; root=tkinter.Tk(); root.destroy(); print('Xvfb Tk window creation works')"
-
-      - name: Install plugin and test dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 --version
-          python3 -m venv "${RUNNER_TEMP}/kicad-blocks-ui-venv"
-          PY="${RUNNER_TEMP}/kicad-blocks-ui-venv/bin/python"
-          "$PY" -m pip install --upgrade pip
-          "$PY" -m pip install -r plugin/kicad-blocks/requirements.txt pytest
-          "$PY" -c "from kipy import KiCad; import tkinter; print('Tk and KiCad IPC Python modules import')"
-
-      # A one-branch Linux feasibility spike. Normal PRs use the runner's Tk 8.6;
-      # only the Tk 9.1 accessibility branch builds a custom interpreter.
-      - name: Build Tk 9.1 accessibility runtime and probe native widgets
-        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'issue-41/tk91-accessibility-feasibility' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          timeout --signal=TERM --kill-after=15s 840s \
-            bash scripts/build_tk91_accessibility_probe.sh "${RUNNER_TEMP}/kicad-blocks-tk91"
-
-      - name: Execute and assert reusable Tk UI component contracts
-        shell: bash
-        run: |
-          set -euo pipefail
-          timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" \
-            "${RUNNER_TEMP}/kicad-blocks-ui-venv/bin/python" -m pytest -vv -o faulthandler_timeout=30 tests/test_ui_contracts.py tests/test_library_browser_contracts.py tests/test_add_pcb_layout_contracts.py tests/test_implementation_manager_contracts.py tests/test_library_and_pcb_manager_contracts.py tests/test_record_picker_contracts.py tests/test_instance_configuration_contracts.py tests/test_functional_block_picker_contracts.py tests/test_implementation_details_contracts.py tests/test_native_file_dialog_contracts.py tests/test_dialog_inventory.py tests/test_dialog_callsite_contracts.py tests/test_uncovered_dialog_contracts.py tests/test_native_tk_dialog_smoke.py tests/test_ui_components.py
-
-  native-file-dialog-platform-contracts:
-    # Exercise Tk's production file/directory chooser wrappers on the other
-    # desktop OS families. The native chooser functions are stubbed so this
-    # validates each platform's Tk runtime and argument/result contract, not
-    # actual OS window rendering or KiCad IPC integration.
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+  native-model-contracts:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-
-      - name: Install plugin and test dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -m pip install --upgrade pip
-          python -m pip install -r plugin/kicad-blocks/requirements.txt pytest
-
-      - name: Verify Tk runtime on this desktop OS
-        shell: bash
-        run: |
-          python -c "import tkinter; root=tkinter.Tk(); root.withdraw(); root.update(); root.destroy(); print('Tk runtime available')"
-
-      - name: Run native file-dialog wrapper contracts
-        shell: bash
-        run: |
-          python -m pytest -vv tests/test_native_file_dialog_contracts.py
-
-  visual-ui-audit:
-    needs: mixed-extension
-    permissions:
-      contents: read
-    # Keep a separate hosted visual audit so screenshot evidence remains available
-    # independently of the full live IPC integration job.
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Fetch pinned official KiCad symbol definitions
-        shell: bash
-        run: |
-          set -euo pipefail
-          SYMBOLS_DIR="${RUNNER_TEMP}/kicad-symbols"
-          SYMBOLS_REF="$(tr -d '[:space:]' < examples/stusb4500/kicad-symbols.lock)"
-          mkdir -p "$SYMBOLS_DIR"
-          git -C "$SYMBOLS_DIR" init
-          git -C "$SYMBOLS_DIR" remote add origin https://gitlab.com/kicad/libraries/kicad-symbols.git
-          git -C "$SYMBOLS_DIR" config core.sparseCheckout true
-          cat > "$SYMBOLS_DIR/.git/info/sparse-checkout" <<'EOF'
-          /Interface_USB.kicad_symdir/STUSB4500QTR.kicad_sym
-          /Connector.kicad_symdir/USB_C_Receptacle.kicad_sym
-          /Connector_Generic.kicad_symdir/Conn_01x02.kicad_sym
-          /Connector_Generic.kicad_symdir/Conn_01x06.kicad_sym
-          /Device.kicad_symdir/C.kicad_sym
-          /Device.kicad_symdir/R.kicad_sym
-          /Device.kicad_symdir/D.kicad_sym
-          /Device.kicad_symdir/D_TVS.kicad_sym
-          /Transistor_FET.kicad_symdir/Q_PMOS_GSD.kicad_sym
-          EOF
-          git -C "$SYMBOLS_DIR" fetch --depth 1 origin "$SYMBOLS_REF"
-          git -C "$SYMBOLS_DIR" checkout --detach FETCH_HEAD
-          test -f "$SYMBOLS_DIR/Interface_USB.kicad_symdir/STUSB4500QTR.kicad_sym"
-          echo "KICAD_SYMBOL_DIR=$SYMBOLS_DIR" >> "$GITHUB_ENV"
-
-      - name: Install KiCad nightly and virtual display
-        shell: bash
-        run: |
-          set -euo pipefail
-          apt_retry() {
-            local attempt
-            for attempt in 1 2 3; do
-              if sudo apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=30 -o Acquire::http::Timeout=30 "$@"; then
-                return 0
-              fi
-              if [[ "$attempt" -lt 3 ]]; then
-                echo "::warning::APT request failed (attempt $attempt/3); retrying after a short delay."
-                sleep "$((attempt * 10))"
-              fi
-            done
-            return 1
-          }
-          apt_retry update -o Acquire::Languages=none -o APT::Update::Error-Mode=any
-          apt_retry install -y --no-install-recommends software-properties-common xvfb xdotool python3-tk
-          for attempt in 1 2 3; do
-            if timeout --signal=TERM --kill-after=15s 120s sudo add-apt-repository --yes --no-update ppa:kicad/kicad-dev-nightly; then
-              break
-            fi
-            if [[ "$attempt" -eq 3 ]]; then
-              echo "::error::Could not add the KiCad nightly PPA after 3 attempts."
-              exit 1
-            fi
-            echo "::warning::Launchpad PPA request failed or timed out (attempt $attempt/3); retrying."
-            sleep "$((attempt * 5))"
-          done
-          apt_retry update -o Acquire::Languages=none -o APT::Update::Error-Mode=any
-          apt_retry install -y --no-install-recommends kicad-nightly
-          CLI="$(command -v kicad-cli-nightly || command -v kicad-cli || true)"
-          if [[ -z "$CLI" ]]; then
-            echo "::error::KiCad CLI was not installed."
-            exit 1
-          fi
-          echo "KICAD_CLI=$CLI" >> "$GITHUB_ENV"
-          "$CLI" version
-          command -v xdotool
-          python3 -c "import tkinter; print('Tkinter available')"
-
-      - name: Install visual capture dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m venv "${RUNNER_TEMP}/kicad-blocks-visual-venv"
-          PY="${RUNNER_TEMP}/kicad-blocks-visual-venv/bin/python"
-          "$PY" -m pip install --upgrade pip
-          "$PY" -m pip install -r plugin/kicad-blocks/requirements.txt
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: blocks-native-browser
-          path: ${{ runner.temp }}/kicad-blocks-visual-docs
-      - name: Capture production KiCad Blocks UI in light and dark themes
-        shell: bash
-        run: |
-          set -euo pipefail
-          OUT="${RUNNER_TEMP}/kicad-blocks-visual-docs"
-          xvfb-run -a -s "-screen 0 1600x1000x24" \
-            "${RUNNER_TEMP}/kicad-blocks-visual-venv/bin/python" tests/capture_visual_docs.py \
-            --output-dir "$OUT"
-
-      - name: Upload visual UI audit
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: kicad-blocks-visual-docs
-          path: ${{ runner.temp }}/kicad-blocks-visual-docs
-          if-no-files-found: error
-          compression-level: 1
-
-      - name: Assemble generated UI window inventory and screenshots
-        shell: bash
-        run: |
-          set -euo pipefail
-          SOURCE="${RUNNER_TEMP}/kicad-blocks-visual-docs"
-          OUT="${RUNNER_TEMP}/kicad-blocks-ui-inventory"
-          mkdir -p "$OUT"
-          cp docs/ui-inventory.md "$OUT/"
-          shopt -s nullglob
-          screenshots=("$SOURCE"/*.png "$SOURCE"/*.gif)
-          if [[ ${#screenshots[@]} -eq 0 ]]; then
-            echo "::error::Visual screenshot capture produced no files for the UI inventory artifact."
-            exit 1
-          fi
-          cp "${screenshots[@]}" "$OUT/"
-          printf 'Included %s visual assets with docs/ui-inventory.md\n' "${#screenshots[@]}"
-
-      - name: Upload UI screen inventory and screenshot bundle
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: kicad-blocks-ui-screen-inventory
-          path: ${{ runner.temp }}/kicad-blocks-ui-inventory
-          if-no-files-found: warn
-          compression-level: 1
-
+          python-version: '3.12'
+      - run: python -m pip install pytest platformdirs lark
+      - name: Check packaged actions, UI boundaries and native form models
+        run: python -m pytest -q tests/test_native_kua_ui_boundary.py tests/test_ui_inventory.py tests/test_dialog_inventory.py
 
   publish-visual-docs:
-    needs: [python-and-kicad, visual-ui-audit, ui-interaction-contracts, native-file-dialog-platform-contracts]
+    needs: [python-and-kicad, mixed-extension, native-model-contracts]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
@@ -767,4 +510,15 @@ jobs:
         with:
           name: blocks-native-browser
           path: build/native-browser-*.png
+          if-no-files-found: error
+      - name: Verify and package the native gallery
+        run: |
+          mkdir -p build/gallery
+          cp build/native-browser-*.png build/gallery/
+          python scripts/visual_asset_inventory.py build/gallery "$GITHUB_SHA"
+          python scripts/dialog_callsite_inventory.py --check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kicad-blocks-visual-docs
+          path: build/gallery
           if-no-files-found: error

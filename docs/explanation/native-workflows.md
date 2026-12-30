@@ -1,6 +1,6 @@
 # Native Blocks workflow and migration plan
 
-This page tracks the [KUA migration](https://github.com/Uhrendoktor/kicad-blocks/issues/70) and [mixed C++/Python architecture](https://github.com/Uhrendoktor/kicad-blocks/issues/72). The native entry point routes all schematic menu actions and PCB placement through editor-owned wxWidgets controls. The worker returns data for creation, batch layout review and reports. The [gallery](../visual-evidence.md) distinguishes standalone wx tests from historical Tk captures. The sections below also describe acceptance goals that require live-editor verification.
+The [native screen inventory](../ui-inventory.md) maps each task to its implementation. The [gallery](../visual-evidence.md) distinguishes standalone wxWidgets captures from live KiCad drawings.
 
 ## Two places to work
 
@@ -64,32 +64,16 @@ The [screen catalog](../../tests/ui_contract_catalog.json) and [dialog calls](..
 | Errors, confirmations and reports | Inline field errors, editor-owned confirmations for destructive or wider changes, and a reusable results view with paths to reports. |
 | KiCad editors and file choosers | Activate the exact native document. Use parented system file and directory pickers. Cancel leaves the draft and files untouched. |
 
-## What changes with KUA
+## Editor integration
 
-The separate IPC client could issue commands but had no persistent place in the editor to follow selection, host controls or share a live tool. This explains the pickers, repeated prompts and separate configuration window. The duplicate task hub and free-text mapping prompts were UI choices. Local copies, conflict detection, separate implementations and non-destructive board copies are product safeguards and stay.
+The browser floats by default and can be docked. The library tree includes every registered root. Selecting a folder clears the previous block so placement cannot reuse a hidden selection. Each drawing has its own GAL view and camera.
 
-Extend the [existing integration](architecture.md#native-ui-and-python-service-boundary) in this order. Each step retires the corresponding KUA-to-Tk route once the real editor passes its checks.
+On the exact Eeschema overlay, the **KiCad Blocks** page in Symbol Properties uses the dialog constructor’s UUID. An action accepts the dialog through its normal OK handler, then checks the active sheet and selects that occurrence before dispatch. The ordinary Properties panel remains available for draft editing.
 
-1. **One selection and configuration service.** Extract validation from the Tk callback. Share it across both front ends and the IPC worker. Use copied project, document, sheet instance path and symbol UUID plus source identity, revision and original fields. Resolve from live data, never translated grid labels, a browser index or a saved-file approximation. Coalesce reads and discard late replies. Keep blocking IPC off the editor thread.
-2. **Editable Properties and navigation.** Mount one revocable page in KiCad's Properties panel. If the pinned SDK lacks a safe slot, add generic page registration in KUA. Preserve KiCad's grid parent and panel identity. Disconnect events and release only extension-owned controls on reset. Deliver Apply, Revert and Open first, then scoped update, local operations, checks and PCB review.
-3. **Check the dock and creation flow.** Test the headless creation, profile and batch PCB reviews through the native forms. Check that the selected facade and the catalog item open the same project symbol. Verify save, close, external edits and publishing separately.
-4. **Replace rendering and tool workarounds as capabilities land.** Require isolated KiCad GAL views for facade, multi-sheet schematic and PCB with pan, zoom and fit. Preserve the active viewport, selection and undo stack. Offer hover and context actions only on a verified hit. Keep ordinary KiCad input untouched. Retain page-centre placement and normal Move until a supported schematic tool can snap, confirm, cancel cleanly and undo in one step. Verify PCB move and exact Symbol Editor targeting independently.
-5. **Retire compatibility UI.** Run every mapped action with Tk unavailable in the installed KUA extension. Drop the separate IPC plugin manifest/action scripts and Tk dependencies from the supported package when native feature parity and exact-build acceptance are met. Keep one KUA extension entry point; retain only a private headless document-operation worker where KiCad IPC still requires another process.
+**Preferences → Manage KiCad Blocks Libraries** uses KiCad’s native library action ID to locate the insertion point. The project manager receives this addition while the schematic extension is loaded. Closing the editor removes its menu entries.
 
-### Remaining KiCad and KUA integration gaps
-
-| Capability | Current behavior | Remaining work |
-| --- | --- | --- |
-| Native preview factories | [Linux live captures](../visual-evidence.md#live-gal-preview-check) show all three drawings with the overlay in both KIFACEs. The editor smoke test checked shutdown. | Verify sheet switching and mouse interaction on representative multi-sheet designs and other platforms. |
-| Native Properties | KUA’s [properties_slot](https://github.com/Uhrendoktor/kicad-unstable-api/blob/41aebd129755032fd934ee3a5e449f26efdf0f58/include/kicad_unstable_api/properties_slot.hpp) attaches the Block form alongside KiCad's grid. The live test checks both views of X1 and draft reversion. | The helper depends on KiCad's panel layout. Retest after host layout changes. |
-| Native library chooser | The Blocks dock and searchable chooser list registered libraries. | KUA needs a provider for extension records in the built-in KiCad chooser. |
-| Context and placement | Shift+right-click uses the existing selection. Placement inserts and selects the facade at sheet center. | Authoritative topmost canvas picking and an Eeschema interactive placement transaction with cancel and undo. |
-| Facade editing | The overlay opens the exact project symbol and guards against switching with unsaved edits. Blocks checks the saved file on editor close. | Verify editing, saving, closing and publishing together on a desktop. KiCad owns Save and Revert. KUA lacks direct save notifications. |
-
-Follow [KUA #31](https://github.com/Uhrendoktor/kicad-unstable-api/issues/31) for shared API gaps. Preserve the existing KiCad object ownership boundaries when adding these services.
+Shift+right-click uses Eeschema’s symbol-only point selection. An ambiguous hit uses KiCad’s chooser. A miss cannot reuse an unrelated selected block. This does not provide generic picking across other object types.
 
 ## Release evidence
 
-In a real Eeschema session, select X1 while browsing a different definition. Change a profile, verify one undo and redo, open its exact implementation, then check X2 and the reopened project. Repeat with a local copy, repeated sheets, stale replies, an invalid value, a changed source, cancellation and reset. Verify ordinary KiCad properties and hotkeys still work.
-
-Capture the full editor with the dock, canvas selection and Block tab visible together. Include a narrow layout, a scoped update review, a conflict and PCB placement in light and dark appearances. Keep the [Linux live captures](../visual-evidence.md#live-gal-preview-check) tied to the exact pair of builds that produced them. Label standalone wx tests and legacy Tk captures separately. Link each capture to the workflow it demonstrates and keep behavioral checks independent of screenshots.
+See [platform acceptance](../platform-acceptance-matrix.md) for executable checks and desktop gaps.

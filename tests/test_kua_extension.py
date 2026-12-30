@@ -1911,3 +1911,97 @@ def test_layout_open_and_menu_shortcuts_use_the_chosen_record(monkeypatch, tmp_p
     ui.error.assert_called_once()
     native.launch_worker.assert_called_once()
     browser["on_editor_reset"]()
+
+
+def test_tree_separates_same_named_library_roots(monkeypatch, tmp_path):
+    record = _make_native_profile_block(tmp_path)
+    browser, _native, ui, _command = _native_profile_browser(monkeypatch, tmp_path, record)
+    other = tmp_path / "second" / record.path.parent.name
+    monkeypatch.setattr(plugin, "configured_library_roots", lambda: [record.path.parent, other])
+    browser["_records"][:] = [record]
+    browser["_search"]("")
+    labels, index, folders, groups = ui.results.call_args.args
+    assert (labels, index, groups) == ([record.name], 0, [0])
+    assert folders == [str(record.path.parent), str(other)]
+    browser["on_command"]("select", "-1")
+    assert not ui.details.call_args.args[3]
+    browser["on_editor_reset"]()
+
+
+@pytest.mark.parametrize("stale", ["", "document", "catalog", "revision"])
+def test_cursor_handoff_rechecks_document_and_saved_definition(monkeypatch, tmp_path, stale):
+    record = _make_native_profile_block(tmp_path)
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, record)
+    _, catalog = _project_facade_catalog(tmp_path, record)
+    ui.has_schematic_tools.return_value = True
+    ui.document_uuid.return_value = "root"
+    monkeypatch.setattr(plugin, "project_directory", lambda _: tmp_path)
+    monkeypatch.setattr(plugin, "_ensure_project_facade_catalog", lambda *a, **k: catalog)
+    command("place")
+    (args,) = native.launch_worker.call_args.args
+    assert args[0] == "prepare-placement"
+    result = worker._catalog_action(None, None, args[0], *args[4:8])
+    if stale == "document":
+        ui.document_uuid.return_value = "new-root"
+    if stale == "catalog":
+        catalog.write_text(catalog.read_text().replace('(property "Value" "', '(property "Value" "New ', 1))
+    if stale == "revision":
+        monkeypatch.setattr(plugin, "_list_library_records", list)
+    Path(args[-1]).write_text(json.dumps({"ok": True, **result}))
+    browser["_poll_workers"]()
+    native.launch_worker.assert_called_once()
+    if stale:
+        ui.error.assert_called_once()
+        ui.place_symbol.assert_not_called()
+    else:
+        ui.error.assert_not_called()
+        ui.place_symbol.assert_called_once_with("root", "/root", "KBlocks", record.manifest["symbol_name"],
+                                                 str(catalog))
+    browser["on_editor_reset"]()
+
+
+def test_save_and_publish_are_separate_consent_boundaries(monkeypatch, tmp_path):
+    record = _make_native_profile_block(tmp_path)
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, record)
+    _, catalog = _project_facade_catalog(tmp_path, record)
+    name = record.manifest["symbol_name"]
+    identity = str(record.path), record.manifest["block_id"], record.manifest["revision"]
+    ui.has_schematic_tools.return_value = ui.symbol_editor_open.return_value = True
+    browser["_open_project_symbol"](name, catalog, identity)
+    dirty = True
+
+    def symbol_action(lib, symbol, path, op):
+        nonlocal dirty
+        assert (lib, symbol, path) == ("KBlocks", name, str(catalog))
+        if op == "save":
+            catalog.write_text(catalog.read_text().replace('(property "Value" "', '(property "Value" "Saved ', 1))
+            dirty = False
+        return 2 if dirty else 1
+
+    ui.symbol_action.side_effect = symbol_action
+    ui.confirm.side_effect = [False, True, False]
+    command("save-project-symbol")
+    assert dirty
+    command("save-project-symbol")
+    assert not dirty
+    browser["_poll_symbol_editor"]()
+    assert ui.confirm.call_count == 3
+    native.launch_worker.assert_not_called()
+    ui.error.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+def test_canvas_miss_cannot_reuse_a_selected_instance(monkeypatch, tmp_path):
+    block = _make_native_profile_block(tmp_path)
+    browser, _, ui, _ = _native_profile_browser(monkeypatch, tmp_path, block)
+    ui.has_schematic_tools.return_value = True
+    ui.select_symbol_at.side_effect = [-1, 0]
+    sys.modules["kua"].CanvasEventKind = SimpleNamespace(right_up=1)
+    sys.modules["kua"].current_editor.selection = lambda: [object()]
+    event = SimpleNamespace(event_kind=1, modifiers=1, world_x=2.5, world_y=-7.5, screen_x=40, screen_y=90)
+    assert browser["on_canvas_input"](event)
+    ui.popup_context_menu.assert_not_called()
+    assert browser["on_canvas_input"](event)
+    ui.select_symbol_at.assert_called_with(2.5, -7.5)
+    assert [row[0] for row in ui.popup_context_menu.call_args.args[0]] == ["manage-library"]
+    browser["on_editor_reset"]()

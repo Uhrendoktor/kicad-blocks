@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(PLUGIN))
 sys.path.insert(0, str(ROOT / "tests"))
 
+from editor_process import _close_editor, _find_executable, _launch
 from kicad_blocks import editor_actions as plugin_actions
 from kicad_blocks.model import parse_pins, render_implementation_schematic
 from kicad_blocks.repository import (
@@ -34,7 +35,6 @@ from kipy import KiCad
 from kipy.errors import ApiError
 from kipy.geometry import Vector2
 from pynng.exceptions import NNGException
-from test_plugin_registration import _close_editor, _find_executable, _launch
 
 from native.ipc_worker import run as run_extension_action
 

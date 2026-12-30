@@ -2,7 +2,6 @@
 
 import sys
 import tempfile
-import types
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +11,6 @@ PLUGIN = Path(__file__).resolve().parents[1] / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN))
 
 from kicad_blocks import editor_actions as plugin_actions
-from kicad_blocks import plugin as legacy
 from kicad_blocks.model import parse_parameters, parse_pins
 from kicad_blocks.repository import create_block, read_manifest
 
@@ -922,16 +920,11 @@ class LibraryEditorWorkflowTests(unittest.TestCase):
         process = object()
 
         with (
-            patch.object(legacy, "messagebox", self.messagebox),
-            patch.object(legacy, "_register_implementation_catalog"),
+            patch.object(plugin_actions, "_register_implementation_catalog"),
             patch("subprocess.Popen", return_value=process) as popen,
         ):
-            opened = legacy._edit_block_implementation(
-                self.library,
-                self.schematic,
-                self.kicad,
-                self.project,
-                self.parent,
+            opened = plugin_actions.open_block_implementation(
+                self.kicad, self.block, [self.library], None
             )
 
         self.assertIs(opened, process)
@@ -947,13 +940,7 @@ class LibraryEditorWorkflowTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-        with patch.object(legacy, "messagebox", self.messagebox):
-            legacy._publish_block(
-                self.library,
-                self.kicad,
-                self.project,
-                self.parent,
-            )
+        plugin_actions._publish_record(self.library, self.block, self.kicad, self.project)
 
         published_manifest = read_manifest(self.block.path)
         self.assertGreater(published_manifest["version"], initial_manifest["version"])
@@ -1103,9 +1090,7 @@ class LibraryEditorWorkflowTests(unittest.TestCase):
             user_fields=[field],
         )
 
-        selected = legacy._choose_block_layout(
-            block, self.parent, instance=instance
-        )
+        selected = plugin_actions.instance_layout(block, instance)
 
         self.assertEqual(selected["id"], "low_profile")
         self.assertEqual(selected["file"], "layout_low_profile.kicad_pcb")
@@ -1129,7 +1114,7 @@ class LibraryEditorWorkflowTests(unittest.TestCase):
             user_fields=[SimpleNamespace(name="KB_LAYOUT", text=SimpleNamespace(value="removed"))],
         )
         with self.assertRaisesRegex(ValueError, "selects unknown layout"):
-            legacy._choose_block_layout(block, self.parent, instance=instance)
+            plugin_actions.instance_layout(block, instance)
 
 
     def test_open_generated_pcb_copy_launches_only_selected_output_file(self):
@@ -1169,16 +1154,14 @@ class LibraryEditorWorkflowTests(unittest.TestCase):
         process = object()
 
         with (
-            patch.object(legacy, "messagebox", self.messagebox),
-            patch.object(legacy, "_register_implementation_catalog"),
+            patch.object(plugin_actions, "_register_implementation_catalog"),
             patch("subprocess.Popen", return_value=process) as popen,
         ):
-            opened = legacy._edit_block_implementation(
-                self.library,
-                schematic,
-                self.kicad,
-                self.project,
-                self.parent,
+            record = plugin_actions._block_record_for_instance(
+                self.library, self.project, schematic.get_selection()[0]
+            )
+            opened = plugin_actions.open_block_implementation(
+                self.kicad, record, [self.library], None
             )
 
         self.assertIs(opened, process)
@@ -1294,101 +1277,3 @@ class LibraryEditorWorkflowTests(unittest.TestCase):
             source_sheet_uuid=selected_uuid,
             description="",
         )
-
-    def test_edit_facade_action_opens_the_portable_facade_layout_editor(self):
-        root = SimpleNamespace(
-            title=Mock(), withdraw=Mock(), destroy=Mock(), mainloop=Mock()
-        )
-        fake_tk = SimpleNamespace(Tk=Mock(return_value=root), TclError=RuntimeError)
-        fake_label = SimpleNamespace(pack=Mock())
-        fake_ttk = SimpleNamespace(Label=Mock(return_value=fake_label))
-        kicad = SimpleNamespace(get_schematic=Mock(return_value=self.schematic))
-        kicad_module = types.ModuleType("kipy")
-        kicad_module.KiCad = Mock(return_value=kicad)
-        project_catalog = self.project / ".kicad_blocks" / "KBlocks.kicad_sym"
-        with (
-            patch.object(legacy, "tk", fake_tk),
-            patch.object(legacy, "ttk", fake_ttk),
-            patch.object(legacy, "messagebox", self.messagebox),
-            patch.object(legacy, "_load_tkinter"),
-            patch.object(legacy, "_configure_tk_theme"),
-            patch.object(legacy, "_attach_tk_window_to_editor"),
-            patch.object(legacy, "project_directory", return_value=self.project),
-            patch.object(legacy, "configured_library_roots", return_value=[self.library]),
-            patch.object(legacy, "default_library_root", return_value=self.library),
-            patch.object(legacy, "_list_library_records", return_value=[self.block]),
-            patch.object(legacy, "_pick_record", return_value=self.block) as pick_record,
-            patch.object(legacy, "_ensure_project_facade_catalog", return_value=project_catalog),
-            patch.object(legacy, "_edit_facade_symbol", return_value=True) as edit_facade,
-            patch.dict(sys.modules, {"kipy": kicad_module}),
-        ):
-            legacy.run_action("edit-facade")
-        pick_record.assert_called_once_with([self.block], root, "Edit Facade")
-        edit_facade.assert_called_once_with(
-            self.block,
-            kicad,
-            project_catalog=project_catalog,
-            parent=root,
-        )
-        self.assertEqual(
-            [item.args[0] for item in root.title.call_args_list],
-            ["KiCad Blocks", f"KiCad Blocks — Facade layout: {self.block.name}"],
-        )
-        root.mainloop.assert_called_once_with()
-        root.withdraw.assert_not_called()
-        root.destroy.assert_called_once_with()
-
-
-    def test_create_block_keeps_owner_window_mapped(self):
-        root = SimpleNamespace(title=Mock(), withdraw=Mock(), destroy=Mock())
-        fake_tk = SimpleNamespace(Tk=Mock(return_value=root), TclError=RuntimeError)
-        kicad = SimpleNamespace(get_schematic=Mock(return_value=self.schematic))
-        kicad_module = types.ModuleType("kipy")
-        kicad_module.KiCad = Mock(return_value=kicad)
-        with (
-            patch.object(legacy, "tk", fake_tk),
-            patch.object(legacy, "messagebox", self.messagebox),
-            patch.object(legacy, "_load_tkinter"),
-            patch.object(legacy, "_configure_tk_theme"),
-            patch.object(legacy, "_attach_tk_window_to_editor") as attach_window,
-            patch.object(legacy, "project_directory", return_value=self.project),
-            patch.object(legacy, "configured_library_roots", return_value=[self.library]),
-            patch.object(legacy, "default_library_root", return_value=self.library),
-            patch.object(legacy, "_create_and_place") as create_from_sheet,
-            patch.dict(sys.modules, {"kipy": kicad_module}),
-        ):
-            legacy.run_action("create-block")
-        attach_window.assert_called_once_with(root, None)
-        kicad_module.KiCad.assert_called_once_with()
-        create_from_sheet.assert_called_once_with(
-            self.library, self.schematic, kicad, self.project, root, None
-        )
-        root.withdraw.assert_not_called()
-        self.assertTrue(root._kicad_blocks_reuse_for_create)
-        root.destroy.assert_called_once_with()
-
-    def test_run_action_does_not_capture_native_windows_before_creating_tk(self):
-        events = []
-        root = Mock()
-        fake_tk = SimpleNamespace(
-            Tk=Mock(side_effect=lambda: events.append("tk.Tk") or root),
-            TclError=Exception,
-        )
-        fake_kipy = types.ModuleType("kipy")
-        kicad = SimpleNamespace(get_schematic=Mock(return_value=None))
-        fake_kipy.KiCad = Mock(side_effect=lambda: events.append("kipy.KiCad") or kicad)
-        with (
-            patch.object(legacy, "_load_tkinter", side_effect=lambda: events.append("load tkinter")),
-            patch.object(legacy, "tk", fake_tk),
-            patch.object(legacy, "_configure_tk_theme"),
-            patch.object(legacy, "_attach_tk_window_to_editor"),
-            patch.object(legacy, "_show_action_hub"),
-            patch.object(legacy, "messagebox", self.messagebox),
-            patch.dict(sys.modules, {"kipy": fake_kipy}),
-        ):
-            legacy.run_action("open-hub")
-        self.assertEqual(events, ["load tkinter", "tk.Tk", "kipy.KiCad"])
-        self.assertNotIn("_kicad_blocks_editor_window_id", root.__dict__)
-
-if __name__ == "__main__":
-    unittest.main()

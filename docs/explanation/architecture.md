@@ -6,14 +6,14 @@ KiCad Blocks separates a circuit's reusable implementation from the symbol that 
 
 The KUA native extension is the sole intended user-facing integration. It separates editor ownership, application logic and document operations:
 
-- `native/browser.cpp` creates the **Blocks** menu and a KUA-tracked wxWidgets browser panel. The panel is attached to the editor's existing `wxAuiManager` as a movable, resizable, dockable pane. It also owns the modeless Library Manager and PCB Layout Manager tables, the native implementation/profile/parameter dialogs, prompt/file/directory/choice dialogs, confirmations, errors and the child control hosted in KiCad's existing Properties panel. Closing the browser hides it; editor reset detaches owned panes and controls before KUA reclaims the editor tree.
-- `native/instance_panel.hpp` implements the staged selected-instance form using wxWidgets controls. The form and browser stay owned by the active editor; no Tk/Tcl top-level window or wxPython bridge is used.
+- `native/browser.cpp` creates the **Blocks** menu and a floating, dockable AUI browser with a library tree and native notebook pages.
+- `native/instance_panel.hpp` implements the staged selected-instance form. `native/symbol_page.hpp` extends the native Symbol Properties dialog and library menus on the matching overlay.
 - `native/extension.py` runs in the editor-scoped Python subinterpreter. It owns the filtered library-record snapshot, business-layer references and command orchestration. The native binding owns controls and the GUI-thread event loop. Only copied values, choice models and stable identifiers cross the C++/Python boundary.
 - `native/ipc_worker.py` is a private, one-shot document-operation adapter for calls that must execute outside the editor GUI thread because KiCad must service its IPC request on that same thread. It rechecks active document path, hierarchy sheet instance, selected item UUIDs, block ID and library revision before side effects. Results/errors and native choice models return as bounded structured data for the owning editor to display; the worker creates no windows and calls no visual dispatcher.
 
 The Python package handles block formats, validation, variants, profiles, publishing, synchronization and PCB policy. For creation and board imports the first request returns a review model. The second request checks the active sheet, selected UUIDs and source identity again. Cancelling the review leaves the inputs untouched. The worker receives only data and file paths.
 
-The legacy external IPC plugin remains only as a temporary compatibility package while feature parity is migrated. It is not the KUA UI fallback and is not the target architecture.
+The native extension is the only visual entry point. The worker runs without any GUI toolkit.
 
 See the [native workflow and migration plan](native-workflows.md) for how the dock and Properties panel divide library and instance operations.
 

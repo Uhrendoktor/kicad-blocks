@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
 import tempfile
@@ -86,15 +85,10 @@ class PcbPlacementManifestTests(unittest.TestCase):
 
         kipy = ModuleType("kipy")
         kipy.KiCad = FakeKiCad
-        entrypoint = PLUGIN / "place_imported_layout.py"
-        spec = importlib.util.spec_from_file_location("kblocks_pcb_action_test", entrypoint)
-        if spec is None or spec.loader is None:
-            raise RuntimeError(f"Could not load PCB action entrypoint: {entrypoint}")
-        action = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(action)
+        from native.ipc_worker import run
 
         with patch.dict(sys.modules, {"kipy": kipy}):
-            action.main()
+            run("place-imported-layout", str(self.board_path))
 
         self.assertEqual(
             [item.value for item in board.moved],

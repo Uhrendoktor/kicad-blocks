@@ -6,46 +6,29 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN))
 
+from kicad_blocks.editor_actions import (
+    _filter_library_records,
+    _layout_choices,
+    _library_record_for_instance,
+    _new_blank_pcb_source,
+    _preferred_library_selection,
+    _save_block_layouts,
+    _save_block_variants,
+    _schematic_page_center_mm,
+    _start_native_symbol_placement,
+    instance_layout,
+)
 from kicad_blocks.model import (
     parse_parameters,
     parse_pins,
     resolve_variant_implementation,
-)
-from kicad_blocks.plugin import (
-    _attach_tk_window_to_editor,
-    _bind_mousewheel,
-    _block_overview_text,
-    _choose_block_layout,
-    _clean_facade_preview_svg,
-    _configure_tk_theme,
-    _filter_library_records,
-    _layout_choices,
-    _library_record_for_instance,
-    _library_record_for_tree_row,
-    _minimize_placement_windows,
-    _native_schematic_preview_pages,
-    _native_symbol_preview_photo,
-    _new_blank_pcb_source,
-    _normalize_schematic_preview_svg,
-    _pick_directory,
-    _pick_kicad_file,
-    _pick_record,
-    _pick_save_file,
-    _preferred_library_selection,
-    _restore_placement_windows,
-    _save_block_layouts,
-    _save_block_variants,
-    _schematic_page_center_mm,
-    _set_window_geometry,
-    _start_native_symbol_placement,
-    _visible_table_rows,
 )
 from kicad_blocks.repository import (
     LIBRARY_NICKNAME,
@@ -100,51 +83,6 @@ class LibraryBrowserTests(unittest.TestCase):
         self.assertEqual(_filter_library_records(records, "vout")[0].name, "Buck Converter")
         self.assertEqual(_filter_library_records(records, ""), records)
 
-    def test_native_facade_preview_exports_from_the_project_catalog_override(self):
-        symbol_name = self.block.manifest["symbol_name"]
-        project_catalog = self.root / "project" / "KBlocks.kicad_sym"
-        project_catalog.parent.mkdir(parents=True)
-        project_catalog.write_text(
-            self.block.symbol_library.read_text(encoding="utf-8"),
-            encoding="utf-8",
-        )
-        calls = []
-
-        def export(arguments, **kwargs):
-            calls.append(arguments)
-            output_dir = Path(arguments[arguments.index("--output") + 1])
-            output_dir.mkdir(parents=True, exist_ok=True)
-            (output_dir / f"{symbol_name}.svg").write_text(
-                '<svg xmlns="http://www.w3.org/2000/svg"><g><text>VIN</text></g></svg>',
-                encoding="utf-8",
-            )
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-        with (
-            patch("kicad_blocks.plugin.find_kicad_cli", return_value="/usr/bin/kicad-cli"),
-            patch("kicad_blocks.plugin.subprocess.run", side_effect=export),
-            patch(
-                "kicad_blocks.plugin._clean_facade_preview_svg",
-                side_effect=lambda svg_file, _record, _output: svg_file,
-            ),
-            patch("resvg_py.svg_to_bytes", return_value=b"not-a-png"),
-            patch(
-                "kicad_blocks.plugin.tk",
-                SimpleNamespace(PhotoImage=Mock(return_value=object())),
-            ),
-            patch("kicad_blocks.plugin._NATIVE_PREVIEW_CACHE", {}),
-        ):
-            _native_symbol_preview_photo(
-                self.block,
-                library_file=project_catalog,
-            )
-
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0][-1], str(project_catalog.resolve()))
-        self.assertNotEqual(
-            calls[0][-1],
-            str(self.block.symbol_library.resolve()),
-        )
 
     def test_project_catalog_sync_updates_only_the_changed_library_facade(self):
         project_catalog = self.root / "project" / "KBlocks.kicad_sym"
@@ -308,224 +246,6 @@ class LibraryBrowserTests(unittest.TestCase):
             project_override,
         )
 
-    def test_native_save_dialog_uses_tk_initial_name_filters_and_suffix(self):
-        save_dialog = Mock(return_value="/tmp/exported.csv")
-        with patch(
-            "kicad_blocks.plugin.filedialog",
-            SimpleNamespace(asksaveasfilename=save_dialog),
-        ):
-            selected = _pick_save_file(
-                object(),
-                title="Save recursive BOM",
-                initial_path=Path("/tmp") / "buck_bom.csv",
-                defaultextension=".csv",
-                filetypes=[("CSV", "*.csv"), ("All files", "*.*")],
-            )
-
-        self.assertEqual(selected, "/tmp/exported.csv")
-        self.assertEqual(save_dialog.call_args.kwargs["initialdir"], "/tmp")
-        self.assertEqual(save_dialog.call_args.kwargs["initialfile"], "buck_bom.csv")
-        self.assertEqual(save_dialog.call_args.kwargs["defaultextension"], ".csv")
-        self.assertEqual(
-            save_dialog.call_args.kwargs["filetypes"],
-            [("CSV", "*.csv"), ("All files", "*.*")],
-        )
-
-    def test_native_file_and_directory_dialog_cancel_returns_none(self):
-        open_dialog = Mock(return_value="")
-        directory_dialog = Mock(return_value="")
-        save_dialog = Mock(return_value="")
-        with patch(
-            "kicad_blocks.plugin.filedialog",
-            SimpleNamespace(
-                askopenfilename=open_dialog,
-                askdirectory=directory_dialog,
-                asksaveasfilename=save_dialog,
-            ),
-        ):
-            selected_file = _pick_kicad_file(
-                object(), title="Open board", suffix=".kicad_pcb",
-                initial_path=self.board,
-            )
-            selected_directory = _pick_directory(
-                object(), title="Choose library", initial_path=self.root,
-            )
-            selected_save = _pick_save_file(
-                object(), title="Save BOM",
-                initial_path=Path("/tmp") / "bom.csv",
-                defaultextension=".csv", filetypes=[("CSV", "*.csv")],
-            )
-        self.assertIsNone(selected_file)
-        self.assertIsNone(selected_directory)
-        self.assertIsNone(selected_save)
-
-    def test_schematic_preview_svg_gets_intrinsic_pixel_dimensions(self):
-        svg = self.root / "schematic.svg"
-        svg.write_text(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1600"></svg>',
-            encoding="utf-8",
-        )
-
-        normalized = _normalize_schematic_preview_svg(svg, self.root)
-
-        from xml.etree import ElementTree as ET
-
-        root = ET.parse(normalized).getroot()
-        self.assertEqual(root.attrib["width"], "2400px")
-        self.assertEqual(root.attrib["height"], "1600px")
-        self.assertEqual(root.attrib["viewBox"], "0 0 2400 1600")
-
-    def test_native_schematic_preview_exports_selected_implementation_and_all_sheets(self):
-        calls = []
-
-        def export(arguments, **kwargs):
-            calls.append(arguments)
-            output_dir = Path(arguments[arguments.index("--output") + 1])
-            output_dir.mkdir(parents=True, exist_ok=True)
-            schematic_stem = Path(arguments[-1]).stem
-            (output_dir / f"{schematic_stem}.svg").write_text(
-                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60"></svg>',
-                encoding="utf-8",
-            )
-            (output_dir / f"{schematic_stem}-sheet1.svg").write_text(
-                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60"></svg>',
-                encoding="utf-8",
-            )
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-        with (
-            patch("kicad_blocks.plugin.find_kicad_cli", return_value="/usr/bin/kicad-cli"),
-            patch("kicad_blocks.plugin.subprocess.run", side_effect=export),
-            patch("resvg_py.svg_to_bytes", return_value=b"schematic-png"),
-            patch("kicad_blocks.plugin._SCHEMATIC_PREVIEW_CACHE", {}),
-        ):
-            pages = _native_schematic_preview_pages(
-                self.block,
-                "1V8",
-                width=760,
-            )
-            cached_pages = _native_schematic_preview_pages(
-                self.block,
-                "1V8",
-                width=760,
-            )
-
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(
-            calls[0][-1],
-            str((self.block.path / resolve_variant_implementation(self.block.manifest, "1V8")).resolve()),
-        )
-        self.assertEqual(
-            calls[0][1:5],
-            ["sch", "export", "svg", "--no-background-color"],
-        )
-        self.assertEqual([label for label, _png in pages], ["Root sheet", "Sheet 2 · sheet1"])
-        self.assertEqual(pages, cached_pages)
-        self.assertTrue(all(png == b"schematic-png" for _label, png in pages))
-
-    def test_native_facade_preview_normalizes_physical_dimensions_before_rasterizing(self):
-        symbol_name = self.block.manifest["symbol_name"]
-        rasterized_dimensions = []
-
-        def export(arguments, **kwargs):
-            output_dir = Path(arguments[arguments.index("--output") + 1])
-            output_dir.mkdir(parents=True, exist_ok=True)
-            # KiCad symbol exports can declare the intrinsic canvas in mm and
-            # omit viewBox; this is the physical-size case seen in the UI audit.
-            (output_dir / f"{symbol_name}.svg").write_text(
-                '<svg xmlns="http://www.w3.org/2000/svg" '
-                'width="21.4662mm" height="23.6534mm">'
-                '<g><path d="M 1 1 L 12 12"/></g></svg>',
-                encoding="utf-8",
-            )
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-        def rasterize(*, svg_path, width, height):
-            from xml.etree import ElementTree as ET
-
-            root = ET.parse(svg_path).getroot()
-            rasterized_dimensions.append(
-                (root.attrib.get("width"), root.attrib.get("height"))
-            )
-            return b"not-a-png"
-
-        with (
-            patch("kicad_blocks.plugin.find_kicad_cli", return_value="/usr/bin/kicad-cli"),
-            patch("kicad_blocks.plugin.subprocess.run", side_effect=export),
-            patch("resvg_py.svg_to_bytes", side_effect=rasterize),
-            patch(
-                "kicad_blocks.plugin.tk",
-                SimpleNamespace(PhotoImage=Mock(return_value=object())),
-            ),
-            patch("kicad_blocks.plugin._NATIVE_PREVIEW_CACHE", {}),
-        ):
-            _native_symbol_preview_photo(self.block)
-
-        self.assertEqual(len(rasterized_dimensions), 1)
-        width, height = rasterized_dimensions[0]
-        self.assertTrue(width.endswith("px"))
-        self.assertTrue(height.endswith("px"))
-        self.assertAlmostEqual(
-            float(width.removesuffix("px")),
-            21.4662 * 96.0 / 25.4,
-            places=3,
-        )
-        self.assertAlmostEqual(
-            float(height.removesuffix("px")),
-            23.6534 * 96.0 / 25.4,
-            places=3,
-        )
-
-    def test_native_facade_preview_removes_reference_and_component_name(self):
-        from xml.etree import ElementTree as ET
-
-        svg = self.root / "preview-source.svg"
-        svg.write_text(
-            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 24">
-              <g id="reference"><text>X?</text><desc>X?</desc><path d="M0 0"/></g>
-              <g id="component-name"><text>Buck Converter</text></g>
-              <g id="pins"><text>VIN</text><desc>VIN</desc></g>
-            </svg>""",
-            encoding="utf-8",
-        )
-        record = SimpleNamespace(
-            manifest={
-                "name": "Buck Converter",
-                "symbol_name": "buck_converter",
-                "reference_prefix": "X",
-            }
-        )
-
-        cleaned = _clean_facade_preview_svg(svg, record, self.root)
-        root = ET.parse(cleaned).getroot()
-        labels = {
-            (node.text or "").strip()
-            for node in root.iter()
-            if node.tag.rsplit("}", 1)[-1] in {"text", "desc"}
-        }
-        self.assertNotIn("X?", labels)
-        self.assertNotIn("Buck Converter", labels)
-        self.assertIn("VIN", labels)
-        self.assertEqual(root.attrib.get("width"), "40px")
-        self.assertEqual(root.attrib.get("height"), "24px")
-
-    def test_overview_contains_pin_types_parameters_variants_and_layouts(self):
-        overview = _block_overview_text(self.block)
-        self.assertIn("VIN", overview)
-        self.assertIn("Input", overview)
-        self.assertIn("OUTPUT_VOLTAGE  ·  number  ·  default: 3.3", overview)
-        self.assertIn("1V8", overview)
-        self.assertIn("3V3", overview)
-        self.assertIn("Compact", overview)
-        self.assertIn("Default · implementation.kicad_sch", overview)
-        self.assertIn("Circuit implementations · 3", overview)
-        self.assertNotIn("Purpose", overview)
-        self.assertNotIn("Synchronous buck regulator", overview)
-        self.assertNotIn("Version ·", overview)
-        self.assertIn("Connections · 4", overview)
-        self.assertNotIn("Block ID", overview)
-        self.assertNotIn(str(self.block.manifest["block_id"]), overview)
-
 
     def test_new_pcb_layout_is_created_as_default_and_saved_in_block(self):
         source = _new_blank_pcb_source()
@@ -585,37 +305,6 @@ class LibraryBrowserTests(unittest.TestCase):
             all("layout_id" not in item for item in manifest.get("variants", []))
         )
 
-    def test_native_file_and_directory_choosers_use_system_filedialog(self):
-        open_dialog = Mock(return_value="/tmp/block.kicad_sch")
-        directory_dialog = Mock(return_value="/tmp/library")
-        with (
-            patch("kicad_blocks.plugin.shutil.which", return_value=None),
-            patch(
-                "kicad_blocks.plugin.filedialog",
-                SimpleNamespace(
-                    askopenfilename=open_dialog,
-                    askdirectory=directory_dialog,
-                ),
-            ),
-        ):
-            selected_file = _pick_kicad_file(
-                object(),
-                title="Choose implementation schematic",
-                suffix=".kicad_sch",
-                initial_path=str(self.v18),
-            )
-            selected_directory = _pick_directory(
-                object(),
-                title="Choose block library",
-                initial_path=str(self.root),
-            )
-        self.assertEqual(selected_file, "/tmp/block.kicad_sch")
-        self.assertEqual(selected_directory, "/tmp/library")
-        self.assertEqual(open_dialog.call_args.kwargs["initialdir"], str(self.v18.parent))
-        self.assertEqual(open_dialog.call_args.kwargs["initialfile"], self.v18.name)
-        self.assertEqual(open_dialog.call_args.kwargs["parent"].__class__, object)
-        self.assertTrue(directory_dialog.call_args.kwargs["mustexist"])
-        self.assertEqual(directory_dialog.call_args.kwargs["initialdir"], str(self.root))
 
     def test_layout_linked_to_implementation_is_used_when_instance_has_default(self):
         original_layouts = [dict(item) for item in self.block.manifest["layouts"]]
@@ -644,7 +333,7 @@ class LibraryBrowserTests(unittest.TestCase):
                 ),
             ],
         )
-        resolved = _choose_block_layout(updated_block, object(), instance=instance)
+        resolved = instance_layout(updated_block, instance)
         self.assertEqual(resolved["id"], "compact")
 
     def test_implementation_link_supersedes_implicit_default_layout(self):
@@ -675,7 +364,7 @@ class LibraryBrowserTests(unittest.TestCase):
                 ),
             ],
         )
-        resolved = _choose_block_layout(updated_block, object(), instance=instance)
+        resolved = instance_layout(updated_block, instance)
         self.assertEqual(resolved["id"], "standard")
 
     def test_manifest_rejects_variant_link_to_unknown_layout(self):
@@ -841,55 +530,6 @@ class LibraryBrowserTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "still use an implementation"):
             _save_block_variants(profiled, [])
 
-    def test_visible_table_rows_fit_real_content_and_cap_long_lists(self):
-        self.assertEqual(_visible_table_rows(0), 1)
-        self.assertEqual(_visible_table_rows(1), 1)
-        self.assertEqual(_visible_table_rows(4), 4)
-        self.assertEqual(_visible_table_rows(20), 8)
-        self.assertEqual(_visible_table_rows(20, maximum=10), 10)
-        self.assertEqual(_visible_table_rows(-3), 1)
-        self.assertEqual(_visible_table_rows(2, maximum=1), 1)
-
-    def test_window_geometry_respects_display_bounds(self):
-        class FakeWindow:
-            def __init__(self):
-                self.requested_geometry = None
-                self.minimum = None
-
-            def update_idletasks(self):
-                pass
-
-            def winfo_screenwidth(self):
-                return 1366
-
-            def winfo_screenheight(self):
-                return 768
-
-            def geometry(self, value):
-                self.requested_geometry = value
-
-            def minsize(self, width, height):
-                self.minimum = (width, height)
-
-        window = FakeWindow()
-        _set_window_geometry(window, 1480, 980, 1160, 740)
-        self.assertEqual(window.requested_geometry, "1286x668+40+50")
-        self.assertEqual(window.minimum, (1160, 668))
-
-    def test_tk_transient_uses_only_the_in_process_parent(self):
-        class FakeWindow:
-            def __init__(self, master=None):
-                self.master = master
-                self.transient_parent = None
-
-            def transient(self, parent):
-                self.transient_parent = parent
-
-        master = object()
-        window = FakeWindow(master)
-        with patch("kicad_blocks.plugin.tk", SimpleNamespace(TclError=RuntimeError)):
-            self.assertTrue(_attach_tk_window_to_editor(window))
-        self.assertIs(window.transient_parent, master)
 
     def test_record_lookup_finds_a_block_in_another_registered_library(self):
         second_root = Path(self.temp.name) / "second-library"
@@ -910,78 +550,6 @@ class LibraryBrowserTests(unittest.TestCase):
         resolved = _library_record_for_instance([self.root, second_root], instance)
         self.assertEqual(resolved.path, other_block.path)
 
-    def test_mousewheel_scrolls_without_dragging_the_scrollbar(self):
-        class FakeWidget:
-            def __init__(self, children=()):
-                self.bindings = {}
-                self.children = list(children)
-
-            def bind(self, event, callback, add=None):
-                self.bindings[event] = callback
-
-            def winfo_children(self):
-                return self.children
-
-        widget = FakeWidget()
-        scrolls = []
-        _bind_mousewheel(widget, scrolls.append)
-
-        widget.bindings["<MouseWheel>"](SimpleNamespace(delta=120, num=None))
-        widget.bindings["<Button-5>"](SimpleNamespace(delta=0, num=5))
-        widget.bindings["<Button-4>"](SimpleNamespace(delta=0, num=4))
-
-        self.assertEqual(scrolls, [-1, 1, -1])
-
-    def test_mousewheel_accumulates_high_resolution_trackpad_deltas(self):
-        class FakeWidget:
-            def __init__(self):
-                self.bindings = {}
-
-            def bind(self, event, callback, add=None):
-                self.bindings[event] = callback
-
-        widget = FakeWidget()
-        scrolls = []
-        _bind_mousewheel(widget, scrolls.append)
-        handler = widget.bindings["<MouseWheel>"]
-        handler(SimpleNamespace(delta=0.25, num=None))
-        handler(SimpleNamespace(delta=0.25, num=None))
-        handler(SimpleNamespace(delta=0.5, num=None))
-        self.assertEqual(scrolls, [-1])
-
-    def test_mousewheel_binding_can_cover_nested_controls(self):
-        class FakeWidget:
-            def __init__(self, children=()):
-                self.bindings = {}
-                self.children = list(children)
-
-            def bind(self, event, callback, add=None):
-                self.bindings[event] = callback
-
-            def winfo_children(self):
-                return self.children
-
-        child = FakeWidget()
-        widget = FakeWidget([child])
-        scrolls = []
-        _bind_mousewheel(widget, scrolls.append, include_children=True)
-        child.bindings["<MouseWheel>"](SimpleNamespace(delta=120, num=None))
-        self.assertEqual(scrolls, [-1])
-
-    def test_configure_theme_delegates_to_shared_widget_styles(self):
-        root = SimpleNamespace()
-        fake_theme = ModuleType("kicad_blocks.theme")
-        fake_theme.apply_tk_theme = Mock()
-        with patch.dict(sys.modules, {"kicad_blocks.theme": fake_theme}):
-            self.assertIs(_configure_tk_theme(root), fake_theme.apply_tk_theme.return_value)
-        fake_theme.apply_tk_theme.assert_called_once_with(root)
-
-    def test_record_picker_returns_single_choice_without_opening_a_dialog(self):
-        self.assertIs(_pick_record([self.block], object(), "Pick Block"), self.block)
-
-    def test_record_picker_reports_an_empty_library(self):
-        with self.assertRaisesRegex(ValueError, "No blocks were found"):
-            _pick_record([], object(), "Pick Block")
 
     def test_search_keeps_selected_block_when_it_still_matches(self):
         records = [self.block, self.filter_block]
@@ -995,70 +563,7 @@ class LibraryBrowserTests(unittest.TestCase):
         preferred = _preferred_library_selection(visible, self.block)
         self.assertIs(preferred, self.filter_block)
         self.assertIsNone(_preferred_library_selection([], self.block))
-    def test_double_click_row_lookup_never_reuses_a_previous_selection(self):
-        records = {
-            str(self.block.manifest["block_id"]): self.block,
-            str(self.filter_block.manifest["block_id"]): self.filter_block,
-        }
-        self.assertIs(
-            _library_record_for_tree_row(records, str(self.filter_block.manifest["block_id"])),
-            self.filter_block,
-        )
-        self.assertIsNone(_library_record_for_tree_row(records, ""))
-        self.assertIsNone(_library_record_for_tree_row(records, None))
-        self.assertIsNone(_library_record_for_tree_row(records, "not-a-row"))
 
-    def test_placement_minimizes_browser_and_manager_and_restores_on_failure(self):
-        class FakeWindow:
-            def __init__(self, master=None, initial_state="normal"):
-                self.master = master
-                self.current_state = initial_state
-                self.events = []
-
-            def state(self):
-                return self.current_state
-
-            def iconify(self):
-                self.events.append("iconify")
-                self.current_state = "iconic"
-
-            def deiconify(self):
-                self.events.append("deiconify")
-                self.current_state = "normal"
-
-        manager = FakeWindow()
-        browser = FakeWindow(master=manager)
-        minimized = _minimize_placement_windows(browser)
-        self.assertEqual(minimized, [browser, manager])
-        self.assertEqual(browser.current_state, "iconic")
-        self.assertEqual(manager.current_state, "iconic")
-
-        _restore_placement_windows(minimized)
-        self.assertEqual(manager.events, ["iconify", "deiconify"])
-        self.assertEqual(browser.events, ["iconify", "deiconify"])
-        self.assertEqual(browser.current_state, "normal")
-        self.assertEqual(manager.current_state, "normal")
-
-    def test_minimizer_leaves_already_hidden_windows_unchanged(self):
-        class FakeWindow:
-            def __init__(self, master=None, initial_state="normal"):
-                self.master = master
-                self.current_state = initial_state
-                self.events = []
-
-            def state(self):
-                return self.current_state
-
-            def iconify(self):
-                self.events.append("iconify")
-                self.current_state = "iconic"
-
-        manager = FakeWindow()
-        browser = FakeWindow(master=manager, initial_state="iconic")
-        minimized = _minimize_placement_windows(browser)
-        self.assertEqual(minimized, [manager])
-        self.assertEqual(browser.events, [])
-        self.assertEqual(manager.events, ["iconify"])
 
     def test_sheet_center_uses_page_dimensions_orientation_and_grid(self):
         landscape = SimpleNamespace(page_size=2, orientation=1)
