@@ -104,7 +104,8 @@ class DialogCapture final : public wxTimer
                 break;
             }
         }
-        check(dialog && dialog->GetParent() == frame, "Expected editor-owned dialog");
+        auto* owner = suffix == "-details" ? wxGetTopLevelParent(browser_panel) : frame;
+        check(dialog && owner && dialog->GetParent() == owner, "Dialog has the wrong owning window");
         auto find = [dialog](const char* name) { return wxWindow::FindWindowByName(name, dialog); };
         if (suffix == "-details") {
             auto* text = wxDynamicCast(find("kicad.blocks.details.full"), wxTextCtrl);

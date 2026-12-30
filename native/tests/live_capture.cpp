@@ -87,8 +87,10 @@ class Driver final : public wxTimer
         log(preferences ? "Library preferences installed" : "Missing library preferences");
         const int page = step(frame.get(), 5);
         std::fprintf(stderr, "[blocks-live] Symbol Properties page=%d\n", page);
-        const int miss = tools->select_symbol_at(token, root, sheet, 5000000, 5000000);
-        const int hit = tools->select_symbol_at(token, root, sheet, 148590000, 101600000);
+        // The native schematic canvas uses 100 nm internal units.
+        constexpr double iuPerMm = 1e4;
+        const int miss = tools->select_symbol_at(token, root, sheet, 5 * iuPerMm, 5 * iuPerMm);
+        const int hit = tools->select_symbol_at(token, root, sheet, 148.59 * iuPerMm, 101.6 * iuPerMm);
         std::fprintf(stderr, "[blocks-live] Eeschema pick miss=%d hit=%d\n", miss, hit);
         const bool picked = miss == 0 && hit == 1 &&
                             tools->select_symbol_at(token, "stale", sheet, 0, 0) == -1;

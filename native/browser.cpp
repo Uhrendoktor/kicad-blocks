@@ -197,7 +197,7 @@ struct Browser final : public wxEvtHandler
         tools->Add(search.get(), 1, wxALIGN_CENTER_VERTICAL);
         const auto icon = wxArtProvider::GetBitmap(wxART_REFRESH, wxART_BUTTON, parent->FromDIP(wxSize(16, 16)));
         wxButton* refresh = icon.IsOk()
-            ? new wxBitmapButton(parent, wxID_ANY, icon)
+            ? new wxBitmapButton(parent, wxID_ANY, icon, wxDefaultPosition, parent->FromDIP(wxSize(34, 34)))
             : new wxButton(parent, wxID_ANY, "Refresh", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
         refresh->SetName("Refresh libraries");
         refresh->SetToolTip("Reload all registered libraries");
@@ -216,7 +216,7 @@ struct Browser final : public wxEvtHandler
         left->Add(collection, 0, wxEXPAND | wxBOTTOM, gap);
         records = new wxTreeCtrl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                  wxTR_HIDE_ROOT | wxTR_HAS_BUTTONS | wxTR_LINES_AT_ROOT |
-                                 wxTR_SINGLE | wxTR_ROW_LINES | wxBORDER_SIMPLE);
+                                 wxTR_SINGLE | wxBORDER_THEME);
         records->SetName("kicad.blocks.records");
         auto* images = new wxImageList(16, 16, true);
         for (auto art : {wxART_FOLDER, wxART_FOLDER_OPEN, wxART_NORMAL_FILE})
