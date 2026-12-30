@@ -135,8 +135,9 @@ void fill(wxItemContainer& list, const Strings& labels, int selected = 0)
  * This wrapper and its weak references do not own the panel or child controls.
  * Closing the AUI pane hides it; the editor reset path detaches and destroys it.
  */
-struct Browser final
+struct Browser final : public wxEvtHandler
 {
+    Send dispatch;
     wxWeakRef<wxPanel> panel;
     wxWeakRef<wxSearchCtrl> search;
     struct BlockRow final : public wxTreeItemData {
@@ -158,7 +159,7 @@ struct Browser final
     std::string selected_key;
 
     Browser(wxPanel* parent, const Send& send, const KUA_HostApi* host,
-            kua::editor_frame_handle frame, kua::window_handle token) : panel(parent)
+            kua::editor_frame_handle frame, kua::window_handle token) : dispatch(send), panel(parent)
     {
         const auto gap = parent->FromDIP(7);
         auto* body = new wxBoxSizer(wxVERTICAL);
@@ -222,19 +223,8 @@ struct Browser final
             images->Add(wxArtProvider::GetBitmap(art, wxART_OTHER, wxSize(16, 16)));
         records->AssignImageList(images);
         records->SetToolTip("Expand a library to browse blocks. Press Enter or double-click to place.");
-        records->Bind(wxEVT_TREE_SEL_CHANGED, [this, send](wxTreeEvent& e) {
-            if (updating || !e.GetItem().IsOk())
-                return;
-            auto* data = static_cast<BlockRow*>(records->GetItemData(e.GetItem()));
-            send("select", std::to_string(data ? data->index : -1));
-        });
-        records->Bind(wxEVT_TREE_ITEM_ACTIVATED, [this, send](wxTreeEvent& event) {
-            if (event.GetItem().IsOk() && records->GetItemData(event.GetItem()) &&
-                event.GetItem() == records->GetSelection() && place && place->IsEnabled())
-                send("place", "");
-            else
-                event.Skip();
-        });
+        records->Bind(wxEVT_TREE_SEL_CHANGED, &Browser::on_selection, this);
+        records->Bind(wxEVT_TREE_ITEM_ACTIVATED, &Browser::on_activate, this);
         parent->Bind(wxEVT_CHAR_HOOK, [filter = search, list = records](wxKeyEvent& event) {
             if (filter && event.GetModifiers() == wxMOD_CMD && event.GetKeyCode() == 'F') {
                 filter->SetFocus();
@@ -310,6 +300,23 @@ struct Browser final
         parent->Layout();
     }
 
+    void on_selection(wxTreeEvent& event)
+    {
+        if (updating || !records || !event.GetItem().IsOk() || event.GetItem() != records->GetSelection())
+            return;
+        auto* data = static_cast<BlockRow*>(records->GetItemData(event.GetItem()));
+        dispatch("select", std::to_string(data ? data->index : -1));
+    }
+
+    void on_activate(wxTreeEvent& event)
+    {
+        if (records && event.GetItem().IsOk() && event.GetItem() == records->GetSelection() &&
+            records->GetItemData(event.GetItem()) && place && place->IsEnabled())
+            dispatch("place", "");
+        else
+            event.Skip();
+    }
+
     /** @brief Whether the KUA-owned panel still has a live native window. */
     bool alive() const noexcept { return panel.get() != nullptr; }
 
@@ -357,6 +364,8 @@ struct Browser final
         if (target.IsOk()) {
             records->SelectItem(target);
             records->EnsureVisible(target);
+        } else {
+            records->UnselectAll();
         }
         updating = false;
         if (auto* count = result_count.get()) {

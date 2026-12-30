@@ -20,7 +20,7 @@ For the stored data model and reconciliation behavior, see [automatic block comp
 
 ## Validate registered libraries
 
-1. Choose **KiCad Blocks Tasks → Checks & PCB → Validate registered libraries**.
+1. Choose **Blocks → Library tools → Validate registered libraries**.
 2. Review the aggregate report.
 3. Open the per-block findings for missing assets, invalid manifests, revision/hash errors, profile inconsistencies, unresolved dependencies, cycles, or recursive ERC violations.
 
@@ -31,7 +31,7 @@ The aggregate report is named `library-validation.json`. Per-block ERC reports a
 ## Export a recursive BOM
 
 1. Select one placed block instance in Eeschema.
-2. Choose **KiCad Blocks Tasks → Checks & PCB → Export recursive BOM**.
+2. Choose **Blocks → Reports → Export recursive BOM**.
 3. Inspect the generated BOM for the root implementation and its automatically detected child dependencies.
 
 The action refreshes dependency metadata from the saved implementation before export. The selected root instance's typed parameter overrides are applied to supported text tokens. Nested child instances use the child block's declared parameter defaults.
@@ -39,7 +39,7 @@ The action refreshes dependency metadata from the saved implementation before ex
 ## Run recursive ERC
 
 1. Select one placed block instance.
-2. Choose **KiCad Blocks Tasks → Checks & PCB → Run recursive ERC**.
+2. Choose **Blocks → Reports → Run recursive ERC**.
 3. Review the KiCad CLI output and generated report.
 
 The action refreshes dependency metadata from the saved implementation before checking the recursive tree. Recursive BOM/ERC is separate from the consuming project's native BOM, netlist, and ERC. Native project-level outputs see the facade and external pins only; they do not automatically include components in the separately stored implementation.

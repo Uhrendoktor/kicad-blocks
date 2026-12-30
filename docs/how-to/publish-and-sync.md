@@ -10,7 +10,7 @@ Use a shared implementation when a change should be available to every project t
 
 For an already placed block, choose **Actions → Open implementation** in Properties to follow the instance's applied configuration.
 
-Choose **Manage → Implementations…** in the dock to import another schematic, choose the default or edit a variant. **Add implementation…** asks for a unique selector and a source schematic. Choose an existing selector to rename it, replace its schematic or remove the variant.
+Choose **Manage → Implementations…** in the browser to import another schematic, choose the default or edit a variant. **Add implementation…** asks for a unique selector and a source schematic. Choose an existing selector to rename it, replace its schematic or remove the variant.
 
 ## Edit facade pin geometry
 
@@ -21,7 +21,7 @@ Choose **Manage → Implementations…** in the dock to import another schematic
 
 Pin names, numbers, and electrical types are intentionally read-only in this editor because the implementation's root hierarchical labels are the interface source of truth. Publish the block to copy the changed facade geometry into the shared library revision. Publish uses three-way conflict detection and reports any already-placed instances that need an explicit interface migration.
 
-To edit in KiCad's Symbol Editor, use **Manage → Edit project facade in Symbol Editor** in the [native browser](../getting-started.md#what-kicad-loads). Confirm the project catalog update. For a placed facade, use **Properties → Actions → Edit facade in Symbol Editor**. Both commands require the matching [Eeschema overlay](../getting-started.md#enable-native-previews). Save or revert in KiCad before switching to another symbol. On closing the Symbol Editor, confirm whether to publish a changed facade. Blocks rechecks the symbol and source revision before publishing. Changing pin numbers, names or electrical types here prevents publishing. Edit the implementation interface instead.
+To edit in KiCad's Symbol Editor, use **Manage → Edit project facade in Symbol Editor** in the [native browser](../getting-started.md#what-kicad-loads). Confirm the project catalog update. For a placed facade, use **Properties → Actions → Edit facade in Symbol Editor**. Both commands require the matching [Eeschema overlay](../getting-started.md#enable-native-previews). Save or revert in KiCad before switching to another symbol. After saving, review whether to publish the changed facade. On older overlays this prompt appears when you close the editor. Blocks rechecks the symbol and source revision before publishing. Changing pin numbers, names or electrical types here prevents publishing. Edit the implementation interface instead.
 
 ## Publish a shared implementation and facade
 

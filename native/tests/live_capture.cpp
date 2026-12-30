@@ -78,8 +78,15 @@ class Driver final : public wxTimer
         }
         const auto* root = scope->document_uuid.c_str();
         const auto* sheet = scope->sheet_path.c_str();
+        bool preferences = false;
+        auto* bar = frame->GetMenuBar();
+        for (size_t i = 0; bar && i < bar->GetMenuCount(); ++i) {
+            if (bar->GetMenu(i)->FindItem(wxString::FromUTF8("Manage KiCad Blocks Libraries…")) != wxNOT_FOUND)
+                preferences = true;
+        }
+        log(preferences ? "Library preferences installed" : "Missing library preferences");
         const int page = step(frame.get(), 5);
-        std::fprintf(stderr, "[blocks-live] Symbol Properties page=%d\\n", page);
+        std::fprintf(stderr, "[blocks-live] Symbol Properties page=%d\n", page);
         const int miss = tools->select_symbol_at(token, root, sheet, 5000000, 5000000);
         const int hit = tools->select_symbol_at(token, root, sheet, 148590000, 101600000);
         std::fprintf(stderr, "[blocks-live] Eeschema pick miss=%d hit=%d\n", miss, hit);
@@ -118,7 +125,7 @@ class Driver final : public wxTimer
                      before, edit, dirty, wrong, saved);
         if (window && action(KUA_SYMBOL_QUERY) == 1)
             window->Close();
-        return page == 1 && picked && placed && before == 1 && edit == 1 && dirty == 2 && wrong == 0 && saved == 1;
+        return preferences && page == 1 && picked && placed && before == 1 && edit == 1 && dirty == 2 && wrong == 0 && saved == 1;
     }
 
     bool select(wxWindow* panel, const char* name, int index)

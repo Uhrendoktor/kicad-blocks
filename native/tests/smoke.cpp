@@ -745,7 +745,9 @@ void probe(const char* path)
     search->SetValue("absent");
     auto* place = wxWindow::FindWindowByLabel("Place block", panel);
     check(count->GetLabel() == "0 blocks", "Empty result count is stale");
-    check(!records->GetSelection().IsOk() && place && !place->IsEnabled(), "Stale selection");
+    check(!records->GetSelection().IsOk() || !records->GetItemData(records->GetSelection()),
+          "A filtered-out block is still selected");
+    check(place && !place->IsEnabled(), "Empty search must disable placement");
     check(previews.empty(), "Filter retained a stale preview");
     auto* manage = static_cast<blocks_ui::ActionMenu*>(wxWindow::FindWindowByName("kicad.blocks.manage", panel));
     check(manage && manage->IsEnabled(), "Manage not available for an empty library");

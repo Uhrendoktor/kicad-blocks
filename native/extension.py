@@ -374,6 +374,9 @@ def _search(query, *, reload=False):
     # Keep distinct registered roots even when folder basenames collide.
     roots = list(dict.fromkeys([*(Path(p).resolve() for p in plugin.configured_library_roots()),
                                 *(r.path.parent.resolve() for r in _visible)]))
+    if _search_query.strip():
+        matched = {r.path.parent.resolve() for r in _visible}
+        roots = [root for root in roots if root in matched]
     names = [root.name for root in roots]
     titles = [name if name and names.count(name) == 1 else str(path)
               for path, name in zip(roots, names, strict=True)]
@@ -509,7 +512,7 @@ def _manage_profiles():
 
 
 def _layout_manager_state(record):
-    """Build the same many-to-many availability map used by the legacy manager."""
+    """Resolve implementation availability for each saved layout."""
 
     from kicad_blocks.model import slugify
 
@@ -747,7 +750,7 @@ def _manage_layout_add():
         if temporary_source is not None:
             temporary_source.unlink(missing_ok=True)
 
-    # Match the legacy manager: open a newly stored board after its manifest save.
+    # Open the new board only after saving the manifest.
     choices = plugin._layout_choices(updated)
     selected_index = next(
         (

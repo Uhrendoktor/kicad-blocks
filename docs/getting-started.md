@@ -15,9 +15,9 @@ Enable the KiCad API in **Preferences → Plugins** in each editor you use. Save
 
 Choose **Blocks → Browse and place blocks**. A floating browser opens with registered libraries on the left. Expand a folder and select a block. Switch between **Facade**, **Schematic**, **PCB** and **Details** on the right. The schematic and PCB tabs have their own source selectors. Use **Ctrl+F** to filter by name, pin or parameter. Double-click a block or press Enter to place it. The browser can also dock to the editor.
 
-Choose **Facade**, **Schematic**, **PCB layout** or **Details** below the results. The dock displays zoom controls when a drawing is available. The **Schematic** and **PCB layout** views each offer a selector and a button to open the corresponding stored file. **Manage** groups library folders, implementations, PCB layouts, parameters, profiles and publishing. The refresh button beside search reloads the catalog.
+Use the camera controls to zoom or fit a drawing. The **Schematic** and **PCB** tabs each offer a button to open the corresponding stored file. The refresh button beside search reloads the catalog.
 
-The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. **Library tools** lets you choose a block and open an editor directly. In the dock, **Manage** uses the highlighted library block. The title of each manager identifies the block it will change. Filter the chooser or a table by any column, including filenames and descriptions. See the [native editor gallery](visual-evidence.md#current-kua-native-evidence).
+The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. **Library tools** lets you choose a block and open an editor directly. In the browser, **Manage** uses the highlighted library block. The title of each manager identifies the block it will change. Filter the chooser or a table by any column, including filenames and descriptions. See the [native editor gallery](visual-evidence.md#current-kua-native-evidence).
 
 | To do this | Choose |
 | --- | --- |

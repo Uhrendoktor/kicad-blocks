@@ -41,7 +41,7 @@ Use the [existing field semantics](../reference.md). A profile populates variant
 | Refresh | Re-read the live instance and its source. No design or library writes. |
 | Update this instance | Preview the selected reference, source revision, facade and field differences. Preserve identity, annotation, transform, pin IDs, wiring, local link and valid overrides. Block incompatible pin changes and unresolved overrides. Confirm and commit once, then verify the result after reopening. |
 | Synchronize local copy | Compare local and shared files with their common baseline. Show direction and conflicts per file before writing. Never pull over divergent local work. |
-| Publish | From the dock, review shared library writes and the list of compatible placements to refresh or skip. Report publication and schematic refresh separately. KiCad undo cannot roll back library writes. |
+| Publish | From the browser, review shared library writes and the list of compatible placements to refresh or skip. Report publication and schematic refresh separately. KiCad undo cannot roll back library writes. |
 
 The current publication path scans all matching symbols. **Update this instance** must never call that path. If a shared embedded definition or repeated sheet would change additional occurrences, disable the single-instance write and list the affected occurrences for a separately confirmed project update. Prove isolation by saving and reopening a design containing two instances before enabling this command.
 
@@ -53,7 +53,7 @@ The [screen catalog](../../tests/ui_contract_catalog.json) and [dialog calls](..
 | --- | --- |
 | Legacy Task Hub | Blocks menu and context actions. Retire the duplicate launcher. |
 | Functional Block Library, Place Functional Block chooser, Record picker | The dock offers search, results, full details and Place. **Blocks → Library tools** includes a searchable block chooser for opening editors, with the selected library path shown in full. |
-| Instance configuration, Open implementation chooser, Open PCB layout chooser | Properties for a placement. In the dock, use the displayed record's variant and layout selectors for library assets. |
+| Instance configuration, Open implementation chooser, Open PCB layout chooser | Properties for a placement. In the browser, use the displayed record's variant and layout selectors for library assets. |
 | Manage Libraries | The browser's **Manage → Libraries…** action opens an editor-owned modeless wxWidgets table with add, create, change folder, unregister and set default. Environment overrides are fixed; unregister leaves files intact and the last root cannot be removed. |
 | Create Block from Selection or Sheet | A short, editor-owned form showing the captured source, destination and derived pins. Support a selected circuit, a selected sheet or the active sheet. Validate before registering anything. |
 | Implementations manager and Implementation details | Open **Manage → Implementations…** to start with a blank schematic, import a file or copy an existing circuit. Double-click to open a file. The base schematic remains accessible when a named implementation becomes the default. The table also offers rename, replacement, removal and the parameter editor. Parameter declarations use typed defaults and descriptions; saves check block identity, asset revision and manifest version, then revalidate all profiles. |

@@ -507,6 +507,7 @@ jobs:
               xvfb-run -a -s "-screen 0 2880x1920x24" ctest --test-dir build/native --output-on-failure
           done
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: blocks-native-browser
           path: build/native-browser-*.png

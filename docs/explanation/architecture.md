@@ -15,7 +15,7 @@ The Python package handles block formats, validation, variants, profiles, publis
 
 The native extension is the only visual entry point. The worker runs without any GUI toolkit.
 
-See the [native workflow and migration plan](native-workflows.md) for how the dock and Properties panel divide library and instance operations.
+See the [native workflow and migration plan](native-workflows.md) for how the browser and Properties panel divide library and instance operations.
 
 
 ## Native preview boundary

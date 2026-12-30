@@ -119,7 +119,7 @@ The facade stores configuration on each placed symbol instance:
 | `KB_LAYOUT` | Selected PCB layout ID. |
 | `KB_PARAM_<NAME>` | Typed override for a declared block parameter. |
 
-Edit these fields through **KiCad Blocks Tasks → Configure selected instance** or KiCad's **Symbol Properties → Fields** page. They belong to the selected symbol instance, not to the shared library.
+Edit these fields through **Blocks → Configure selected instance** or KiCad's **Symbol Properties → Fields** page. They belong to the selected symbol instance, not to the shared library.
 
 ## Parameters and token expansion
 

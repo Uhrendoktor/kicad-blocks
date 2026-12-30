@@ -1,4 +1,4 @@
-"""Headless editor operations shared by KUA and the compatibility plugin."""
+"""Headless editor operations for the KiCad Blocks native extension."""
 
 from __future__ import annotations
 
@@ -1243,7 +1243,7 @@ def _is_unsupported_schematic_move_error(exc: Exception) -> bool:
 
 
 def place_library_record(record, kicad, project_dir, roots, editor_window_id=None):
-    """Use one registration, reload and placement path for both browsers."""
+    """Register and place the facade using the stock schematic IPC interface."""
     _register_block(project_dir, record, kicad, roots)
     if not _LAST_LIBRARY_RELOAD_OK:
         return None
@@ -2410,7 +2410,7 @@ def _open_generated_pcb_copy(kicad, board_path: Path):
 
 
 def action_groups():
-    """Shared command labels, help, action IDs and icons for both editor integrations."""
+    """Command labels, help, action IDs and icons for the Blocks menu."""
     return [
         (
             "Use & build",
