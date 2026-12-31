@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -44,8 +45,17 @@ class ReleasePackageTests(unittest.TestCase):
                 names = archive.namelist()
                 prefix = "kicad-blocks-1.1.0-linux-x86_64/"
                 self.assertIn(prefix + "README.md", names)
+                readme = archive.read(prefix + "README.md").decode()
+                for target in re.findall(r"\]\(([^)]+)\)", readme):
+                    if "://" not in target and not target.startswith("#"):
+                        self.assertIn(prefix + target.partition("#")[0], names)
                 self.assertIn(prefix + "LICENSE", names)
                 self.assertIn(prefix + "docs/live-kicad/schematic-editor.png", names)
+                self.assertIn(prefix + "docs/live-kicad/symbol-properties.png", names)
+                self.assertIn(prefix + "docs/visual-evidence.md", names)
+                for view in ("facade", "schematic", "pcb"):
+                    for area in ("canvas", "dock"):
+                        self.assertIn(prefix + f"docs/live-kicad/{view}-{area}.png", names)
                 domain = prefix + "plugin/kicad-blocks/kicad_blocks/"
                 modules = {path.removeprefix(domain) for path in names if path.startswith(domain)}
                 manifest = archive.read(prefix + "native/domain-files.txt").decode().splitlines()
