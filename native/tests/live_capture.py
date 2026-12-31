@@ -43,7 +43,12 @@ def placed_fixture(directory, record):
     register_project_symbol_library(directory, nickname, catalog)
     symbol = _direct(parse_sexpr(catalog.read_text(encoding="utf-8")), "symbol")
     symbol[1] = _Quoted(f'{nickname}:{record.manifest["symbol_name"]}')
-    # Preserve the library definition and copy the real field defaults onto X1.
+    # Give the embedded occurrence a native alternate to exercise the picker.
+    # The source and project catalog stay unchanged for the publication check.
+    ground = next(pin for unit in _all(symbol, "symbol") for pin in _all(unit, "pin")
+                  if _direct(pin, "number")[1] == "4")
+    ground.append(["alternate", _Quoted("AGND"), "passive", "line"])
+    # Copy the real field defaults onto X1.
     fields = []
     for prop in _all(symbol, "property"):
         at = _direct(prop, "at")
@@ -126,10 +131,16 @@ def _capture(process, output):
             for line in request.read_text().splitlines():
                 area, *bounds = line.split()
                 x, y, w, h = map(int, bounds)
-                if area not in ("editor", "dock", "canvas", "properties", "pins") or min(x, y) < 0 or (
+                if area not in ("editor", "dock", "canvas", "properties", "pins", "add-map") or min(x, y) < 0 or (
                         x + w > screen.width or y + h > screen.height):
                     raise ValueError(f"Invalid screen bounds: {line}")
                 box = x, y, x + w, y + h
+                if area == "add-map":
+                    subprocess.run(["xdotool", "mousemove", str(x + w // 2), str(y + h // 2), "click", "1"],
+                                   check=True, timeout=3)
+                    time.sleep(0.35)
+                    screen = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+                    continue
                 if request.stem == "context":
                     # X1 is already selected in the editor. Click on the
                     # canvas, then dismiss outside the menu on the empty desktop.
@@ -156,6 +167,14 @@ def _capture(process, output):
                         time.sleep(0.25)
                         active = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
                         active.crop(dialog_box).save(output / f"{request.stem}-selected.png")
+                        # A single click only selects. Follow it with a separate
+                        # double-click to open KiCad's real assignment editor.
+                        time.sleep(0.45)
+                        subprocess.run(["xdotool", "click", "--repeat", "2", "--delay", "90", "1"],
+                                       check=True, timeout=3)
+                        time.sleep(0.35)
+                        active = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+                        active.crop(dialog_box).save(output / f"{request.stem}-editing.png")
                 if area == "properties":
                     dialog_box = box
                 if area == "canvas":

@@ -980,6 +980,8 @@ void probe(const char* path)
         open_popup();
         check(popup.GetMenuItemCount() == 2, "Unrelated popup modified");
         popup.Append(22004, "Symbol aktualisieren");
+        popup.UpdateUI();
+        check(popup.GetMenuItemCount() == 6, "Missing commands before popup layout");
         open_popup();
         open_popup();
         check(popup.GetMenuItemCount() == 6 && popup.FindItemByPosition(1)->GetItemLabelText() == configure,

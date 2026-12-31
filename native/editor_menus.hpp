@@ -98,27 +98,60 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
         menu->Bind(wxEVT_MENU, &EditorMenus::invoke, this, entry.id);
     }
 
+    wxWeakRef<wxMenu> prepared;
+
+    wxMenuItem* popup_anchor(wxMenu* menu, const Entry& entry) const
+    {
+        const auto id = ids.find(entry.anchor);
+        if (id != ids.end()) {
+            auto* item = menu->FindItem(id->second);
+            if (item && item->GetMenu() == menu)
+                return item;
+        }
+        // Some builds expose only a subset of the action descriptors.
+        const auto label = translated_label(entry.anchor);
+        if (!label.empty())
+            for (auto* item : menu->GetMenuItems())
+                if (!item->IsSeparator() && item->GetItemLabelText() == label)
+                    return item;
+        return nullptr;
+    }
+
     int FilterEvent(wxEvent& event) override
     {
-        if (event.GetEventType() != wxEVT_MENU_OPEN || !frame)
+        if (!frame)
             return Event_Skip;
-        auto* menu = static_cast<wxMenuEvent&>(event).GetMenu();
-        if (!menu || menu->GetParent() || menu->IsAttached() || !menu->GetInvokingWindow() ||
-            wxGetTopLevelParent(menu->GetInvokingWindow()) != frame.get())
+        wxMenu* menu = nullptr;
+        if (event.GetEventType() == wxEVT_UPDATE_UI) {
+            // PopupMenu calls UpdateUI for each item before the platform
+            // measures the popup. On GTK the open event arrives after mapping.
+            menu = wxDynamicCast(event.GetEventObject(), wxMenu);
+            if (!menu || menu == prepared.get())
+                return Event_Skip;
+        } else if (event.GetEventType() == wxEVT_MENU_OPEN) {
+            menu = static_cast<wxMenuEvent&>(event).GetMenu();
+        } else {
             return Event_Skip;
+        }
+        if (!menu || menu->GetParent() || menu->IsAttached() || !menu->GetWindow() ||
+            wxGetTopLevelParent(menu->GetWindow()) != frame.get() || context.front().owner.get() == menu)
+            return Event_Skip;
+        prepared = menu;
         // Match only the single-symbol popup. Leave KiCad's tools, shortcut
         // handling, disambiguation and all other context menus untouched.
+        std::vector<wxMenuItem*> anchors;
         for (const auto& entry : context) {
-            const auto anchor = ids.find(entry.anchor);
-            if (anchor == ids.end() || !menu->FindItem(anchor->second))
+            auto* anchor = popup_anchor(menu, entry);
+            if (!anchor)
                 return Event_Skip;
+            anchors.push_back(anchor);
         }
         for (auto& entry : context)
             remove(entry);
         target = selected_block();
         if (target)
-            for (auto& entry : context)
-                insert(entry, menu, menu->FindItem(ids.at(entry.anchor)), true);
+            for (size_t i = 0; i < context.size(); ++i)
+                insert(context[i], menu, anchors[i], true);
         return Event_Skip;
     }
 
@@ -146,9 +179,12 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
 
     // A cold editor may report actions before it assigns their final UI IDs.
     // Use the host's own translated name only if the ID lookup failed.
-    static wxMenuItem* translated_anchor(wxMenuBar* bar, const std::string& action, wxMenu*& menu)
+    static wxString translated_label(const std::string& action)
     {
         static const std::map<std::string, const char*> labels{
+            {"eeschema.InteractiveEdit.properties", "Properties..."},
+            {"eeschema.EditorControl.editWithSymbolEditor", "Edit with Symbol Editor"},
+            {"eeschema.InteractiveEdit.updateSymbol", "Update Symbol..."},
             {"eeschema.InteractiveDrawing.placeSymbol", "Place Symbols"},
             {"common.Control.showSymbolBrowser", "Symbol Library Browser"},
             {"eeschema.InteractiveEdit.changeSymbols", "Change Symbols..."},
@@ -160,9 +196,14 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
             {"pcbnew.EditorControl.placeFootprint", "Place Footprints"},
         };
         auto it = labels.find(action);
-        if (it == labels.end())
+        return it == labels.end() ? wxString{} : wxGetTranslation(wxString::FromUTF8(it->second));
+    }
+
+    static wxMenuItem* translated_anchor(wxMenuBar* bar, const std::string& action, wxMenu*& menu)
+    {
+        const auto label = translated_label(action);
+        if (label.empty())
             return nullptr;
-        const auto label = wxGetTranslation(wxString::FromUTF8(it->second));
         for (size_t i = 0; i < bar->GetMenuCount(); ++i) {
             auto* section = bar->GetMenu(i);
             for (auto* item : section->GetMenuItems()) {
