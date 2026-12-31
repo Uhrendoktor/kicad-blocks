@@ -450,7 +450,6 @@ struct LayoutManagerDialog final
     wxWeakRef<wxDialog> dialog;
     wxWeakRef<wxListCtrl> rows;
     wxWeakRef<wxChoice> implementation;
-    wxWeakRef<wxButton> edit_facade;
     wxWeakRef<wxButton> open;
     wxWeakRef<wxButton> remove;
     wxWeakRef<wxButton> make_default;

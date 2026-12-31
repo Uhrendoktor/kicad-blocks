@@ -19,6 +19,7 @@ import kua
 from kicad_blocks import editor_actions as plugin
 from kicad_blocks import properties
 from kicad_blocks.repository import (
+    _project_symbol_state,
     _symbol_definition_digest_from_file,
     add_library_root,
     remove_library_root,
@@ -356,6 +357,28 @@ def on_editor_reset():
 shutdown = on_editor_reset
 
 
+def _restore_project_facade(record):
+    """Use a project drawing only when its sync baseline belongs to this revision."""
+    manifest = record.manifest
+    baseline = manifest.get("catalog_symbol_hash")
+    if not baseline or kua.current_editor.kind() != kua.EditorKind.schematic:
+        return
+    path = kua.current_editor.path()
+    if not isinstance(path, str) or not Path(path).is_absolute():
+        return
+    identity = (str(record.path), manifest["block_id"], manifest["revision"])
+    catalog = Path(path).parent / ".kicad_blocks" / plugin.LIBRARY_CATALOG_NAME
+    try:
+        if not catalog.is_file():
+            return
+        _, state = _project_symbol_state(catalog)
+        if state["symbols"].get(manifest["symbol_name"]) == baseline:
+            _saved_facades[identity] = (path, catalog)
+    except (OSError, ValueError):
+        # A broken local registration must not prevent browsing shared symbols.
+        _LOG.warning("Could not read the project facade state for %s", catalog, exc_info=True)
+
+
 def _select(record, *, reload=False):
     """Resolve a catalog record and refresh it alongside the live editor selection.
 
@@ -364,6 +387,8 @@ def _select(record, *, reload=False):
     block ID and revision instead.
     """
     global _selected
+    if record and (reload or record is not _selected):
+        _restore_project_facade(record)
     _selected = record
     _refresh_details(reload=reload)
 
@@ -1074,6 +1099,10 @@ def _manage_facade_geometry():
         # KiCad owns the loaded project library cache. Reload it in the bounded
         # worker rather than making an IPC round-trip from the editor GUI thread.
         _launch(["reload-facade-library", project_file])
+        identity = (str(record.path), record.manifest["block_id"], record.manifest["revision"])
+        _saved_facades[identity] = (editor.path(), catalog_path)
+        if _selected and _selected.path == record.path:
+            _refresh_details(reload=True)
 
 
 def _parameter_details(existing=None):

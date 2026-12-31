@@ -1216,6 +1216,8 @@ def test_native_facade_geometry_edits_project_catalog_and_queues_reload(monkeypa
     native.launch_worker.assert_called_once()
     worker_args = native.launch_worker.call_args.args[0]
     assert worker_args[:2] == ["reload-facade-library", str(project_file)]
+    assert ui.previews.call_args.args[1] == (str(catalog), block.manifest["symbol_name"], "")
+    assert ui.previews.call_args.args[-1] is True
     ui.error.assert_not_called()
     browser["on_editor_reset"]()
 
@@ -2117,4 +2119,21 @@ def test_saved_project_artwork_updates_preview_without_publishing(monkeypatch, t
     assert ui.previews.call_args.args[-1] is True
     assert record.symbol_library.read_bytes() == before
     native.launch_worker.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+def test_reopen_project_previews_saved_artwork_only_for_its_source(monkeypatch, tmp_path):
+    from kicad_blocks.repository import build_project_symbol_catalog
+
+    record = _make_native_profile_block(tmp_path)
+    catalog = build_project_symbol_catalog(tmp_path, [record.path.parent])
+    catalog.write_text(catalog.read_text().replace('(property "Value" "', '(property "Value" "Local ', 1))
+    browser, _, ui, _ = _native_profile_browser(monkeypatch, tmp_path, record)
+    assert ui.previews.call_args.args[1][0] == str(catalog)
+    browser["on_editor_reset"]()
+    # Do not silently substitute a drawing from a different published baseline.
+    state = catalog.with_suffix(".sync.json")
+    state.write_text(json.dumps({"symbols": {record.manifest["symbol_name"]: "other"}}))
+    browser, _, ui, _ = _native_profile_browser(monkeypatch, tmp_path, record)
+    assert ui.previews.call_args.args[1][0] == str(record.symbol_library)
     browser["on_editor_reset"]()
