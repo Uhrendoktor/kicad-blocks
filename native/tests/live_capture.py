@@ -147,7 +147,10 @@ def _capture(process, output):
                     bounds = _ink_bounds(screen.crop(box))
                     if bounds and dialog_box:
                         xx = x + bounds[2] - 8
-                        yy = y + int(bounds[1] + (bounds[3] - bounds[1]) * 0.65)
+                        column = screen.crop(box).convert("RGB")
+                        rows = [i for i in range(column.height)
+                                if abs(column.getpixel((xx - x, i))[0] - column.getpixel((xx - x, i))[2]) > 65]
+                        yy = y + (rows[-1] if rows else (bounds[1] + bounds[3]) // 2)
                         subprocess.run(["xdotool", "mousemove", str(xx), str(yy), "click", "1"],
                                        check=True, timeout=3)
                         time.sleep(0.25)

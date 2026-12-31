@@ -133,6 +133,30 @@ class Driver final : public wxTimer
     bool ok = true;
     bool waiting = false;
 
+    // KiCad's GTK menu titles can contain accelerator markup and invisible
+    // direction marks. Find the item first, then check its actual parent.
+    wxMenuItem* command(const char* title, const char* label)
+    {
+        auto* bar = frame->GetMenuBar();
+        for (size_t i = 0; bar && i < bar->GetMenuCount(); ++i) {
+            auto* section = bar->GetMenu(i);
+            for (auto* item : section->GetMenuItems()) {
+                if (item->GetItemLabelText() != wxString::FromUTF8(label))
+                    continue;
+                auto caption = bar->GetMenuLabelText(i);
+                wxString letters;
+                for (auto c : caption)
+                    if (c >= 'A' && c <= 'z')
+                        letters += c;
+                if (letters.CmpNoCase(wxString::FromUTF8(title)) == 0)
+                    return item;
+                std::fprintf(stderr, "[blocks-live] Unexpected owner of %s is %s at %zu\\n",
+                             label, caption.ToUTF8().data(), i);
+            }
+        }
+        return nullptr;
+    }
+
     // Exercise the negotiated host table. Only the disposable build has
     // this extra test helper to drive KiCad tool events and move a real pin.
     bool exercise_tools()
@@ -165,14 +189,13 @@ class Driver final : public wxTimer
         log(preferences ? "Library preferences installed" : "Missing library preferences");
         bool commands = true;
         for (auto [title, label] : std::initializer_list<std::pair<const char*, const char*>>{
-                {"View", "Functional Block Library"}, {"Edit", "Configure Block…"},
+                {"Place", "Functional Block…"}, {"View", "Functional Block Library"}, {"Edit", "Configure Block…"},
                 {"Tools", "Edit Block Implementation"}, {"Tools", "Update Block from Project Library…"},
                 {"Tools", "Create Block from Selection or Sheet…"}, {"Tools", "Generate Block BOM…"},
                 {"Inspect", "Run Block ERC…"}}) {
-            const auto idx = bar ? bar->FindMenu(title) : wxNOT_FOUND;
-            auto* menu = idx != wxNOT_FOUND ? bar->GetMenu(idx) : nullptr;
-            const auto id = menu ? menu->FindItem(wxString::FromUTF8(label)) : wxNOT_FOUND;
-            const bool enabled = id != wxNOT_FOUND && menu->IsEnabled(id);
+            auto* item = command(title, label);
+            const auto id = item ? item->GetId() : wxNOT_FOUND;
+            const bool enabled = item && item->IsEnabled();
             std::fprintf(stderr, "[blocks-live] %s > %s id=%d enabled=%d\n", title, label, id, enabled);
             commands &= enabled;
         }
@@ -276,16 +299,19 @@ class Driver final : public wxTimer
         const auto dir = wxString::FromUTF8(output) + "/";
         if (view < 0) {
             wxMenuBar* bar = frame->GetMenuBar();
-            const int index = bar ? bar->FindMenu("Place") : wxNOT_FOUND;
-            wxMenu* menu = index != wxNOT_FOUND ? bar->GetMenu(index) : nullptr;
-            int id = menu ? menu->FindItem(wxString::FromUTF8("Functional Block…")) : wxNOT_FOUND;
-            if (bar && attempts >= 12 && id == wxNOT_FOUND && menu) {
+            auto* placement = command("Place", "Functional Block…");
+            auto* menu = placement ? placement->GetMenu() : nullptr;
+            int id = placement ? placement->GetId() : wxNOT_FOUND;
+            if (bar && attempts >= 12 && !placement) {
                 if (attempts == 12) {
-                    log("Missing native placement action, capturing remaining diagnostics");
-                    for (auto* item : menu->GetMenuItems())
-                        std::fprintf(stderr, "[blocks-live] Place %d %s\n", item->GetId(),
-                                     item->GetItemLabelText().ToUTF8().data());
-                    ok = false;
+                    log("Missing Place action, continuing with the browser for diagnostics");
+                    for (size_t m = 0; m < bar->GetMenuCount(); ++m) {
+                        auto* section = bar->GetMenu(m);
+                        std::fprintf(stderr, "[blocks-live] Menu %zu %s\\n", m,
+                                     bar->GetMenuLabelText(m).ToUTF8().data());
+                        for (auto* item : section->GetMenuItems())
+                            std::fprintf(stderr, "  %d %s\\n", item->GetId(), item->GetItemLabelText().ToUTF8().data());
+                    }
                 }
                 const auto fallback = bar->FindMenu("Blocks");
                 menu = fallback == wxNOT_FOUND ? nullptr : bar->GetMenu(fallback);
