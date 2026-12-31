@@ -2,11 +2,11 @@
 
 Turn selected schematic circuit items or a hierarchical sheet into a reusable circuit. Place a standard KiCad symbol in each project and keep the editable schematic, variants and PCB layouts together in a shared library.
 
-[Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
+[What a block means](docs/explanation/block-concept.md) · [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
 
-Open **Blocks → Browse and place blocks** to search across libraries in a floating window. The [preview-enabled build](docs/getting-started.md#enable-native-previews) shows **Facade**, **Schematic**, **PCB** and **Details** tabs. Manage folders in **Preferences → Manage KiCad Blocks Libraries** in Eeschema or its project manager while Eeschema is open.
+Choose **Place → Functional Block…** to place a circuit or **View → Functional Block Library** to search across libraries in a floating window. The [preview-enabled build](docs/getting-started.md#enable-native-previews) shows **Facade**, **Schematic**, **PCB** and **Details** tabs. Manage folders in **Preferences → Manage KiCad Blocks Libraries** in Eeschema or its project manager while Eeschema is open.
 
-Press **E** over a placed block and choose **KiCad Blocks** to configure the instance, edit its facade, find its source or open its schematic and PCB. Select the block to keep its editable parameters visible in Eeschema’s **Properties** panel.
+Press **E** over a placed block and choose **KiCad Blocks** to configure the instance, review an update, manage a local copy, edit its facade, find its source or open its schematic and PCB. The **Pin Functions** and **Pin Map** tabs let you [pick pins on the symbol](docs/how-to/configure.md#edit-pin-assignments-on-the-symbol). Select the block on the sheet to keep its editable parameters visible in Eeschema’s **Properties** panel.
 
 The ECC83 example shows the [Push-pull schematic](docs/live-kicad/schematic-dock.png) in the browser while X1 has a draft BIAS value in Properties. Switch views to inspect the [facade](docs/live-kicad/facade-dock.png) or [routed PCB layout](docs/live-kicad/pcb-dock.png).
 
@@ -22,7 +22,7 @@ The full IPC integration tests target **KiCad 10.99 nightly on Linux x86_64 with
 
 ## Use a block
 
-1. Select circuit items (including a component and named net labels), select one hierarchical sheet, or clear the selection to use the open sheet. Choose **Create Block from Selection or Sheet**.
+1. Select circuit items (including a component and named net labels), select one hierarchical sheet, or clear the selection to use the open sheet. Choose **Tools → Create Block from Selection or Sheet…**.
 2. Expand a library in the floating browser and choose **Place block**. With the matching Eeschema overlay, click to place the facade or press Escape to cancel. Stock IPC builds insert at sheet center and select the symbol for **Move**.
 3. [Configure the instance](docs/how-to/configure.md) to choose a variant, profile, parameters or stored layout. [Publish revisions](docs/how-to/publish-and-sync.md) to share changes.
 

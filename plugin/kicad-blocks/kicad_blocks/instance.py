@@ -129,7 +129,17 @@ def _review_update(client, schematic, item):
     if item.proto.definition == replacement:
         raise ValueError("This facade already matches the project catalog.")
     digest = hashlib.sha256(replacement.SerializeToString(deterministic=True)).hexdigest()
-    changes = [f"{pin.number} · {pin.name}" for pin in library.pins]
+    from kipy.schematic_types import ElectricalPinType
+
+    def describe(pin):
+        kind = ElectricalPinType.Name(pin.electrical_type).removeprefix("EPT_")
+        return f"{pin.name} · {kind.lower().replace('_', ' ')}"
+
+    def address(pin):
+        return str(pin.number), pin.position.x, pin.position.y
+
+    existing = {address(pin): describe(pin) for pin in item.definition.pins}
+    changes = [[str(pin.number), existing[address(pin)], describe(pin)] for pin in library.pins]
     return replacement, digest, changes
 
 

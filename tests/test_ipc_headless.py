@@ -20,6 +20,7 @@ from kicad_blocks.editor_actions import (
     LIBRARY_NICKNAME,
     _refresh_placed_facade_instances,
     _register_block,
+    _reload_symbol_library,
     make_selected_local,
     sync_selected_local,
 )
@@ -137,6 +138,32 @@ def main() -> None:
             )
             schematic.save()
 
+            # Check two library placements before making any local changes.
+            # KiCad can disambiguate their embedded IDs. Only a genuinely
+            # shared ID must be refused as an isolated update.
+            other = schematic.place_symbol_from_library(
+                f"{nickname}:{symbol_name}", Vector2.from_xy_mm(162, 100), reference="X2"
+            )
+            schematic.save()
+            pair = {item.reference: item for item in schematic.get_symbols()}
+            if set(pair) != {"X1", "X2"}:
+                raise AssertionError(f"Unexpected placed symbols {list(pair)}")
+            first, second = pair["X1"].definition.id, pair["X2"].definition.id
+            if (first.library, first.name) == (second.library, second.name):
+                try:
+                    properties._review_update(kicad, schematic, pair["X1"])
+                except ValueError as exc:
+                    if "Cannot isolate" not in str(exc):
+                        raise
+                else:
+                    raise AssertionError("Offered an isolated update for a shared embedded definition.")
+                print("Verified refusal to update a definition shared by X1 and X2.")
+            else:
+                print("Distinct embedded definitions", first.name, second.name)
+            schematic.remove_items([other])
+            schematic.save()
+            instance = next(iter(schematic.get_symbols()))
+
             # Parameter defaults are normal KiCad symbol custom fields, so
             # instance values can be edited without replacing the facade ID.
             instance_fields = {field.name: field for field in instance.user_fields}
@@ -240,6 +267,38 @@ def main() -> None:
                 or instance.definition.id.name != symbol_name
             ):
                 raise AssertionError("Placed facade has the wrong KiCad library identifier.")
+
+            # Exercise the separate review and update IPC requests reached
+            # from E and Tools. A review alone must not change the symbol.
+            source = project_catalog.read_text(encoding="utf-8")
+            original_pins = {str(pin.number): str(pin.id) for pin in instance.definition.pins}
+            original_fields = {f.name: f.text.value for f in instance.user_fields}
+            for previous, proposed in (("GND", "RETURN"), ("RETURN", "GND")):
+                project_catalog.write_text(source.replace('(name "GND"', f'(name "{proposed}"'), encoding="utf-8")
+                if not _reload_symbol_library(kicad, nickname):
+                    raise AssertionError("Could not reload the disposable project catalog.")
+                model = properties.snapshot(
+                    block, instance.reference, ((f.name, f.text.value) for f in instance.user_fields)
+                )
+                review = properties.execute(kicad, schematic, instance, {
+                    "action": "review", "identity": model["identity"],
+                })
+                if not any(old.startswith(previous + " ·") and new.startswith(proposed + " ·")
+                           for _, old, new in review["pins"]):
+                    raise AssertionError(f"Incorrect update review {review['pins']}")
+                instance = next(iter(schematic.get_symbols()))
+                if previous not in {pin.name for pin in instance.definition.pins}:
+                    raise AssertionError("The review mutated the embedded symbol.")
+                properties.execute(kicad, schematic, instance, {
+                    "action": "update", "identity": model["identity"], "review": review["review"],
+                })
+                instance = next(iter(schematic.get_symbols()))
+                if (str(instance.id) != original_configured_id or instance.reference != "X1"
+                        or {str(pin.number): str(pin.id) for pin in instance.definition.pins} != original_pins
+                        or proposed not in {pin.name for pin in instance.definition.pins}
+                        or {f.name: f.text.value for f in instance.user_fields} != original_fields):
+                    raise AssertionError("The reviewed update lost instance identity, pin IDs or fields.")
+            print("Verified selected facade review, update and restoration through real schematic IPC.")
 
             original_instance_id = str(instance.id)
             selection = SimpleNamespace(get_selection=lambda: [instance])

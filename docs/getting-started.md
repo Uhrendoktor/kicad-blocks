@@ -13,11 +13,11 @@ Enable the KiCad API in **Preferences → Plugins** in each editor you use. Save
 | [ipc_worker.py](../native/ipc_worker.py) | KUA starts a private one-shot worker only for document operations that must run outside the editor GUI thread | Reopens the supported KiCad IPC client, revalidates copied document/sheet/selection identity and returns bounded structured results. It owns **no UI**, and is not a second plugin or socket bridge. |
 | [Python domain package](../plugin/kicad-blocks/kicad_blocks/__init__.py) | Imported by the native extension and worker | Keeps block repositories, manifests, variants, profiles, typed parameters, revisions, publishing, synchronization, validation and PCB policy in Python. |
 
-Choose **Blocks → Browse and place blocks**. A floating browser opens with registered libraries on the left. Expand a folder and select a block. Switch between **Facade**, **Schematic**, **PCB** and **Details** on the right. The schematic and PCB tabs have their own source selectors. Use **Ctrl+F** to filter by name, pin or parameter. Double-click a block or press Enter to place it. The browser can also dock to the editor.
+Choose **Place → Functional Block…** or **View → Functional Block Library**. If the editor lacks these commands, choose **Blocks → Browse and place blocks**. A floating browser opens with registered libraries on the left. Expand a folder and select a block. Switch between **Facade**, **Schematic**, **PCB** and **Details** on the right. The schematic and PCB tabs have their own source selectors. Use **Ctrl+F** to filter by name, pin or parameter. Double-click a block or press Enter to place it. The browser can also dock to the editor.
 
-Use the camera controls to zoom or fit a drawing. The **Schematic** and **PCB** tabs each offer a button to open the corresponding stored file. The refresh button beside search reloads the catalog.
+Use KiCad’s mouse settings over each drawing. By default, the wheel zooms and a middle-button drag pans. Double-click or press **Home** on the canvas to fit the drawing. The **Schematic** and **PCB** tabs each offer a button to open the corresponding stored file. The refresh button beside search reloads the catalog.
 
-The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. **Library tools** lets you choose a block and open an editor directly. In the browser, **Manage** uses the highlighted library block. The title of each manager identifies the block it will change. Filter the chooser or a table by any column, including filenames and descriptions. See the [native editor gallery](visual-evidence.md#current-kua-native-evidence).
+See the [workflow audit](explanation/block-concept.md) for all editor entry points and the scope of each operation. The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. **Library tools** lets you choose a block and open an editor directly. In the browser, **Manage** uses the highlighted library block. The title of each manager identifies the block it will change. Filter the chooser or a table by any column, including filenames and descriptions. See the [native editor gallery](visual-evidence.md#current-kua-native-evidence).
 
 | To do this | Choose |
 | --- | --- |
@@ -30,7 +30,7 @@ The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. *
 
 Find publishing and validation in **Library tools**, project synchronization in **Local copy**, BOM and ERC in **Reports**, and board import commands in **PCB layouts**.
 
-Select a placed facade to edit it in **Properties → Block**. The asterisk indicates unsaved changes. Choose **Apply** or **Revert** before switching to an action that uses saved values. **Actions → Reset parameters to defaults** stages a custom configuration while keeping the implementation and PCB layout. Use **Source and pins** for copyable applied values, pins, paths and revision information. **Actions → Open implementation** resolves the selected instance's local copy, variant and project variables. **Shift+right-click** on the canvas opens commands for the current selection. Ordinary right-click stays with KiCad.
+Select a placed facade to edit it in **Properties → Block**. The asterisk indicates unsaved changes. Choose **Apply** or **Revert** before switching to an action that uses saved values. **Actions → Reset parameters to defaults** stages a custom configuration while keeping the implementation and PCB layout. Use **Source and pins** for copyable applied values, pins, paths and revision information. **Actions → Open implementation** resolves the selected instance's local copy, variant and project variables. **Shift+right-click** on the canvas opens commands for the current selection. The ordinary KiCad symbol menu can also offer configuration, editing and update commands for a block.
 
 **Manage → Edit project facade in Symbol Editor** prepares the selected library block in the current project's KBlocks catalog after confirmation. No placement is required. With an instance selected, **Properties → Actions → Edit facade in Symbol Editor** opens the selected instance's symbol from the root project's generated KBlocks catalog. KUA checks the library path and the active symbol identifier. Save or revert outstanding changes in the Symbol Editor before switching symbols. Save in KiCad and close the Symbol Editor. Blocks compares the opened project symbols with their original definitions. It offers to publish saved changes for an unchanged shared block. Decline to leave the edit in the project catalog. Pin names, numbers and electrical types must match the block interface.
 
@@ -49,7 +49,7 @@ cd kicad-blocks
 
 ### Enable native previews
 
-For GAL views and exact Symbol Editor targeting, build KiCad from the [matching source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23) with the [KUA overlay](https://github.com/Uhrendoktor/kicad-unstable-api/tree/52c88e040f9ba73532a2d79834377f0608699ebc). Use the KUA commit pinned in [CMakeLists.txt](../native/CMakeLists.txt). Add the following argument to the **KiCad** CMake configuration, with an absolute path to that checkout.
+For GAL previews, interactive pin assignments and exact Symbol Editor targeting, build KiCad from the [matching source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23) with the [KUA overlay](https://github.com/Uhrendoktor/kicad-unstable-api/tree/2b2feb35162e6d1001c1435ebce1a50568ca52a3). Use the KUA commit pinned in [CMakeLists.txt](../native/CMakeLists.txt). Add the following argument to the **KiCad** CMake configuration, with an absolute path to that checkout.
 
 ~~~bash
 -DCMAKE_PROJECT_INCLUDE="$KUA_SOURCE/cmake/kicad-native-preview-inject.cmake"
@@ -87,7 +87,7 @@ For a standalone GUI test, configure a separate build directory with `-DBLOCKS_T
 
 ## Use the editor integration
 
-With the matching source overlay, press **E** over a KBlocks symbol and select **KiCad Blocks**. The tab shows the applied settings for that exact occurrence. Its buttons accept the dialog edits before opening the selected action. Use Cancel to discard edits. Shift+right-click invokes Eeschema’s symbol picker, including its ambiguity menu.
+With the matching source overlay, press **E** over a KBlocks symbol and select **KiCad Blocks**. The tab shows the applied settings for that exact occurrence. Its actions accept the dialog edits before continuing. Choose **Update from Project Library…** to compare the placed pins with the catalog or **Manage Local Copy…** to create or synchronize a project copy. Use Cancel to discard edits. Shift+right-click invokes Eeschema’s symbol picker, including its ambiguity menu.
 
 In **Symbol Editor → Blocks**, choose **Save project library and review facade** or **Revert project facade**. Saving covers every pending edit in the project KBlocks library. A separate confirmation controls shared publication. Ordinary saves are also detected on the clean active tab or on close.
 

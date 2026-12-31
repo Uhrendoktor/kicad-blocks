@@ -1813,7 +1813,8 @@ def test_symbol_editor_targets_saved_root_and_rechecks_occurrence(monkeypatch, t
     native.launch_worker.assert_not_called()
     browser["on_editor_reset"]()
 
-def test_live_capture_fixture_contains_one_resolvable_facade(tmp_path):
+@pytest.mark.parametrize("with_ground", [False, True])
+def test_live_capture_fixture_contains_one_resolvable_facade(tmp_path, with_ground):
     import shutil
 
     from kicad_blocks.sexpr import _all, _direct, parse_sexpr
@@ -1822,10 +1823,16 @@ def test_live_capture_fixture_contains_one_resolvable_facade(tmp_path):
 
     if not (shutil.which("kicad-cli-nightly") or shutil.which("kicad-cli")):
         pytest.skip("Requires KiCad CLI")
-    record = create_block(tmp_path / "Library", "Amplifier", parse_pins("IN:input, OUT:output"),
+    pins = "IN:input, OUT:output" + (", POWER:passive, GND:passive" if with_ground else "")
+    record = create_block(tmp_path / "Library", "Amplifier", parse_pins(pins),
                           parameters=parse_parameters("BIAS:number=2.5"))
-    project, uuid, _catalog = placed_fixture(tmp_path / "project", record)
+    project, uuid, catalog = placed_fixture(tmp_path / "project", record)
     schematic = parse_sexpr(project.read_text())
+    embedded = _direct(_direct(schematic, "lib_symbols"), "symbol")
+    alternates = [(_direct(pin, "number")[1], alt[1]) for unit in _all(embedded, "symbol")
+                  for pin in _all(unit, "pin") for alt in _all(pin, "alternate")]
+    assert alternates == ([("4", "AGND")] if with_ground else [])
+    assert "AGND" not in catalog.read_text()
     [symbol] = _all(schematic, "symbol")
     assert _direct(symbol, "uuid")[1] == uuid
     assert _direct(symbol, "lib_id")[1] == f'KBlocks:{record.manifest["symbol_name"]}'
@@ -2004,4 +2011,40 @@ def test_canvas_miss_cannot_reuse_a_selected_instance(monkeypatch, tmp_path):
     assert browser["on_canvas_input"](event)
     ui.select_symbol_at.assert_called_with(2.5, -7.5)
     assert [row[0] for row in ui.popup_context_menu.call_args.args[0]] == ["manage-library"]
+    browser["on_editor_reset"]()
+
+
+def test_editor_and_symbol_dialog_commands_recheck_the_active_occurrence(monkeypatch, tmp_path):
+    record = _make_native_profile_block(tmp_path)
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, record)
+    editor = sys.modules["kua"].current_editor
+    item = SimpleNamespace(item_class="SCH_SYMBOL", document_uuid="doc", sheet_path="/root", uuid="one")
+    editor.document_uuid = lambda: "doc"
+    editor.selection = lambda: [item]
+    state = command.__globals__
+    inspector = state["_inspector"]
+    inspector.current = state["properties"].target(editor, [item])
+    inspector.model = {"local": False}
+    inspector.tick = Mock()
+    inspector.command = Mock()
+    command("symbol-properties", "local-copy")
+    inspector.command.assert_called_once_with("make-local-copy", "")
+    inspector.model["local"] = True
+    command("symbol-properties", "local-copy")
+    inspector.command.assert_called_with("synchronize-local-copy", "")
+    command("selected-block", "review")
+    inspector.command.assert_called_with("review", "")
+    command("selected-block", "configure-instance")
+    ui.visible.assert_called_with(True, True)
+    ui.error.assert_not_called()
+
+    # A worker or a different sheet occurrence must not redirect an update.
+    inspector.pending = True
+    command("selected-block", "review")
+    inspector.pending = None
+    item.sheet_path = "/other"
+    command("symbol-properties", "review")
+    assert ui.error.call_count == 2
+    assert inspector.command.call_count == 3
+    native.launch_worker.assert_not_called()
     browser["on_editor_reset"]()

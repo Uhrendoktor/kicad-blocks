@@ -43,7 +43,13 @@ def placed_fixture(directory, record):
     register_project_symbol_library(directory, nickname, catalog)
     symbol = _direct(parse_sexpr(catalog.read_text(encoding="utf-8")), "symbol")
     symbol[1] = _Quoted(f'{nickname}:{record.manifest["symbol_name"]}')
-    # Preserve the library definition and copy the real field defaults onto X1.
+    # Give the embedded occurrence a native alternate to exercise the picker.
+    # The source and project catalog stay unchanged for the publication check.
+    for unit in _all(symbol, "symbol"):
+        for pin in _all(unit, "pin"):
+            if _direct(pin, "name")[1] == "GND":
+                pin.append(["alternate", _Quoted("AGND"), "passive", "line"])
+    # Copy the real field defaults onto X1.
     fields = []
     for prop in _all(symbol, "property"):
         at = _direct(prop, "at")
@@ -76,12 +82,44 @@ def placed_fixture(directory, record):
     return project, str(item), catalog
 
 
+def _exercise_mouse(output, kind, box):
+    """Send real pointer events only inside this job's disposable Xvfb."""
+    from PIL import ImageGrab
+
+    def mouse(*args):
+        subprocess.run(["xdotool", *map(str, args)], check=True, timeout=3)
+
+    def capture(step):
+        time.sleep(0.45)
+        screen = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+        screen.crop(box).save(output / f"{kind}-{step}.png")
+
+    x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+    mouse("mousemove", x, y, "sleep", 0.15, "click", 4)
+    capture("zoom")
+    try:
+        mouse("mousedown", 2, "sleep", 0.12, "mousemove", x + 24, y + 10,
+              "sleep", 0.1, "mousemove", x + 48, y + 20, "sleep", 0.12)
+    finally:
+        mouse("mouseup", 2)
+    capture("pan")
+    mouse("click", "--repeat", 2, "--delay", 90, 1)
+    capture("fit")
+
+
+def _ink_bounds(image):
+    from PIL import ImageChops
+
+    red, _, blue = image.convert("RGB").split()
+    return ImageChops.difference(red, blue).point(lambda v: 255 if v > 65 else 0).getbbox()
+
+
 def _capture(process, output):
     """Take a fresh X11 readback for each settled page, outside KiCad's DC cache."""
     from PIL import ImageGrab
 
     start = time.monotonic()
-    requests = [output / f"{kind}.txt" for kind in ("startup-failed", "facade", "schematic", "pcb", "symbol")]
+    requests = [output / f"{kind}.txt" for kind in ("startup-failed", "context", "facade", "schematic", "pcb", "pin-functions", "pin-map", "symbol")]
     while process.poll() is None:
         if time.monotonic() - start > 100:
             raise subprocess.TimeoutExpired(process.args, 100)
@@ -89,13 +127,61 @@ def _capture(process, output):
             if not request.is_file():
                 continue
             screen = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+            canvas = None
+            dialog_box = None
             for line in request.read_text().splitlines():
                 area, *bounds = line.split()
                 x, y, w, h = map(int, bounds)
-                if area not in ("editor", "dock", "canvas", "properties") or min(x, y) < 0 or (
+                if area not in ("editor", "dock", "canvas", "properties", "pins", "add-map") or min(x, y) < 0 or (
                         x + w > screen.width or y + h > screen.height):
                     raise ValueError(f"Invalid screen bounds: {line}")
-                screen.crop((x, y, x + w, y + h)).save(output / f"{request.stem}-{area}.png")
+                box = x, y, x + w, y + h
+                if area == "add-map":
+                    subprocess.run(["xdotool", "mousemove", str(x + w // 2), str(y + h // 2), "click", "1"],
+                                   check=True, timeout=3)
+                    time.sleep(0.35)
+                    screen = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+                    continue
+                if request.stem == "context":
+                    # X1 is already selected in the editor. Click on the
+                    # canvas, then dismiss outside the menu on the empty desktop.
+                    subprocess.run(["xdotool", "mousemove", str(x + w * 3 // 5), str(y + h // 2),
+                                    "sleep", "0.15", "click", "3"], check=True, timeout=3)
+                    time.sleep(0.65)
+                    screen = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+                    subprocess.run(["xdotool", "mousemove", str(screen.width - 5), str(screen.height - 5),
+                                    "click", "1"], check=True, timeout=3)
+                    time.sleep(0.35)
+                screen.crop(box).save(output / f"{request.stem}-{area}.png")
+                if area == "pins":
+                    # The test symbol has two pins on each side. Select the
+                    # lower right pin on the GAL canvas, leaving the grid intact.
+                    bounds = _ink_bounds(screen.crop(box))
+                    if bounds and dialog_box:
+                        xx = x + bounds[2] - 8
+                        column = screen.crop(box).convert("RGB")
+                        rows = [i for i in range(column.height)
+                                if abs(column.getpixel((xx - x, i))[0] - column.getpixel((xx - x, i))[2]) > 65]
+                        yy = y + (rows[-1] if rows else (bounds[1] + bounds[3]) // 2)
+                        subprocess.run(["xdotool", "mousemove", str(xx), str(yy), "click", "1"],
+                                       check=True, timeout=3)
+                        time.sleep(0.25)
+                        active = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+                        active.crop(dialog_box).save(output / f"{request.stem}-selected.png")
+                        # A single click only selects. Follow it with a separate
+                        # double-click to open KiCad's real assignment editor.
+                        time.sleep(0.45)
+                        subprocess.run(["xdotool", "click", "--repeat", "2", "--delay", "90", "1"],
+                                       check=True, timeout=3)
+                        time.sleep(0.35)
+                        active = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+                        active.crop(dialog_box).save(output / f"{request.stem}-editing.png")
+                if area == "properties":
+                    dialog_box = box
+                if area == "canvas":
+                    canvas = box
+            if canvas:
+                _exercise_mouse(output, request.stem, canvas)
             request.with_suffix(".done").touch()
             requests.remove(request)
         time.sleep(0.05)
@@ -105,6 +191,19 @@ def _capture(process, output):
 def _validate_images(output):
     """Reject blank GAL surfaces and stale captures even when the controls differ."""
     from PIL import Image, ImageChops, ImageStat
+
+    for kind in ("pin-functions", "pin-map"):
+        with Image.open(output / f"{kind}-pins.png") as drawing:
+            box = _ink_bounds(drawing)
+            if not box or min(box[2] - box[0], box[3] - box[1]) < drawing.height / 2:
+                raise RuntimeError(f"Undersized {kind} symbol {box} on a {drawing.size} canvas.")
+        with Image.open(output / f"{kind}-properties.png") as before, Image.open(output / f"{kind}-selected.png") as after:
+            diff = ImageChops.difference(before.convert("RGB"), after.convert("RGB"))
+            # A shifted cursor or a changed status text alone is insufficient.
+            grid = diff.crop((0, before.height // 2, before.width, before.height - 70))
+            region = grid.getbbox()
+            if not region or region[2] - region[0] < 100:
+                raise RuntimeError(f"Selecting the {kind} pin did not highlight its row.")
 
     previous = []
     for kind in ("facade", "schematic", "pcb"):
@@ -118,11 +217,21 @@ def _validate_images(output):
                 raise RuntimeError(f"Blank {kind} canvas.")
             # The ECC83 fixture's drawing has red and blue features on
             # muted backgrounds. Exclude the grid when checking the fit.
-            red, _, blue = drawing.convert("RGB").split()
-            ink = ImageChops.difference(red, blue).point(lambda v: 255 if v > 65 else 0)
-            box = ink.getbbox()
+            box = _ink_bounds(drawing)
             if not box or box[2] - box[0] < w / 3 or box[3] - box[1] < h / 3:
                 raise RuntimeError(f"Undersized {kind} drawing {box} on a {w} by {h} canvas.")
+            stages = []
+            for step in ("zoom", "pan", "fit"):
+                with Image.open(output / f"{kind}-{step}.png") as image:
+                    stages.append(_ink_bounds(image))
+            zoom, pan, fit = stages
+            print(f"{kind} drawing bounds at load, wheel, middle drag and double-click", box, *stages)
+            if not zoom or zoom[2] - zoom[0] <= box[2] - box[0] + 5:
+                raise RuntimeError(f"No wheel zoom on the {kind} canvas.")
+            if not pan or pan[0] - zoom[0] < 15:
+                raise RuntimeError(f"No middle-button pan on the {kind} canvas.")
+            if not fit or any(abs(a - b) > 3 for a, b in zip(box, fit)):
+                raise RuntimeError(f"Double-click did not restore the {kind} framing.")
             thumbnail = center.resize((128, 128))
             for other in previous:
                 difference = ImageStat.Stat(ImageChops.difference(other, thumbnail))

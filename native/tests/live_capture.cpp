@@ -1,6 +1,6 @@
 // Test-only KUA extension for a disposable editor running in a private Xvfb.
 // Exercise the same menu, dock and choice handlers a person uses. No test
-// renderer, UI automation framework or synthetic OS input is involved.
+// renderer is used. The CI reader drives the mouse inside a private Xvfb.
 #include <kicad_unstable_api/kua.hpp>
 #include <kicad_unstable_api/editor_client.hpp>
 #include <kicad_unstable_api/properties_client.hpp>
@@ -8,6 +8,8 @@
 #include <wx/wx.h>
 #include <wx/filename.h>
 #include <wx/file.h>
+#include <wx/eventfilter.h>
+#include <wx/grid.h>
 #include <wx/notebook.h>
 #include <wx/listctrl.h>
 #include <wx/dynlib.h>
@@ -52,11 +54,24 @@ bool bounds(wxFile& request, wxWindow* window, const char* area)
 // cancelling through the dialog's own button.
 class SymbolCapture final : public wxTimer
 {
-    const wxString prefix = wxString::FromUTF8(output) + "/symbol";
+    const wxString folder = wxString::FromUTF8(output) + "/";
+    int stage = 0;
     bool requested = false;
+
+    wxGrid* assignmentGrid(wxWindow* root)
+    {
+        if (auto* grid = wxDynamicCast(root, wxGrid))
+            return grid;
+        for (auto* child : root->GetChildren())
+            if (auto* grid = assignmentGrid(child))
+                return grid;
+        return nullptr;
+    }
 
   public:
     bool captured = false;
+    bool commands = false;
+    bool editors = true;
 
     void Notify() override
     {
@@ -67,23 +82,67 @@ class SymbolCapture final : public wxTimer
             StartOnce(100);
             return;
         }
-        if (book->GetCurrentPage() != page) {
-            book->SetSelection(book->FindPage(page));
+        constexpr std::array<const char*, 3> paths{"pin-functions", "pin-map", "symbol"};
+        const auto prefix = folder + wxString::FromUTF8(paths[stage]);
+        auto* slot = stage == 2 ? nullptr : wxWindow::FindWindowByName(
+            stage ? "kua.pin-map" : "kua.pin-functions", book);
+        auto* target = slot ? slot->GetParent() : page;
+        if (stage < 2 && !slot) {
+            log("Missing native pin editor slot");
+            return;
+        }
+        if (book->GetCurrentPage() != target) {
+            book->SetSelection(book->FindPage(target));
             dialog->CentreOnScreen();
             dialog->Raise();
             StartOnce(600);
             return;
         }
+        auto* grid = slot ? assignmentGrid(target) : nullptr;
         if (!requested) {
+            commands = wxWindow::FindWindowByLabel(wxString::FromUTF8("Update from Project Library…"), page)
+                    && wxWindow::FindWindowByLabel(wxString::FromUTF8("Manage Local Copy…"), page);
             auto* values = wxDynamicCast(wxWindow::FindWindowByName("Applied block settings", page), wxListCtrl);
             wxFile request(prefix + ".tmp", wxFile::write);
             if (!values || !values->GetItemCount() || !bounds(request, dialog, "properties"))
                 return;
+            if (slot) {
+                if (stage == 1 && grid) {
+                    for (auto* child : grid->GetParent()->GetChildren()) {
+                        if (child->GetToolTipText() == "Add pin map") {
+                            auto rect = child->GetScreenRect();
+                            request.Write(wxString::Format("add-map %d %d %d %d\n", rect.x, rect.y, rect.width, rect.height));
+                            break;
+                        }
+                    }
+                }
+                auto* drawing = wxWindow::FindWindowByName(
+                    stage ? "kua.pin-map.canvas" : "kua.pin-functions.canvas", slot);
+                if (!bounds(request, drawing, "pins")) {
+                    log("Missing native symbol canvas");
+                    return;
+                }
+            }
             request.Close();
             requested = wxRenameFile(prefix + ".tmp", prefix + ".txt");
         }
         if (!wxFileExists(prefix + ".done")) {
             StartOnce(100);
+            return;
+        }
+        if (stage < 2) {
+            const bool editing = grid && grid->IsCellEditControlEnabled();
+            const int row = grid ? grid->GetGridCursorRow() : -1;
+            const int col = grid ? grid->GetGridCursorCol() : -1;
+            const bool match = row >= 0 && col == (stage ? 3 : 2) && grid->GetCellValue(row, stage ? 1 : 0) == "4";
+            editors &= editing && match;
+            std::fprintf(stderr, "[blocks-live] %s row=%d col=%d pin4=%d editing=%d\n",
+                         paths[stage], row, col, match, editing);
+            if (editing)
+                grid->DisableCellEditControl();
+            ++stage;
+            requested = false;
+            StartOnce(80);
             return;
         }
         if (auto* cancel = dialog->FindWindow(wxID_CANCEL)) {
@@ -94,17 +153,65 @@ class SymbolCapture final : public wxTimer
     }
 };
 
-class Driver final : public wxTimer
+class Driver final : public wxTimer, public wxEventFilter
 {
     wxWeakRef<wxFrame> frame;
     wxWeakRef<wxWindow> symbolPlayer;
     bool closing = false;
     kua::editor_client editor;
-    int view = -2;
+    int view = -4;
     bool foreground = false;
     int attempts = 0;
     bool ok = true;
     bool waiting = false;
+    bool popup = false;
+
+    int FilterEvent(wxEvent& event) override
+    {
+        // A dirty KiCad menu can discard its initial item list on open.
+        // Check the final contents on dismissal, after the screenshot.
+        if (view != -3 || event.GetEventType() != wxEVT_MENU_CLOSE)
+            return Event_Skip;
+        auto* menu = static_cast<wxMenuEvent&>(event).GetMenu();
+        if (menu && !menu->GetParent() && !menu->IsAttached() && menu->GetWindow() == frame.get()) {
+            popup = menu->FindItem(wxString::FromUTF8("Configure Block…")) != wxNOT_FOUND &&
+                    menu->FindItem("Edit Block Implementation") != wxNOT_FOUND &&
+                    menu->FindItem(wxString::FromUTF8("Update Block from Project Library…")) != wxNOT_FOUND;
+            if (popup)
+                log("Single-symbol popup contains Configure, Edit Implementation and Update");
+            else {
+                std::fprintf(stderr, "[blocks-live] Popup has %zu items, selection %d\n",
+                             menu->GetMenuItemCount(), int(editor.selection_count().value_or(0)));
+                for (auto* item : menu->GetMenuItems())
+                    std::fprintf(stderr, "  %d %s\n", item->GetId(), item->GetItemLabelText().ToUTF8().data());
+            }
+        }
+        return Event_Skip;
+    }
+
+    // KiCad's GTK menu titles can contain accelerator markup and invisible
+    // direction marks. Find the item first, then check its actual parent.
+    wxMenuItem* command(const char* title, const char* label)
+    {
+        auto* bar = frame->GetMenuBar();
+        for (size_t i = 0; bar && i < bar->GetMenuCount(); ++i) {
+            auto* section = bar->GetMenu(i);
+            for (auto* item : section->GetMenuItems()) {
+                if (item->GetItemLabelText() != wxString::FromUTF8(label))
+                    continue;
+                auto caption = bar->GetMenuLabelText(i);
+                wxString letters;
+                for (auto c : caption)
+                    if (c >= 'A' && c <= 'z')
+                        letters += c;
+                if (letters.CmpNoCase(wxString::FromUTF8(title)) == 0)
+                    return item;
+                std::fprintf(stderr, "[blocks-live] Unexpected owner of %s is %s at %zu\n",
+                             label, caption.ToUTF8().data(), i);
+            }
+        }
+        return nullptr;
+    }
 
     // Exercise the negotiated host table. Only the disposable build has
     // this extra test helper to drive KiCad tool events and move a real pin.
@@ -136,13 +243,25 @@ class Driver final : public wxTimer
                 preferences = true;
         }
         log(preferences ? "Library preferences installed" : "Missing library preferences");
+        bool commands = true;
+        for (auto [title, label] : std::initializer_list<std::pair<const char*, const char*>>{
+                {"Place", "Functional Block…"}, {"View", "Functional Block Library"}, {"Edit", "Configure Block…"},
+                {"Tools", "Edit Block Implementation"}, {"Tools", "Update Block from Project Library…"},
+                {"Tools", "Create Block from Selection or Sheet…"}, {"Tools", "Generate Block BOM…"},
+                {"Inspect", "Run Block ERC…"}}) {
+            auto* item = command(title, label);
+            const auto id = item ? item->GetId() : wxNOT_FOUND;
+            const bool enabled = item && item->IsEnabled();
+            std::fprintf(stderr, "[blocks-live] %s > %s id=%d enabled=%d\n", title, label, id, enabled);
+            commands &= enabled;
+        }
         SymbolCapture capture;
         capture.StartOnce(300);
         const int page = step(frame.get(), 5);
         capture.Stop();
         if (!capture.captured)
             log("No Symbol Properties capture");
-        std::fprintf(stderr, "[blocks-live] Symbol Properties page=%d\n", page);
+        std::fprintf(stderr, "[blocks-live] Symbol Properties page=%d commands=%d\n", page, capture.commands);
         // The native schematic canvas uses 100 nm internal units.
         constexpr double iuPerMm = 1e4;
         const int miss = tools->select_symbol_at(token, root, sheet, 5 * iuPerMm, 5 * iuPerMm);
@@ -183,7 +302,7 @@ class Driver final : public wxTimer
                      before, edit, dirty, wrong, saved);
         symbolPlayer = window;
         const bool closed = window && action(KUA_SYMBOL_QUERY) == 1 && window->Close();
-        return closed && preferences && page == 1 && capture.captured && picked && placed && before == 1 &&
+        return closed && preferences && commands && capture.commands && capture.editors && page == 1 && capture.captured && picked && placed && before == 1 &&
                edit == 1 && dirty == 2 && wrong == 0 && saved == 1;
     }
 
@@ -202,8 +321,11 @@ class Driver final : public wxTimer
   public:
     Driver(wxFrame* owner, uint64_t token) : frame(owner), editor(host, kua::editor_frame_handle(token))
     {
+        wxEvtHandler::AddFilter(this);
         StartOnce(200);
     }
+
+    ~Driver() override { wxEvtHandler::RemoveFilter(this); }
 
     void Notify() override
     {
@@ -236,15 +358,30 @@ class Driver final : public wxTimer
         const auto dir = wxString::FromUTF8(output) + "/";
         if (view < 0) {
             wxMenuBar* bar = frame->GetMenuBar();
-            const int index = bar ? bar->FindMenu("Blocks") : wxNOT_FOUND;
-            wxMenu* menu = index != wxNOT_FOUND ? bar->GetMenu(index) : nullptr;
-            const int id = menu ? menu->FindItem("Browse and place blocks") : wxNOT_FOUND;
+            auto* placement = command("Place", "Functional Block…");
+            auto* menu = placement ? placement->GetMenu() : nullptr;
+            int id = placement ? placement->GetId() : wxNOT_FOUND;
+            if (bar && attempts >= 12 && !placement) {
+                if (attempts == 12) {
+                    log("Missing Place action, continuing with the browser for diagnostics");
+                    for (size_t m = 0; m < bar->GetMenuCount(); ++m) {
+                        auto* section = bar->GetMenu(m);
+                        std::fprintf(stderr, "[blocks-live] Menu %zu %s\n", m,
+                                     bar->GetMenuLabelText(m).ToUTF8().data());
+                        for (auto* item : section->GetMenuItems())
+                            std::fprintf(stderr, "  %d %s\n", item->GetId(), item->GetItemLabelText().ToUTF8().data());
+                    }
+                }
+                const auto fallback = bar->FindMenu("Blocks");
+                menu = fallback == wxNOT_FOUND ? nullptr : bar->GetMenu(fallback);
+                id = menu ? menu->FindItem("Browse and place blocks") : wxNOT_FOUND;
+            }
             if (!frame->IsShownOnScreen() || !frame->IsEnabled() || id == wxNOT_FOUND) {
                 if (++attempts < 180) {
                     StartOnce(250);
                     return;
                 }
-                log("No enabled Eeschema frame with the Blocks menu");
+                log("No enabled Eeschema frame with Place > Functional Block");
                 wxFile request(dir + "startup-failed.txt", wxFile::write);
                 bounds(request, frame.get(), "editor");
                 request.Close();
@@ -256,13 +393,18 @@ class Driver final : public wxTimer
                 StartOnce(1200);
                 return;
             }
-            if (view == -2) {
-                frame->SetSize(20, 20, 1540, 960);
+            if (view == -4 || view == -2) {
+                if (view == -4)
+                    frame->SetSize(20, 20, 1540, 960);
                 frame->Raise();
                 const char* uuid = std::getenv("BLOCKS_LIVE_ITEM");
                 const auto scope = editor.active_scope();
                 if (uuid && scope) {
                     const kua::item_ref item{*scope, uuid};
+                    // A right click can replace the selection with the field
+                    // under the cursor. Restore X1 for the Properties checks.
+                    if (view == -2)
+                        (void)editor.clear_selection(*scope);
                     if (editor.set_selected(item, true) != kua::editor_result::applied ||
                         editor.focus(item, 0.22) != kua::editor_result::applied) {
                         log("Could not select or focus the generated placement");
@@ -274,8 +416,32 @@ class Driver final : public wxTimer
                 }
                 // Finish any queued frame activation and Properties layout
                 // before opening the floating browser from the menu.
-                view = -1;
+                ++view;
                 StartOnce(1200);
+                return;
+            }
+            if (view == -3) {
+                // Capture the editor's own context menu before opening the
+                // floating library. The reader dismisses it without a command.
+                if (!waiting) {
+                    wxFile request(dir + "context.tmp", wxFile::write);
+                    bounds(request, frame.get(), "editor");
+                    request.Close();
+                    wxRenameFile(dir + "context.tmp", dir + "context.txt");
+                    waiting = true;
+                    attempts = 1;
+                }
+                if (!wxFileExists(dir + "context.done") && attempts++ < 100) {
+                    StartOnce(100);
+                    return;
+                }
+                waiting = false;
+                if (!popup) {
+                    log("Missing native symbol popup commands");
+                    ok = false;
+                }
+                ++view;
+                StartOnce(350);
                 return;
             }
             // Focusing the selected occurrence brings Eeschema forward.

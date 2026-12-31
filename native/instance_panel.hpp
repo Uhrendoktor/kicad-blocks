@@ -212,7 +212,7 @@ class InstancePanel final : public wxPanel
         clean_actions.clear();
         if (summary.size() == 3) {
             commands->add("open-implementation", "Open implementation");
-            commands->add("review", "Update instance…");
+            commands->add("review", "Update from project library…");
             clean_actions = {"open-implementation", "review"};
             if (!actions.empty())
                 commands->separator();

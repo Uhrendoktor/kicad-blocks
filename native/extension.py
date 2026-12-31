@@ -313,6 +313,7 @@ def on_canvas_input(event):
         commands += [
             ("configure-instance", "Configure selected block", "Show Block in Properties"),
             ("open-implementation", "Open implementation", "Open this instance's applied implementation"),
+            ("review", "Update from project library…", "Review the facade and pin changes before updating"),
             ("show-source", "Show in library", "Locate this block in the browser"),
             ("edit-symbol", "Edit facade in Symbol Editor", "Open the project library symbol for this instance"),
         ]
@@ -1548,11 +1549,16 @@ def on_command(action, value=""):
             if _inspector:
                 _inspector.tick(kua.current_editor)
             _poll_workers()
-        elif action == "symbol-properties":
-            on_selection_changed()
-            _inspector.tick(kua.current_editor)
-            if not _inspector.model or _inspector.model.get("unavailable"):
+        elif action in ("symbol-properties", "selected-block"):
+            if not _inspector or _inspector.pending:
+                raise ValueError("Wait for the current block operation to finish.")
+            editor = kua.current_editor
+            _inspector.tick(editor)
+            if (not _inspector.current or not _inspector.model or _inspector.model.get("unavailable")
+                    or properties.target(editor, editor.selection()) != _inspector.current):
                 raise ValueError("This block cannot be resolved. Check the source in Properties.")
+            if value == "local-copy":
+                value = "synchronize-local-copy" if _inspector.model["local"] else "make-local-copy"
             on_command(value)
         elif action in ("save-project-symbol", "revert-project-symbol"):
             _symbol_command("save" if action == "save-project-symbol" else "revert")

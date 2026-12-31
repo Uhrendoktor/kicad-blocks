@@ -359,3 +359,41 @@ def test_inspector_defaults_stage_parameters_and_keep_schematic_and_board():
     assert inspector.current not in inspector.drafts
     assert ui.render.call_args.args[2] == model["values"]
     launch.assert_not_called()
+
+@pytest.mark.parametrize("confirm", [False, True])
+def test_review_shows_both_pin_definitions_and_only_updates_after_acceptance(confirm):
+    key = ("/project/design.kicad_sch", "/root", "symbol-uuid", "document-uuid")
+    ui, launch = Mock(), Mock()
+    inspector = Inspector(ui, launch)
+    inspector.current = key
+    inspector.model = _model("original")
+    inspector.command("review", "")
+    directory = Path(launch.call_args.args[0][-1])
+    rows = [["1", "GND · input", "RETURN · passive"]]
+    (directory / "reply.json").write_text(json.dumps({"review": "checked", "pins": rows}))
+    ui.review.return_value = confirm
+    inspector.tick(_editor_for(key))
+    assert ui.review.call_args.args[2:] == (["Pin", "Placed symbol", "Project library"], rows, "Update")
+    assert launch.call_count == (2 if confirm else 1)
+    if confirm:
+        followup = Path(launch.call_args.args[0][-1])
+        request = json.loads((followup / "request.json").read_text())
+        assert request["action"] == "update" and request["review"] == "checked"
+    inspector.close()
+
+
+@pytest.mark.parametrize("second_id", ["x2", "x1"])
+def test_isolated_update_rejects_shared_definition_and_repeated_sheet(second_id):
+    definition = SimpleNamespace(id=SimpleNamespace(library="KBlocks", name="Stage"))
+    item = SimpleNamespace(definition=definition, reference="X1", id="x1")
+    other = SimpleNamespace(definition=definition, reference="X2", id=second_id)
+    schematic = Mock()
+    schematic.iter_sheets.return_value = ["/root/a", "/root/b"]
+    schematic.for_sheet.side_effect = [
+        SimpleNamespace(get_symbols=lambda: [item]), SimpleNamespace(get_symbols=lambda: [other])
+    ]
+    client = Mock()
+    with pytest.raises(ValueError, match=r"Cannot isolate.*X1, X2"):
+        instance_service._review_update(client, schematic, item)
+    client.get_library_symbol.assert_not_called()
+    schematic.begin_commit.assert_not_called()

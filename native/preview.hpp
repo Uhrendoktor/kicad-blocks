@@ -21,6 +21,7 @@ class Preview final : public wxEvtHandler
         std::optional<kua::preview_widget> widget;
         Asset source;
         bool autoFit = true;
+        std::optional<kua::preview_viewport> beforeResize;
 
         void clear()
         {
@@ -34,6 +35,7 @@ class Preview final : public wxEvtHandler
                 (void)widget->destroy();
             widget.reset();
             autoFit = true;
+            beforeResize.reset();
         }
     };
     const KUA_HostApi* host;
@@ -46,7 +48,7 @@ class Preview final : public wxEvtHandler
     wxWeakRef<wxStaticText> title;
     std::array<wxWeakRef<wxPanel>, 3> holders;
     std::array<wxWeakRef<wxStaticText>, 3> notices;
-    wxWeakRef<wxButton> fit, minus, plus;
+    wxWeakRef<wxStaticText> navigation;
     wxBoxSizer* circuitRow = nullptr;
     wxBoxSizer* boardRow = nullptr;
     std::array<Page, 3> pages;
@@ -73,17 +75,86 @@ class Preview final : public wxEvtHandler
         fitTimer.StartOnce(120);
     }
 
-    void controls(bool enabled)
+    void controls(bool enabled) { navigation->Show(enabled); }
+
+    Page* current(wxObject* sender)
     {
-        for (auto* button : {fit.get(), minus.get(), plus.get()}) {
-            button->Show(enabled);
-            button->Enable(enabled);
+        const int index = selector ? selector->GetSelection() : -1;
+        if (index < 0 || index >= 3)
+            return nullptr;
+        auto& page = pages[index];
+        auto* window = wxDynamicCast(sender, wxWindow);
+        if (!page.widget || !page.window || !window ||
+            (page.window.get() != window && !page.window->IsDescendant(window)))
+            return nullptr;
+        return &page;
+    }
+
+    // KiCad's WX_VIEW_CONTROLS already handles wheel, modifiers, touchpads
+    // and drag preferences. Observe input without consuming it or applying a
+    // second transform. A pending initial fit must never undo a gesture.
+    void navigate(wxEvent& event)
+    {
+        event.Skip();
+        if (event.GetEventType() == wxEVT_MOTION && !static_cast<wxMouseEvent&>(event).Dragging())
+            return;
+        if (auto* page = current(event.GetEventObject())) {
+            page->autoFit = false;
+            page->beforeResize.reset();
+        }
+    }
+
+    void reset_camera(wxEvent& event)
+    {
+        auto* page = current(event.GetEventObject());
+        if (!page || (event.GetEventType() == wxEVT_CHAR_HOOK &&
+                      static_cast<wxKeyEvent&>(event).GetKeyCode() != WXK_HOME)) {
+            event.Skip();
+            return;
+        }
+        page->autoFit = true;
+        page->beforeResize.reset();
+        (void)page->widget->fit();
+    }
+
+    void watch_canvas(wxWindow* window)
+    {
+        if (wxDynamicCast(window, wxChoice))
+            return; // the sheet selector uses its own wheel and key events
+        window->Bind(wxEVT_MOUSEWHEEL, &Preview::navigate, this);
+        window->Bind(wxEVT_MOTION, &Preview::navigate, this);
+        window->Bind(wxEVT_MAGNIFY, &Preview::navigate, this);
+        window->Bind(wxEVT_GESTURE_PAN, &Preview::navigate, this);
+        window->Bind(wxEVT_GESTURE_ZOOM, &Preview::navigate, this);
+        window->Bind(wxEVT_LEFT_DCLICK, &Preview::reset_camera, this);
+        window->Bind(wxEVT_CHAR_HOOK, &Preview::reset_camera, this);
+        for (auto* child : window->GetChildren())
+            watch_canvas(child);
+    }
+
+    void canvas_resized(wxSizeEvent& event)
+    {
+        event.Skip();
+        // KiCad's symbol and schematic preview widgets perform their own
+        // fit in onSize. Restore a user-chosen view after that handler.
+        for (auto& page : pages) {
+            if (page.window.get() != event.GetEventObject() || !page.widget || page.autoFit || page.beforeResize)
+                continue;
+            page.beforeResize = page.widget->viewport();
+            if (page.beforeResize)
+                CallAfter([&page] {
+                    if (page.window && page.widget && !page.autoFit && page.beforeResize)
+                        (void)page.widget->set_viewport(*page.beforeResize);
+                    page.beforeResize.reset();
+                });
         }
     }
 
     void message(const wxString& text)
     {
         const int index = selector->GetSelection();
+        if (auto* view = pages.at(index).window.get())
+            view->Hide();
         auto* notice = notices.at(index).get();
         notice->SetLabelText(text);
         notice->Wrap(std::max(180, holders[index]->GetClientSize().x - 40));
@@ -108,7 +179,7 @@ class Preview final : public wxEvtHandler
         circuitRow->ShowItems(circuit);
         boardRow->ShowItems(board);
         for (auto& page : pages)
-            if (page.window)
+            if (page.window && (index < 0 || index >= 3 || &page != &pages[index]))
                 page.window->Hide();
         if (index < 0 || index >= 3 || identity.empty()) {
             summary->render(details);
@@ -166,6 +237,8 @@ class Preview final : public wxEvtHandler
                 return message("Cannot load this preview. Check the source and refresh.\n\n" +
                                wxString::FromUTF8(item));
             }
+            watch_canvas(child);
+            child->Bind(wxEVT_SIZE, &Preview::canvas_resized, this);
             page.source = source;
             (void)page.widget->fit();
         }
@@ -195,22 +268,6 @@ class Preview final : public wxEvtHandler
         show();
     }
 
-    void camera(wxCommandEvent& event)
-    {
-        const int index = selector->GetSelection();
-        if (index < 0 || index >= 3 || !pages[index].window || !pages[index].widget)
-            return;
-        auto& view = *pages[index].widget;
-        if (event.GetEventObject() == fit.get()) {
-            pages[index].autoFit = true;
-            (void)view.fit();
-        } else if (auto viewport = view.viewport()) {
-            pages[index].autoFit = false;
-            viewport->scale *= event.GetEventObject() == plus.get() ? 1.25 : 0.8;
-            (void)view.set_viewport(*viewport);
-        }
-    }
-
   public:
     Preview(const KUA_HostApi* api, kua::editor_frame_handle frame, kua::window_handle token,
             wxPanel* owner, wxBoxSizer* body, CatalogDetails* info, int gap)
@@ -223,18 +280,13 @@ class Preview final : public wxEvtHandler
         title->SetFont(title->GetFont().Bold().Larger());
         title->SetMinSize(owner->FromDIP(wxSize(110, 28)));
         toolbar->Add(title.get(), 1, wxALIGN_CENTER_VERTICAL);
-        auto button = [&](const char* label, const char* tip) {
-            auto* b = new wxButton(owner, wxID_ANY, label, wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-            b->SetMinSize(owner->FromDIP(wxSize(36, -1)));
-            b->SetToolTip(tip);
-            b->SetName(tip);
-            b->Bind(wxEVT_BUTTON, &Preview::camera, this);
-            toolbar->Add(b, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
-            return b;
-        };
-        minus = button("-", "Zoom out");
-        plus = button("+", "Zoom in");
-        fit = button("Fit", "Fit preview");
+        navigation = new wxStaticText(owner, wxID_ANY, wxString::FromUTF8("Wheel to zoom  ·  Middle-drag to pan  ·  Double-click to fit"),
+                                      wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
+        navigation->SetName("kicad.blocks.navigation");
+        navigation->SetToolTip("Use your KiCad mouse settings to zoom and pan. Double-click or press Home to fit.");
+        navigation->SetFont(navigation->GetFont().Smaller());
+        navigation->SetMinSize(owner->FromDIP(wxSize(120, -1)));
+        toolbar->Add(navigation.get(), 2, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
         controls(false);
         body->Add(toolbar, 0, wxEXPAND | wxBOTTOM, gap);
         selector = new wxNotebook(owner, wxID_ANY);

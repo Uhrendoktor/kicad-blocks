@@ -4,6 +4,7 @@ Start with [installation and loading](getting-started.md), then [create and plac
 
 | Task | Guide |
 | --- | --- |
+| Understand block ownership, native commands and update scope | [Block concept and workflow audit](explanation/block-concept.md) |
 | Build the native extension or inspect Python entry points | [What KiCad loads](getting-started.md#what-kicad-loads) |
 | Create, place, configure or publish a block | [How-to guides](workflows.md) |
 | Look up actions, fields, file formats or settings | [Feature reference](reference.md) |

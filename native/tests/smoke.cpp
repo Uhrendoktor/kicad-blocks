@@ -533,6 +533,19 @@ void probe(const char* path)
     editor.ui_schematic_get_current_sheet_path = [](uint64_t, char* out, uint32_t n) {
         return document("/root", out, n);
     };
+    editor.ui_action_get_count = [](uint64_t) { return 5; };
+    editor.ui_action_get_descriptor = [](uint64_t, uint32_t i, KUA_UiActionDescriptor* value,
+                                         char* name, uint32_t size, char* group, uint32_t capacity) {
+        const char* names[] = {"eeschema.InteractiveDrawing.placeSymbol", "eeschema.InteractiveEdit.changeSymbols",
+                               "eeschema.InteractiveEdit.properties", "eeschema.EditorControl.editWithSymbolEditor",
+                               "eeschema.InteractiveEdit.updateSymbol"};
+        if (i >= 5)
+            return 0;
+        document(names[i], name, size);
+        document("", group, capacity);
+        value->ui_id = 22000 + i;
+        return 1;
+    };
     editor.ui_selection_get_count = [](uint64_t) { return selected ? 1 : 0; };
     editor.ui_selection_get_item_identity = [](uint64_t, uint32_t index, char* id, uint32_t ni,
                                              char* kind, uint32_t nk, char* doc, uint32_t nd,
@@ -604,6 +617,15 @@ void probe(const char* path)
     check(plugin.attach(module, path, &host, api->extension_id) && plugin.instance, "Cannot attach Python");
     const KUA_EditorContext context{KUA_EDITOR_SCHEMATIC, kEditorHandle};
     auto* bar = frame->GetMenuBar();
+    // Give the host translated captions before its first idle event.
+    auto append_native = [&] {
+        auto* native = new wxMenu();
+        native->Append(22000, "Symbol platzieren");
+        native->Append(22001, "Symbole wechseln");
+        bar->Append(native, "Schaltplan");
+        return native;
+    };
+    auto* local = append_native();
     plugin.editor(plugin.instance, &context);
     check(canvas_subscription_count == 1 && canvas_input_callback,
           "Blocks did not subscribe to native canvas input");
@@ -633,6 +655,22 @@ void probe(const char* path)
           "Blocks did not consume the wx right-up event after opening its popup");
     check(popup_dismissal.fired(), "The native Blocks wxPopupMenu was not opened and dismissed");
 
+    wxIdleEvent firstIdle;
+    frame->ProcessWindowEvent(firstIdle);
+    const auto configure = wxString::FromUTF8("Configure Block…");
+    auto verify_menu = [&] {
+        check(local->GetMenuItemCount() == 4 &&
+              local->FindItemByPosition(1)->GetItemLabelText() == wxString::FromUTF8("Functional Block…") &&
+              local->FindItemByPosition(3)->GetItemLabelText() == configure &&
+              !local->FindItemByPosition(3)->IsEnabled(), "Wrong translated editor menu or selection state");
+    };
+    verify_menu();
+    delete bar->Remove(0);
+    local = append_native();
+    wxIdleEvent rebuild;
+    frame->ProcessWindowEvent(rebuild);
+    verify_menu();
+    delete bar->Remove(1);
     check(bar->GetMenuCount() == 1, "Missing menu");
     // Eeschema repopulates its bar after the primary frame notification.
     delete bar->Remove(0);
@@ -701,13 +739,6 @@ void probe(const char* path)
         event.SetEventObject(choice);
         choice->GetEventHandler()->ProcessEvent(event);
     };
-    auto camera = [&](const char* name) {
-        auto* button = wxWindow::FindWindowByName(name, panel);
-        check(button && button->IsEnabled(), "Missing preview camera control");
-        wxCommandEvent event(wxEVT_BUTTON, button->GetId());
-        event.SetEventObject(button);
-        button->GetEventHandler()->ProcessEvent(event);
-    };
     const int initial_loads = loads[KUA_PREVIEW_SYMBOL];
     check(initial_loads > 0 && previews.size() == 1, "Facade did not load lazily");
     auto shown = [&](const char* name) {
@@ -719,10 +750,22 @@ void probe(const char* path)
     check(shown("kicad.blocks.variant") && !shown("kicad.blocks.layout"), "Wrong schematic controls");
     choose("kicad.blocks.variant", 0);
     check(loads[KUA_PREVIEW_SCHEMATIC] == 1, "Schematic did not load");
-    camera("Zoom in");
-    check(scale == 1.25, "Preview zoom was not forwarded");
-    camera("Fit preview");
-    check(scale == 1, "Preview fit was not forwarded");
+    auto* test_view = previews.at(KUA_PREVIEW_SCHEMATIC);
+    check(shown("kicad.blocks.navigation") && !shown("Zoom in") && !shown("Fit preview"),
+          "Expected canvas gestures without a camera toolbar");
+    wxMouseEvent scroll(wxEVT_MOUSEWHEEL);
+    scroll.SetEventObject(test_view);
+    scroll.m_wheelRotation = 120;
+    scroll.m_wheelDelta = 120;
+    test_view->ProcessWindowEvent(scroll);
+    scale = 2;  // Stand in for the host zoom. Real mouse input is tested in live_capture.py.
+    wxMilliSleep(180);
+    wxYield();
+    check(scale == 2, "Deferred fit overwrote the user's zoom");
+    wxMouseEvent fit(wxEVT_LEFT_DCLICK);
+    fit.SetEventObject(test_view);
+    test_view->ProcessWindowEvent(fit);
+    check(scale == 1, "Double click did not fit the active drawing");
     reject_board = true;
     tabs->SetSelection(2);
     check(!shown("kicad.blocks.variant") && shown("kicad.blocks.layout"), "Wrong board controls");
@@ -765,7 +808,7 @@ void probe(const char* path)
     wxYield();
     command("Parameters…", true);
     tabs->SetSelection(3);  // Never capture a simulated drawing.
-    check(!shown("Zoom in") && !shown("Fit preview") && !shown("kicad.blocks.layout") &&
+    check(!shown("kicad.blocks.navigation") && !shown("kicad.blocks.layout") &&
               !shown("kicad.blocks.variant"), "Details still shows preview controls");
     auto* summary = wxWindow::FindWindowByName("kicad.blocks.details", panel);
     check(summary && summary->IsShown() && wxWindow::FindWindowByLabel("Parameter defaults", summary) &&
@@ -922,6 +965,33 @@ void probe(const char* path)
     check(std::all_of(properties_read_only.begin(), properties_read_only.end(),
                       [](const auto& item) { return item.second; }),
           "Native Properties selection rows were not all read-only");
+    // Simulate KiCad opening its ordinary single-symbol popup. Other
+    // popups, including a symbol ambiguity chooser, must remain unchanged.
+    {
+        wxMenu popup;
+        popup.SetInvokingWindow(frame);
+        popup.Append(22002, "Eigenschaften");
+        popup.Append(22003, "Symbol bearbeiten");
+        auto open_popup = [&] {
+            wxMenuEvent opened(wxEVT_MENU_OPEN, 0, &popup);
+            opened.SetEventObject(&popup);
+            popup.GetEventHandler()->ProcessEvent(opened);
+        };
+        open_popup();
+        check(popup.GetMenuItemCount() == 2, "Unrelated popup modified");
+        popup.Append(22004, "Symbol aktualisieren");
+        popup.UpdateUI();
+        check(popup.GetMenuItemCount() == 6, "Missing commands before popup layout");
+        open_popup();
+        open_popup();
+        check(popup.GetMenuItemCount() == 6 && popup.FindItemByPosition(1)->GetItemLabelText() == configure,
+              "Missing or duplicate symbol context commands");
+        // Simulate KiCad rebuilding a dirty menu inside its open handler.
+        for (size_t i : {5u, 3u, 1u})
+            popup.Destroy(popup.FindItemByPosition(i));
+        wait_for([&] { return popup.GetMenuItemCount() == 6; }, "Commands lost when the popup was rebuilt");
+        popup.SetInvokingWindow(nullptr);
+    }
     auto* block = find("kicad.blocks.instance");
     check(block && block->IsShown() && block->GetParent() == properties_panel &&
           grid->GetParent() == properties_panel, "Properties parent was replaced");
