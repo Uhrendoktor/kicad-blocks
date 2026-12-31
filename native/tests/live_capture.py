@@ -76,6 +76,38 @@ def placed_fixture(directory, record):
     return project, str(item), catalog
 
 
+def _exercise_mouse(output, kind, box):
+    """Send real pointer events only inside this job's disposable Xvfb."""
+    from PIL import ImageGrab
+
+    def mouse(*args):
+        subprocess.run(["xdotool", *map(str, args)], check=True, timeout=3)
+
+    def capture(step):
+        time.sleep(0.45)
+        screen = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+        screen.crop(box).save(output / f"{kind}-{step}.png")
+
+    x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+    mouse("mousemove", x, y, "sleep", 0.15, "click", 4)
+    capture("zoom")
+    try:
+        mouse("mousedown", 2, "sleep", 0.12, "mousemove", x + 24, y + 10,
+              "sleep", 0.1, "mousemove", x + 48, y + 20, "sleep", 0.12)
+    finally:
+        mouse("mouseup", 2)
+    capture("pan")
+    mouse("click", "--repeat", 2, "--delay", 90, 1)
+    capture("fit")
+
+
+def _ink_bounds(image):
+    from PIL import ImageChops
+
+    red, _, blue = image.convert("RGB").split()
+    return ImageChops.difference(red, blue).point(lambda v: 255 if v > 65 else 0).getbbox()
+
+
 def _capture(process, output):
     """Take a fresh X11 readback for each settled page, outside KiCad's DC cache."""
     from PIL import ImageGrab
@@ -89,13 +121,19 @@ def _capture(process, output):
             if not request.is_file():
                 continue
             screen = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+            canvas = None
             for line in request.read_text().splitlines():
                 area, *bounds = line.split()
                 x, y, w, h = map(int, bounds)
                 if area not in ("editor", "dock", "canvas", "properties") or min(x, y) < 0 or (
                         x + w > screen.width or y + h > screen.height):
                     raise ValueError(f"Invalid screen bounds: {line}")
-                screen.crop((x, y, x + w, y + h)).save(output / f"{request.stem}-{area}.png")
+                box = x, y, x + w, y + h
+                screen.crop(box).save(output / f"{request.stem}-{area}.png")
+                if area == "canvas":
+                    canvas = box
+            if canvas:
+                _exercise_mouse(output, request.stem, canvas)
             request.with_suffix(".done").touch()
             requests.remove(request)
         time.sleep(0.05)
@@ -118,11 +156,21 @@ def _validate_images(output):
                 raise RuntimeError(f"Blank {kind} canvas.")
             # The ECC83 fixture's drawing has red and blue features on
             # muted backgrounds. Exclude the grid when checking the fit.
-            red, _, blue = drawing.convert("RGB").split()
-            ink = ImageChops.difference(red, blue).point(lambda v: 255 if v > 65 else 0)
-            box = ink.getbbox()
+            box = _ink_bounds(drawing)
             if not box or box[2] - box[0] < w / 3 or box[3] - box[1] < h / 3:
                 raise RuntimeError(f"Undersized {kind} drawing {box} on a {w} by {h} canvas.")
+            stages = []
+            for step in ("zoom", "pan", "fit"):
+                with Image.open(output / f"{kind}-{step}.png") as image:
+                    stages.append(_ink_bounds(image))
+            zoom, pan, fit = stages
+            print(f"{kind} drawing bounds at load, wheel, middle drag and double-click", box, *stages)
+            if not zoom or zoom[2] - zoom[0] <= box[2] - box[0] + 5:
+                raise RuntimeError(f"No wheel zoom on the {kind} canvas.")
+            if not pan or pan[0] - zoom[0] < 15:
+                raise RuntimeError(f"No middle-button pan on the {kind} canvas.")
+            if not fit or any(abs(a - b) > 3 for a, b in zip(box, fit)):
+                raise RuntimeError(f"Double-click did not restore the {kind} framing.")
             thumbnail = center.resize((128, 128))
             for other in previous:
                 difference = ImageStat.Stat(ImageChops.difference(other, thumbnail))

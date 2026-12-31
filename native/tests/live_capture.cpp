@@ -57,6 +57,7 @@ class SymbolCapture final : public wxTimer
 
   public:
     bool captured = false;
+    bool commands = false;
 
     void Notify() override
     {
@@ -75,6 +76,8 @@ class SymbolCapture final : public wxTimer
             return;
         }
         if (!requested) {
+            commands = wxWindow::FindWindowByLabel(wxString::FromUTF8("Update from Project Library…"), page)
+                    && wxWindow::FindWindowByLabel(wxString::FromUTF8("Manage Local Copy…"), page);
             auto* values = wxDynamicCast(wxWindow::FindWindowByName("Applied block settings", page), wxListCtrl);
             wxFile request(prefix + ".tmp", wxFile::write);
             if (!values || !values->GetItemCount() || !bounds(request, dialog, "properties"))
@@ -136,6 +139,19 @@ class Driver final : public wxTimer
                 preferences = true;
         }
         log(preferences ? "Library preferences installed" : "Missing library preferences");
+        bool commands = true;
+        for (auto [title, label] : std::initializer_list<std::pair<const char*, const char*>>{
+                {"View", "Functional Block Library"}, {"Edit", "Configure Block…"},
+                {"Tools", "Edit Block Implementation"}, {"Tools", "Update Block from Project Library…"},
+                {"Tools", "Create Block from Selection or Sheet…"}, {"Tools", "Generate Block BOM…"},
+                {"Inspect", "Run Block ERC…"}}) {
+            const auto idx = bar ? bar->FindMenu(title) : wxNOT_FOUND;
+            auto* menu = idx != wxNOT_FOUND ? bar->GetMenu(idx) : nullptr;
+            const auto id = menu ? menu->FindItem(wxString::FromUTF8(label)) : wxNOT_FOUND;
+            const bool enabled = id != wxNOT_FOUND && menu->IsEnabled(id);
+            std::fprintf(stderr, "[blocks-live] %s > %s id=%d enabled=%d\n", title, label, id, enabled);
+            commands &= enabled;
+        }
         SymbolCapture capture;
         capture.StartOnce(300);
         const int page = step(frame.get(), 5);
@@ -183,7 +199,7 @@ class Driver final : public wxTimer
                      before, edit, dirty, wrong, saved);
         symbolPlayer = window;
         const bool closed = window && action(KUA_SYMBOL_QUERY) == 1 && window->Close();
-        return closed && preferences && page == 1 && capture.captured && picked && placed && before == 1 &&
+        return closed && preferences && commands && capture.commands && page == 1 && capture.captured && picked && placed && before == 1 &&
                edit == 1 && dirty == 2 && wrong == 0 && saved == 1;
     }
 
@@ -236,15 +252,15 @@ class Driver final : public wxTimer
         const auto dir = wxString::FromUTF8(output) + "/";
         if (view < 0) {
             wxMenuBar* bar = frame->GetMenuBar();
-            const int index = bar ? bar->FindMenu("Blocks") : wxNOT_FOUND;
+            const int index = bar ? bar->FindMenu("Place") : wxNOT_FOUND;
             wxMenu* menu = index != wxNOT_FOUND ? bar->GetMenu(index) : nullptr;
-            const int id = menu ? menu->FindItem("Browse and place blocks") : wxNOT_FOUND;
+            const int id = menu ? menu->FindItem(wxString::FromUTF8("Functional Block…")) : wxNOT_FOUND;
             if (!frame->IsShownOnScreen() || !frame->IsEnabled() || id == wxNOT_FOUND) {
                 if (++attempts < 180) {
                     StartOnce(250);
                     return;
                 }
-                log("No enabled Eeschema frame with the Blocks menu");
+                log("No enabled Eeschema frame with Place > Functional Block");
                 wxFile request(dir + "startup-failed.txt", wxFile::write);
                 bounds(request, frame.get(), "editor");
                 request.Close();

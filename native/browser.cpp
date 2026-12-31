@@ -101,6 +101,7 @@ extern "C" KUA_EXTENSION_EXPORT void KUA_BindSchematicUiV1(
 }
 
 #include "symbol_page.hpp"
+#include "editor_menus.hpp"
 #include "action_menu.hpp"
 #include "instance_panel.hpp"
 #include "catalog_details.hpp"
@@ -971,6 +972,7 @@ class Editor final : public wxEvtHandler
 {
     wxTimer timer{this};
     std::unique_ptr<SymbolIntegration> integration;
+    std::unique_ptr<EditorMenus> locations;
     std::unique_ptr<Results> activity = std::make_unique<Results>();
     kua::properties_slot<InstancePanel> block;
     wxWeakRef<wxFrame> frame;
@@ -1101,6 +1103,7 @@ class Editor final : public wxEvtHandler
             integration = std::make_unique<SymbolIntegration>(host, editor_frame, send);
         if (!ensure_menu())
             throw std::runtime_error("Cannot attach Blocks menu");
+        locations = std::make_unique<EditorMenus>(frame.get(), host, editor_frame, send);
         frame->Bind(wxEVT_IDLE, &Editor::on_idle, this);
     }
 
@@ -1124,6 +1127,7 @@ class Editor final : public wxEvtHandler
         event.Skip();
         if (frame && !frame->IsBeingDeleted()) {
             ensure_menu();
+            locations->install();
             ensure_symbol_menu();
             if (integration)
                 integration->menus();
@@ -1222,6 +1226,7 @@ class Editor final : public wxEvtHandler
     void close()
     {
         timer.Stop();
+        locations.reset();
         integration.reset();
         remove_symbol_menu();
         symbol_editor = nullptr;
@@ -1353,6 +1358,8 @@ class Editor final : public wxEvtHandler
         selection_count = count;
         symbol_count = symbols;
         sheet_selected = sheet;
+        if (locations)
+            locations->selection(count, symbols, sheet);
         if (!menu)
             return;
         for (const auto& [action, id] : command_ids)
