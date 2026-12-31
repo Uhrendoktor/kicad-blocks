@@ -283,6 +283,26 @@ class BlockModelTests(unittest.TestCase):
         self.assertNotIn("hierarchical", text.casefold())
 
 
+    def test_symbol_editor_metadata_stays_clear_of_the_facade(self):
+        from kicad_blocks.sexpr import _all, _direct
+
+        for count in (1, 4, 17):
+            pins = parse_pins(", ".join(f"IN{i}:input" for i in range(count)))
+            text = render_symbol_library(
+                "test", "Filter", "id", pins, include_profile_field=True,
+                default_layout_id="board", parameters=parse_parameters("GAIN:number=2, MODE=fast"),
+            )
+            symbol = _direct(parse_sexpr(text), "symbol")
+            body = _direct(_direct(symbol, "symbol"), "rectangle")
+            top = float(_direct(body, "start")[2])
+            bottom = float(_direct(body, "end")[2])
+            positions = {prop[1]: float(_direct(prop, "at")[2]) for prop in _all(symbol, "property")}
+            self.assertGreater(positions.pop("Reference"), top)
+            self.assertIn("KB_PROFILE", positions)
+            self.assertIn("KB_PARAM_GAIN", positions)
+            self.assertLess(max(positions.values()), bottom)
+            self.assertEqual(len(set(positions.values())), len(positions))
+
     def test_parameter_templates_only_expand_inside_quoted_fields_and_escape_values(self):
         parameters = parse_parameters("PART=STM32, LABEL=3V3")
         source = '(property "Value" "{{PART}}" (at 0 0 0))\n'
