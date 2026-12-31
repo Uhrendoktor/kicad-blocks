@@ -243,6 +243,25 @@ def _symbol_definition_digest_from_file(path: Path, symbol_name: str) -> str:
     return _symbol_definition_digest(_named_symbol_node(tree, symbol_name, Path(path)))
 
 
+def _project_symbol_state(project_catalog: Path) -> tuple[Path, dict]:
+    """Read the per-symbol baselines shared by single and bulk registration."""
+    state_file = project_catalog.with_suffix(".sync.json")
+    if state_file.is_file():
+        try:
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"Invalid project symbol synchronization state: {state_file}"
+            ) from exc
+        if not isinstance(state, dict) or not isinstance(state.get("symbols"), dict):
+            raise ValueError(
+                f"Invalid project symbol synchronization state: {state_file}"
+            )
+    else:
+        state = {"schema_version": 1, "symbols": {}}
+    return state_file, state
+
+
 def synchronize_project_symbol_catalog(
     project_catalog: Path,
     block_symbol_file: Path,
@@ -308,20 +327,7 @@ def synchronize_project_symbol_catalog(
                     source_symbol = shared_symbol
                     source_digest = shared_digest
 
-    state_file = project_catalog.with_name(f"{project_catalog.stem}.sync.json")
-    if state_file.is_file():
-        try:
-            state = json.loads(state_file.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            raise ValueError(
-                f"Invalid project symbol synchronization state: {state_file}"
-            ) from exc
-        if not isinstance(state, dict) or not isinstance(state.get("symbols"), dict):
-            raise ValueError(
-                f"Invalid project symbol synchronization state: {state_file}"
-            )
-    else:
-        state = {"schema_version": 1, "symbols": {}}
+    state_file, state = _project_symbol_state(project_catalog)
     synchronized = state["symbols"]
 
     def save_state() -> None:
@@ -2560,6 +2566,36 @@ def build_project_symbol_catalog(project_dir: Path, roots: list[Path]) -> Path:
                 header = [copy.deepcopy(item) for item in tree[1:] if _head(item) != "symbol"]
             symbols_by_name[symbol_name] = copy.deepcopy(symbol)
 
+    destination = project_dir / ".kicad_blocks" / LIBRARY_CATALOG_NAME
+    state_file, state = _project_symbol_state(destination)
+    synchronized = state["symbols"]
+    # Preserve edits saved in the native Symbol Editor when another block
+    # is created, placed or published. A legacy entry without a baseline
+    # is also local until its definition matches the shared symbol.
+    local = {}
+    if destination.is_file():
+        existing_tree = parse_sexpr(destination.read_text(encoding="utf-8"))
+        if _head(existing_tree) != "kicad_symbol_lib":
+            raise ValueError(f"Invalid KiCad symbol library: {destination}")
+        seen = set()
+        for node in _all(existing_tree, "symbol"):
+            if len(node) < 2 or str(node[1]) in seen:
+                raise ValueError(f"Invalid or duplicate project symbol in {destination}")
+            name = str(node[1])
+            seen.add(name)
+            current = _symbol_definition_digest(node)
+            if current == synchronized.get(name):
+                continue
+            if name not in symbols_by_name or current != _symbol_definition_digest(symbols_by_name[name]):
+                local[name] = node
+        # Keep the native format version and any library-level embedded data.
+        header = [item for item in existing_tree[1:] if _head(item) != "symbol"]
+    state["symbols"] = {name: _symbol_definition_digest(node) for name, node in symbols_by_name.items()
+                        if name not in local}
+    for name in local:
+        if name in synchronized:
+            state["symbols"][name] = synchronized[name]
+    symbols_by_name.update(local)
     if header is None:
         catalog_tree = parse_sexpr(
             '(kicad_symbol_lib (version 20231120) (generator "kicad_blocks"))'
@@ -2569,6 +2605,6 @@ def build_project_symbol_catalog(project_dir: Path, roots: list[Path]) -> Path:
     for name in sorted(symbols_by_name, key=str.casefold):
         catalog_tree.append(symbols_by_name[name])
 
-    destination = project_dir / ".kicad_blocks" / LIBRARY_CATALOG_NAME
     atomic_write(destination, _dump(catalog_tree) + "\n")
+    atomic_write(state_file, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
     return destination

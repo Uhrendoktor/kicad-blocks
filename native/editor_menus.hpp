@@ -260,6 +260,7 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
                 {"common.Control.showSymbolBrowser", "manage-library", "Functional Block Library", Scope::always},
                 {"eeschema.InteractiveEdit.changeSymbols", "configure-instance", "Configure Block…", Scope::instance},
                 {"common.Control.showSymbolEditor", "open-implementation", "Edit Block Implementation", Scope::instance},
+                {"common.Control.showSymbolEditor", "edit-symbol", "Edit Block Facade in Symbol Editor", Scope::instance},
                 {"eeschema.InteractiveEdit.updateSymbols", "review", "Update Block from Project Library…", Scope::instance},
                 {"eeschema.EditorControl.editSymbolLibraryLinks", "create-block", "Create Block from Selection or Sheet…", Scope::circuit},
                 {"eeschema.InspectionTool.runERC", "recursive-erc", "Run Block ERC…", Scope::report},
@@ -268,6 +269,7 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
             context = {
                 {"eeschema.InteractiveEdit.properties", "configure-instance", "Configure Block…", Scope::instance},
                 {"eeschema.EditorControl.editWithSymbolEditor", "open-implementation", "Edit Block Implementation", Scope::instance},
+                {"eeschema.EditorControl.editWithSymbolEditor", "edit-symbol", "Edit Block Facade in Symbol Editor", Scope::instance},
                 {"eeschema.InteractiveEdit.updateSymbol", "review", "Update Block from Project Library…", Scope::instance},
             };
             wxEvtHandler::AddFilter(this);

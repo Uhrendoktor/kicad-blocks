@@ -119,7 +119,7 @@ def _capture(process, output):
     from PIL import ImageGrab
 
     start = time.monotonic()
-    requests = [output / f"{kind}.txt" for kind in ("startup-failed", "context", "facade", "schematic", "pcb", "pin-functions", "pin-map", "symbol")]
+    requests = [output / f"{kind}.txt" for kind in ("startup-failed", "context", "facade", "schematic", "pcb", "pin-functions", "pin-map", "symbol", "symbol-editor")]
     while process.poll() is None:
         if time.monotonic() - start > 100:
             raise subprocess.TimeoutExpired(process.args, 100)
@@ -132,7 +132,7 @@ def _capture(process, output):
             for line in request.read_text().splitlines():
                 area, *bounds = line.split()
                 x, y, w, h = map(int, bounds)
-                if area not in ("editor", "dock", "canvas", "properties", "pins", "add-map") or min(x, y) < 0 or (
+                if area not in ("editor", "dock", "canvas", "properties", "pins", "add-map", "window") or min(x, y) < 0 or (
                         x + w > screen.width or y + h > screen.height):
                     raise ValueError(f"Invalid screen bounds: {line}")
                 box = x, y, x + w, y + h
@@ -316,6 +316,8 @@ def main(kua: Path, build: Path, output: Path):
             print(messages[-3000:])
             if code or "[blocks-live] PASS" not in messages:
                 raise RuntimeError(f"Native Blocks preview test failed (Eeschema exit {code}).")
+            if f"Activated project facade {block.manifest['symbol_name']} from {catalog}" not in messages:
+                raise RuntimeError("The production Edit facade command did not activate this project symbol.")
             # Publish the Symbol Editor file after KiCad has closed. Use the
             # same revision/asset update as the worker, without a live refresh.
             from kicad_blocks.editor_actions import (
@@ -332,9 +334,24 @@ def main(kua: Path, build: Path, output: Path):
             print("Saved pin 1 X (mm)", pin_x["1"], "->", after_x["1"])
             if abs(after_x["1"] - pin_x["1"] + 1.27) > 1e-6:
                 raise RuntimeError("The Symbol Editor did not save the changed pin geometry.")
+            from kicad_blocks.sexpr import _all, _dump, parse_sexpr
+
+            def artwork(file):
+                tree = parse_sexpr(file.read_text(encoding="utf-8"))
+                symbol = next(s for s in _all(tree, "symbol") if s[1] == name)
+                return {kind: [_dump(item) for unit in _all(symbol, "symbol") for item in _all(unit, kind)]
+                        for kind in ("arc", "polyline")}
+
+            drawing = artwork(catalog)
+            if not all(drawing.values()) or drawing == artwork(asset):
+                raise RuntimeError("The Symbol Editor did not save new native line and arc geometry.")
+            if not (requests / "symbol-editor-window.png").is_file():
+                raise RuntimeError("No native Symbol Editor screenshot.")
             revision = block.manifest["revision"]
             publish_shared_files([library], block, project.parent)
             published, _ = _facade_pin_geometry_rows(asset, name)
+            if artwork(asset) != drawing or artwork(block.symbol_library) != drawing:
+                raise RuntimeError("Publication lost the Symbol Editor's line or arc.")
             if published != saved or read_manifest(block.path)["revision"] == revision:
                 raise RuntimeError("Publishing did not advance the revision with the edited geometry.")
             print("Verified Symbol Editor save and publication of pin 1 in the disposable library.")

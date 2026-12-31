@@ -49,6 +49,7 @@ class Preview final : public wxEvtHandler
     std::array<wxWeakRef<wxPanel>, 3> holders;
     std::array<wxWeakRef<wxStaticText>, 3> notices;
     wxWeakRef<wxStaticText> navigation;
+    wxBoxSizer* facadeRow = nullptr;
     wxBoxSizer* circuitRow = nullptr;
     wxBoxSizer* boardRow = nullptr;
     std::array<Page, 3> pages;
@@ -176,6 +177,7 @@ class Preview final : public wxEvtHandler
         title->SetToolTip(wxString::FromUTF8(std::get<0>(details)));
         const bool circuit = !identity.empty() && index == 1 && !assets[1].empty();
         const bool board = !identity.empty() && index == 2 && !assets[2].empty();
+        facadeRow->ShowItems(!identity.empty() && index == 0);
         circuitRow->ShowItems(circuit);
         boardRow->ShowItems(board);
         for (auto& page : pages)
@@ -310,8 +312,10 @@ class Preview final : public wxEvtHandler
         body->Add(selector.get(), 1, wxEXPAND);
     }
 
-    void bind(wxChoice* variant, wxChoice* layout, wxBoxSizer* circuits, wxBoxSizer* boards)
+    void bind(wxChoice* variant, wxChoice* layout, wxBoxSizer* facade, wxBoxSizer* circuits, wxBoxSizer* boards)
     {
+        facadeRow = facade;
+        facadeRow->ShowItems(false);
         circuitRow = circuits;
         boardRow = boards;
         circuitRow->ShowItems(false);

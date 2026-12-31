@@ -283,6 +283,26 @@ class BlockModelTests(unittest.TestCase):
         self.assertNotIn("hierarchical", text.casefold())
 
 
+    def test_symbol_editor_metadata_stays_clear_of_the_facade(self):
+        from kicad_blocks.sexpr import _all, _direct
+
+        for count in (1, 4, 17):
+            pins = parse_pins(", ".join(f"IN{i}:input" for i in range(count)))
+            text = render_symbol_library(
+                "test", "Filter", "id", pins, include_profile_field=True,
+                default_layout_id="board", parameters=parse_parameters("GAIN:number=2, MODE=fast"),
+            )
+            symbol = _direct(parse_sexpr(text), "symbol")
+            body = _direct(_direct(symbol, "symbol"), "rectangle")
+            top = float(_direct(body, "start")[2])
+            bottom = float(_direct(body, "end")[2])
+            positions = {prop[1]: float(_direct(prop, "at")[2]) for prop in _all(symbol, "property")}
+            self.assertGreater(positions.pop("Reference"), top)
+            self.assertIn("KB_PROFILE", positions)
+            self.assertIn("KB_PARAM_GAIN", positions)
+            self.assertLess(max(positions.values()), bottom)
+            self.assertEqual(len(set(positions.values())), len(positions))
+
     def test_parameter_templates_only_expand_inside_quoted_fields_and_escape_values(self):
         parameters = parse_parameters("PART=STM32, LABEL=3V3")
         source = '(property "Value" "{{PART}}" (at 0 0 0))\n'
@@ -1128,3 +1148,29 @@ class BlockRepositoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_unpublished_symbol_editor_artwork_survives_catalog_rebuild(tmp_path):
+    from kicad_blocks.sexpr import _all, _direct, _dump, parse_sexpr
+
+    root, project = tmp_path / "library", tmp_path / "project"
+    first = create_block(root, "First", parse_pins("VIN:input, VOUT:output"))
+    catalog = build_project_symbol_catalog(project, [root])
+    library = parse_sexpr(catalog.read_text())
+    symbol = _direct(library, "symbol")
+    unit = next(unit for unit in _all(symbol, "symbol") if _all(unit, "pin"))
+    _direct(_direct(unit, "pin"), "at")[1] = "-12.7"
+    unit.append(parse_sexpr("(arc (start 0 0) (mid 1 1) (end 2 0) (stroke (width 0.2) (type default)) (fill (type none)))"))
+    unit.append(parse_sexpr("(polyline (pts (xy 0 0) (xy 3 0)) (stroke (width 0.2) (type default)) (fill (type none)))"))
+    catalog.write_text(_dump(library))
+    other = create_block(root, "Second", parse_pins("GND:passive"))
+    build_project_symbol_catalog(project, [root])
+    saved = {node[1]: node for node in _all(parse_sexpr(catalog.read_text()), "symbol")}
+    assert other.manifest["symbol_name"] in saved
+    assert saved[first.manifest["symbol_name"]] == symbol
+    assert "(arc " not in first.symbol_library.read_text()
+    assert import_project_catalog_facade_edit(first, catalog)
+    refresh_library_block(first)
+    build_project_symbol_catalog(project, [root])
+    published = parse_sexpr((first.path / first.manifest["symbol_file"]).read_text())
+    assert _direct(published, "symbol") == symbol

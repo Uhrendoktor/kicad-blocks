@@ -10,7 +10,7 @@
     "title": "Preview tabs",
     "source": "preview.hpp",
     "marker": "Preview final",
-    "task": "Inspect a facade, circuit or board and switch sources",
+    "task": "Inspect a facade, circuit or board and open its native editor",
     "image": null
   },
   {
@@ -87,11 +87,11 @@
     "title": "Create Block",
     "source": "extension.py",
     "marker": "def _creation_form",
-    "task": "Review the source, destination and pins",
+    "task": "Review the circuit and open the new facade in Symbol Editor",
     "image": null
   },
   {
-    "title": "Facade geometry",
+    "title": "Facade pin table",
     "source": "extension.py",
     "marker": "def _manage_facade_geometry",
     "task": "Adjust pin location, length and angle",

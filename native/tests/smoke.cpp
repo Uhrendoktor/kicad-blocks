@@ -687,7 +687,7 @@ void probe(const char* path)
               "Missing grouped Blocks commands");
     }
     auto* library_tools = menu->FindItem(menu->FindItem("Library tools"))->GetSubMenu();
-    for (const char* label : {"Library folders…", "Open project facade in Symbol Editor…", "Implementations…",
+    for (const char* label : {"Library folders…", "Edit facade in Symbol Editor…", "Implementations…",
                               "PCB layouts…", "Parameters…", "Profiles…"})
         check(library_tools->FindItem(wxString::FromUTF8(label)) != wxNOT_FOUND, "Missing library editor");
     int id = menu->FindItem("Browse and place blocks");
@@ -746,7 +746,9 @@ void probe(const char* path)
         return item && item->IsShown();
     };
     check(!shown("kicad.blocks.variant") && !shown("kicad.blocks.layout"), "Facade shows unrelated pickers");
+    check(shown("kicad.blocks.edit-facade"), "No direct visual facade editor");
     tabs->SetSelection(1);
+    check(!shown("kicad.blocks.edit-facade"), "Facade editor is still visible on the schematic tab");
     check(shown("kicad.blocks.variant") && !shown("kicad.blocks.layout"), "Wrong schematic controls");
     choose("kicad.blocks.variant", 0);
     check(loads[KUA_PREVIEW_SCHEMATIC] == 1, "Schematic did not load");
@@ -817,7 +819,8 @@ void probe(const char* path)
     command("Implementations…", true);
     command("Profiles…", true);
     command("Publish…", true);
-    command("Edit project facade pins…", true);
+    command("Edit facade in Symbol Editor…", true);
+    command("Facade pin table…", true);
     DialogCapture capture_dialog;
     capture_dialog.inspect("-picker");
     wxCommandEvent library_command(wxEVT_MENU, library_tools->FindItem(wxString::FromUTF8("Parameters…")));
@@ -981,15 +984,15 @@ void probe(const char* path)
         check(popup.GetMenuItemCount() == 2, "Unrelated popup modified");
         popup.Append(22004, "Symbol aktualisieren");
         popup.UpdateUI();
-        check(popup.GetMenuItemCount() == 6, "Missing commands before popup layout");
+        check(popup.GetMenuItemCount() == 7, "Missing commands before popup layout");
         open_popup();
         open_popup();
-        check(popup.GetMenuItemCount() == 6 && popup.FindItemByPosition(1)->GetItemLabelText() == configure,
+        check(popup.GetMenuItemCount() == 7 && popup.FindItemByPosition(1)->GetItemLabelText() == configure,
               "Missing or duplicate symbol context commands");
         // Simulate KiCad rebuilding a dirty menu inside its open handler.
-        for (size_t i : {5u, 3u, 1u})
+        for (size_t i : {6u, 4u, 3u, 1u})
             popup.Destroy(popup.FindItemByPosition(i));
-        wait_for([&] { return popup.GetMenuItemCount() == 6; }, "Commands lost when the popup was rebuilt");
+        wait_for([&] { return popup.GetMenuItemCount() == 7; }, "Commands lost when the popup was rebuilt");
         popup.SetInvokingWindow(nullptr);
     }
     auto* block = find("kicad.blocks.instance");

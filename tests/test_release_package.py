@@ -53,6 +53,9 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertIn(prefix + "docs/live-kicad/schematic-editor.png", names)
                 self.assertIn(prefix + "docs/live-kicad/symbol-properties.png", names)
                 self.assertIn(prefix + "docs/visual-evidence.md", names)
+                gallery = archive.read(prefix + "docs/visual-evidence.md").decode()
+                for image in re.findall(r"\]\((live-kicad/[^)]+[.]png)\)", gallery):
+                    self.assertIn(prefix + "docs/" + image, names)
                 for view in ("facade", "schematic", "pcb"):
                     for area in ("canvas", "dock"):
                         self.assertIn(prefix + f"docs/live-kicad/{view}-{area}.png", names)

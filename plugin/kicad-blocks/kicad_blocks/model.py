@@ -540,6 +540,24 @@ def render_symbol_library(
     bottom = round(-half_height, 4)
     half_width = _facade_body_half_width(pins)
     pin_x = half_width + 2.54
+    # KiCad can display hidden fields in the Symbol Editor. Give each a
+    # row below the body so metadata never covers the artwork or pins.
+    metadata = [
+        ("Footprint", ""),
+        ("Datasheet", ""),
+        ("Block ID", block_id),
+        ("Block Type", "kicad-blocks"),
+        ("KB_VARIANT", ""),
+    ]
+    if include_profile_field:
+        metadata.append(("KB_PROFILE", ""))
+    metadata.extend((parameter_field_name(item["name"]), item["default"])
+                    for item in normalize_parameters(parameters))
+    if default_layout_id:
+        if not re.fullmatch(r"[a-z0-9_]+", default_layout_id):
+            raise ValueError("Default PCB layout ID must use lowercase letters, numbers and underscores.")
+        metadata.append((LAYOUT_FIELD_NAME, default_layout_id))
+
     lines = [
         "(kicad_symbol_lib",
         "  (version 20250114)",
@@ -549,17 +567,15 @@ def render_symbol_library(
         "    (exclude_from_sim no)",
         "    (in_bom yes)",
         "    (on_board yes)",
-        "    (property \"Reference\" " + sexpr_quote(reference_prefix) +
-        " (at 0 " + str(round(top + 2.54, 4)) +
-        ' 0) (effects (font (size 1.27 1.27)) (justify left bottom)))',
-        "    (property \"Value\" " + sexpr_quote(display_name) +
-        " (at 0 " + str(round(bottom - 2.54, 4)) +
-        ' 0) (effects (font (size 1.27 1.27)) (justify left top) hide))',
-        '    (property "Footprint" "" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))',
-        '    (property "Datasheet" "" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))',
-        '    (property "Block ID" ' + sexpr_quote(block_id) +
-        ' (at 0 0 0) (effects (font (size 1.0 1.0)) hide))',
-        '    (property "Block Type" "kicad-blocks" (at 0 0 0) (effects (font (size 1.0 1.0)) hide))',
+        (f'    (property "Reference" {sexpr_quote(reference_prefix)} (at 0 {round(top + 1.905, 4)} 0)'
+        ' (effects (font (size 1.27 1.27))))'),
+        (f'    (property "Value" {sexpr_quote(display_name)} (at 0 {round(bottom - 1.905, 4)} 0)'
+        ' (effects (font (size 1.27 1.27)) hide))'),
+        *(
+            f"    (property {sexpr_quote(key)} {sexpr_quote(value)} (at 0 {round(bottom - 1.905 * row, 4)} 0)"
+            " (effects (font (size 1.0 1.0)) hide))"
+            for row, (key, value) in enumerate(metadata, start=2)
+        ),
         f"    (symbol {sexpr_quote(symbol_name + '_0_1')}",
         "      (rectangle (start " + str(-half_width) + " " + str(top) +
         ") (end " + str(half_width) + " " + str(bottom) +
@@ -567,32 +583,6 @@ def render_symbol_library(
         "    )",
         f"    (symbol {sexpr_quote(symbol_name + '_1_1')}",
     ]
-
-    parameter_fields = [
-        '    (property "KB_VARIANT" "" (at 0 0 0) (effects (font (size 1.0 1.0)) hide))'
-    ] + (
-        ['    (property "KB_PROFILE" "" (at 0 0 0) (effects (font (size 1.0 1.0)) hide))']
-        if include_profile_field else []
-    ) + [
-        "    (property " + sexpr_quote(parameter_field_name(item["name"])) + " "
-        + sexpr_quote(item["default"]) + " (at 0 0 0) "
-        + '(effects (font (size 1.0 1.0)) hide))'
-        for item in normalize_parameters(parameters)
-    ]
-    if default_layout_id:
-        if not re.fullmatch(r"[a-z0-9_]+", default_layout_id):
-            raise ValueError("Default PCB layout ID must use lowercase letters, numbers and underscores.")
-        parameter_fields.append(
-            "    (property " + sexpr_quote(LAYOUT_FIELD_NAME) + " "
-            + sexpr_quote(default_layout_id) + " (at 0 0 0) "
-            + '(effects (font (size 1.0 1.0)) hide))'
-        )
-    if parameter_fields:
-        insertion = next(
-            index for index, line in enumerate(lines)
-            if line == f"    (symbol {sexpr_quote(symbol_name + '_0_1')}"
-        )
-        lines[insertion:insertion] = parameter_fields
 
     for index, pin in enumerate(pins):
         if index < left_count:

@@ -151,6 +151,7 @@ struct Browser final : public wxEvtHandler
     wxWeakRef<CatalogDetails> summary;
     wxWeakRef<wxChoice> variants;
     wxWeakRef<wxChoice> layouts;
+    wxWeakRef<wxButton> edit_facade;
     wxWeakRef<wxButton> open;
     wxWeakRef<wxButton> board;
     wxWeakRef<blocks_ui::ActionMenu> manage;
@@ -243,6 +244,20 @@ struct Browser final : public wxEvtHandler
         preview = std::make_unique<Preview>(host, frame, token, parent, right, summary.get(), gap);
 
         auto* assets = new wxBoxSizer(wxHORIZONTAL);
+        auto* hint = new wxStaticText(parent, wxID_ANY, "Draw shapes and move pins in Symbol Editor",
+                                      wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
+        hint->SetMinSize(parent->FromDIP(wxSize(80, -1)));
+        hint->SetToolTip(hint->GetLabelText());
+        hint->SetFont(hint->GetFont().Smaller());
+        assets->Add(hint, 1, wxALIGN_CENTER_VERTICAL);
+        edit_facade = button(assets, "Edit facade", "Open the project symbol in KiCad's Symbol Editor", [send] {
+            send("edit-facade", "");
+        });
+        edit_facade->SetName("kicad.blocks.edit-facade");
+        edit_facade->SetMinSize(parent->FromDIP(wxSize(124, 31)));
+        right->Add(assets, 0, wxEXPAND | wxTOP, gap);
+        auto* facade = assets;
+        assets = new wxBoxSizer(wxHORIZONTAL);
         variants = new wxChoice(parent, wxID_ANY);
         variants->SetName("kicad.blocks.variant");
         variants->SetMinSize(parent->FromDIP(wxSize(95, -1)));
@@ -272,15 +287,15 @@ struct Browser final : public wxEvtHandler
 
         right->Add(assets, 0, wxEXPAND | wxTOP, gap);
         board->SetMinSize(parent->FromDIP(wxSize(100, 31)));
-        preview->bind(variants.get(), layouts.get(), circuits, assets);
+        preview->bind(variants.get(), layouts.get(), facade, circuits, assets);
 
         auto* actions = row();
         manage = new blocks_ui::ActionMenu(parent, "kicad.blocks.manage", "Manage", send);
         manage->SetToolTip("Library folders, implementations, PCB layouts, profiles and publishing");
         manage->add("libraries", "Libraries…");
         manage->separator();
-        manage->add("catalog-symbol", "Edit project facade in Symbol Editor…");
-        manage->add("edit-facade", "Edit project facade pins…");
+        manage->add("edit-facade", "Edit facade in Symbol Editor…");
+        manage->add("edit-facade-pins", "Facade pin table…");
         manage->add("manage-implementations", "Implementations…");
         manage->add("manage-layouts", "PCB layouts…");
         manage->add("manage-parameters", "Parameters…");
@@ -406,8 +421,10 @@ struct Browser final : public wxEvtHandler
             control->Enable(has_implementations);
         if (auto* control = board.get())
             control->Enable(has_boards);
+        if (edit_facade)
+            edit_facade->Enable(has_block);
         if (manage) {
-            manage->enable("catalog-symbol", has_block);
+            manage->enable("edit-facade-pins", has_block);
             manage->enable("edit-facade", has_block);
             manage->enable("manage-implementations", has_block);
             manage->enable("manage-layouts", has_block);
@@ -1177,7 +1194,7 @@ class Editor final : public wxEvtHandler
         // Keep the four everyday schematic actions directly accessible. The
         // PCB editor only registers a single action and needs no submenus.
         const std::map<std::string, std::string> sections = {
-            {"edit-facade", "Library tools"}, {"publish-block", "Library tools"},
+            {"edit-facade-pins", "Library tools"}, {"publish-block", "Library tools"},
             {"validate-libraries", "Library tools"}, {"libraries", "Library tools"},
             {"library-symbol", "Library tools"}, {"library-implementations", "Library tools"},
             {"library-layouts", "Library tools"}, {"library-parameters", "Library tools"},

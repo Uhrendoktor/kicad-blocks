@@ -12,16 +12,31 @@ For an already placed block, choose **Tools → Edit Block Implementation** or *
 
 Choose **Manage → Implementations…** in the browser to import another schematic, choose the default or edit a variant. **Add implementation…** asks for a unique selector and a source schematic. Choose an existing selector to rename it, replace its schematic or remove the variant.
 
-## Edit facade pin geometry
+## Draw a facade in Symbol Editor
 
-1. Open **Blocks → Browse and place blocks** and select the block.
-2. Choose **Edit facade pin geometry**.
-3. Select a pin and enter its X/Y position, angle, and length in the native editor.
-4. The project catalog is written atomically and KiCad's project library reload is queued. There is no separate save step.
+A facade is a KiCad library symbol. Use the [matching Eeschema build](../getting-started.md#enable-native-previews) and a saved project. You can start in any of these places.
 
-Pin names, numbers, and electrical types are intentionally read-only in this editor because the implementation's root hierarchical labels are the interface source of truth. Publish the block to copy the changed facade geometry into the shared library revision. Publish uses three-way conflict detection and reports any already-placed instances that need an explicit interface migration.
+| Starting point | Action |
+| --- | --- |
+| New block | In **Tools → Create Block from Selection or Sheet…**, review the pins, choose **Continue** and then **Create and edit facade in Symbol Editor**. |
+| Library block | Choose **View → Functional Block Library**, select the block and click **Edit facade** under the **Facade** preview. If asked, confirm registration in the project's KBlocks library. You can edit before placing anything. |
+| Placed block | Press **E** on the block and choose **KiCad Blocks → Edit facade in Symbol Editor…**. You can also right-click the block and choose **Edit Block Facade in Symbol Editor**. |
 
-To edit in KiCad's Symbol Editor, use **Manage → Edit project facade in Symbol Editor** in the [native browser](../getting-started.md#what-kicad-loads). Confirm the project catalog update. For a placed facade, use **Properties → Actions → Edit facade in Symbol Editor**. Both commands require the matching [Eeschema overlay](../getting-started.md#enable-native-previews). Save or revert in KiCad before switching to another symbol. After saving, review whether to publish the changed facade. On older overlays this prompt appears when you close the editor. Blocks rechecks the symbol and source revision before publishing. Changing pin numbers, names or electrical types here prevents publishing. Edit the implementation interface instead.
+The [symbol context menu](../live-kicad/context-editor.png) contains two similar commands. **Edit with Symbol Editor** (**Ctrl+E**) opens the symbol embedded in the schematic. **Edit Block Facade in Symbol Editor** opens the KBlocks project library symbol, which you can publish.
+
+1. In KiCad's Symbol Editor, keep the generated outline or select it and press **Delete**. Leave the pins in place for now.
+2. Use the drawing tools to add lines, arcs, circles, rectangles or text. Set line widths and fills in the shape properties.
+3. Hover over a pin and press **M** (Move), move it with the mouse and click to place it. Use **R** to rotate. Keep connection points on the schematic grid. Use the editor's normal Undo and Redo while you work.
+4. Save in KiCad with **Ctrl+S**. The project symbol lives in `.kicad_blocks/KBlocks.kicad_sym`. Review the saved drawing on the **Facade** tab.
+5. Choose whether to publish the saved drawing to the shared library. Decline to keep it in this project. To share later, select the block and choose **Manage → Publish…**. For existing instances, review **Update Block from Project Library…**. If you moved connection points, the old symbol stays in place until you migrate its wiring.
+
+New facades put hidden fields below the body. Older symbols retain their saved field positions. If you see gray metadata across the drawing, toggle **Show Hidden Fields** in Symbol Editor. This changes the view without changing the block.
+
+The implementation defines pin names, numbers and electrical types. Changing these in Symbol Editor, adding pins or deleting pins can prevent publication. Change the source interface when the block's electrical connections need to change.
+
+### Enter exact pin coordinates
+
+Save or revert and close Symbol Editor first. In the block library choose **Manage → Facade pin table…**. Choose a pin to edit its X/Y position, angle and length. Each accepted change writes the project catalog immediately and queues a reload. Publishing remains a separate step.
 
 ## Publish a shared implementation and facade
 
@@ -30,7 +45,7 @@ To edit in KiCad's Symbol Editor, use **Manage → Edit project facade in Symbol
 3. Return to **Functional Block Library**. Confirm the block is selected and choose **Manage → Publish…**.
 4. The browser reports the new revision, how many placed instances were refreshed, and whether any pin migrations are required.
 
-The same **Publish** action incorporates facade pin-layout edits saved to the project catalog. Publishing updates the shared library revision, synchronizes facade pins from the implementation's root hierarchical labels, rebuilds child dependencies, and updates the project catalog.
+The same **Publish** action incorporates artwork and pin positions saved to the project catalog. Publishing updates the shared library revision, synchronizes facade pins from the implementation's root hierarchical labels, rebuilds child dependencies, and updates the project catalog.
 
 When existing pin numbers, units, body styles, and connection coordinates remain unchanged, already-placed instances are refreshed in place. Pin names, electrical types, and artwork can update without changing connectivity. When pins are added, removed, renumbered, or moved, affected instances are left untouched and identified for explicit migration. The plugin does not silently detach or remap nets.
 

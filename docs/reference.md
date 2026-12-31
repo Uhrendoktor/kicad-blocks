@@ -47,7 +47,8 @@ The Functional Block Library browser presents these primary actions:
 
 - **Place block** starts KiCad’s placement tool with the prepared facade on a matching overlay. Click to commit, Escape to cancel or Undo after placement. The stock IPC path inserts at sheet center and selects the facade for Move.
 - **Open implementation** — opens the default or selected implementation schematic in Eeschema.
-- **Edit facade pin geometry** — opens the native KUA pin-geometry editor for the selected block. Adjust each pin's X/Y position, angle, and length; each accepted change is written immediately to the project-local `KBlocks.kicad_sym` catalog with a SHA-256 concurrency check. The project library reload is queued through the checked worker. Pin names, numbers, and electrical types remain derived from implementation hierarchical labels. Use **Publish** to transfer the geometry edits into the shared library with conflict detection.
+- **Edit facade** opens the selected project symbol in [KiCad's Symbol Editor](how-to/publish-and-sync.md#draw-a-facade-in-symbol-editor). Draw the body, move pins on the canvas and save there. Publish separately to share the changes.
+- **Manage → Facade pin table…** edits X/Y position, angle and length numerically. Each accepted change writes the project catalog immediately after checking its digest. Pin names, numbers and electrical types come from the implementation.
 - **Publish** — publishes the selected block without reopening a separate task panel. It incorporates saved facade edits, synchronizes the implementation-derived pin interface, rebuilds child dependencies, and updates project catalog registration.
 - **Implementations** — opens the default and named implementation list. Mutations persist immediately; Close is not a save action.
 - **Open PCB layout** — opens a stored board file for inspection.

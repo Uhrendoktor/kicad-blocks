@@ -19,6 +19,7 @@ import kua
 from kicad_blocks import editor_actions as plugin
 from kicad_blocks import properties
 from kicad_blocks.repository import (
+    _project_symbol_state,
     _symbol_definition_digest_from_file,
     add_library_root,
     remove_library_root,
@@ -33,6 +34,7 @@ _selected = None
 _search_query = ""
 _workers = []
 _symbol_edits = {}
+_saved_facades = {}
 _layout_manager_target = None
 _WORKER_RESULT_LIMIT = 512_000
 _WORKER_TIMEOUT_SECONDS = 120
@@ -87,7 +89,7 @@ def on_editor_created():
     if kind == kua.EditorKind.schematic:
         commands.extend([
             ("libraries", "Library folders…", "Register, create or change libraries"),
-            ("library-symbol", "Open project facade in Symbol Editor…", "Choose a block from a library"),
+            ("library-symbol", "Edit facade in Symbol Editor…", "Choose a library block to draw its facade or move pins"),
             ("library-implementations", "Implementations…", "Manage schematics and the default implementation"),
             ("library-layouts", "PCB layouts…", "Manage and open stored boards"),
             ("library-parameters", "Parameters…", "Edit typed parameter declarations"),
@@ -171,7 +173,11 @@ def _preview_sources(record):
         library = record.symbol_library.resolve(strict=True)
         if library.suffix != ".kicad_sym" or not library.is_file() or library.parent != record.path.parent.resolve():
             raise ValueError("The facade catalog is outside the block library.")
-        symbol = (str(library), manifest["symbol_name"], "")
+        name = manifest["symbol_name"]
+        saved = _saved_facades.get((str(record.path), manifest["block_id"], manifest["revision"]))
+        if saved and saved[0] == kua.current_editor.path() and saved[1].is_file():
+            library = saved[1]
+        symbol = (str(library), name, "")
     except (OSError, ValueError, KeyError) as error:
         symbol = ("", "", str(error))
 
@@ -339,6 +345,7 @@ def on_editor_reset():
         directory.cleanup()
     _workers.clear()
     _symbol_edits.clear()
+    _saved_facades.clear()
     if _ui is not None:
         _ui.close()
         _ui = None
@@ -350,6 +357,28 @@ def on_editor_reset():
 shutdown = on_editor_reset
 
 
+def _restore_project_facade(record):
+    """Use a project drawing only when its sync baseline belongs to this revision."""
+    manifest = record.manifest
+    baseline = manifest.get("catalog_symbol_hash")
+    if not baseline or kua.current_editor.kind() != kua.EditorKind.schematic:
+        return
+    path = kua.current_editor.path()
+    if not isinstance(path, str) or not Path(path).is_absolute():
+        return
+    identity = (str(record.path), manifest["block_id"], manifest["revision"])
+    catalog = Path(path).parent / ".kicad_blocks" / plugin.LIBRARY_CATALOG_NAME
+    try:
+        if not catalog.is_file():
+            return
+        _, state = _project_symbol_state(catalog)
+        if state["symbols"].get(manifest["symbol_name"]) == baseline:
+            _saved_facades[identity] = (path, catalog)
+    except (OSError, ValueError):
+        # A broken local registration must not prevent browsing shared symbols.
+        _LOG.warning("Could not read the project facade state for %s", catalog, exc_info=True)
+
+
 def _select(record, *, reload=False):
     """Resolve a catalog record and refresh it alongside the live editor selection.
 
@@ -358,6 +387,8 @@ def _select(record, *, reload=False):
     block ID and revision instead.
     """
     global _selected
+    if record and (reload or record is not _selected):
+        _restore_project_facade(record)
     _selected = record
     _refresh_details(reload=reload)
 
@@ -885,6 +916,34 @@ def _edit_selected_symbol():
     _open_project_symbol(symbol.name, catalog, live["identity"][:3])
 
 
+def _edit_library_facade(record):
+    """Open an already registered facade directly. Only registration needs a worker."""
+    name = record.manifest["symbol_name"]
+    identity = (str(record.path), record.manifest["block_id"], record.manifest["revision"])
+    path = kua.current_editor.path()
+    if not path or not Path(path).is_absolute():
+        raise ValueError("Save the active schematic before editing a facade.")
+    catalog = Path(path).parent / ".kicad_blocks" / plugin.LIBRARY_CATALOG_NAME
+    if catalog.is_file() and (Path(path).parent / "sym-lib-table").is_file():
+        try:
+            digest = _symbol_definition_digest_from_file(catalog, name)
+        except ValueError:
+            digest = None  # The worker handles a missing entry or malformed library.
+        if digest and (digest == record.manifest.get("catalog_symbol_hash")
+                       or _saved_facades.get(identity) == (path, catalog)):
+            if not any((str(r.path), r.manifest["block_id"], r.manifest["revision"]) == identity
+                       for r in plugin._list_library_records()):
+                raise ValueError("This block changed. Refresh the library before opening the facade.")
+            _open_project_symbol(name, catalog, identity)
+            return
+    if _ui.confirm(
+        f"Register or refresh {record.name} in this project's KBlocks library and open it "
+        "in Symbol Editor? Save any outstanding Symbol Editor edits first. "
+        "No instance will be placed. Publishing is a separate step."
+    ):
+        _dispatch("catalog-symbol", name, record=record)
+
+
 def _open_project_symbol(name, catalog, identity):
     path = kua.current_editor.path()
     digest = _symbol_definition_digest_from_file(catalog, name)
@@ -893,6 +952,7 @@ def _open_project_symbol(name, catalog, identity):
             "KiCad could not activate the exact project symbol. Check the KUA Eeschema overlay, "
             "the project library table and any unsaved Symbol Editor changes."
         )
+    _live_trace(f"Activated project facade {name} from {catalog}")
     # Keep the original baseline when the user reactivates a symbol.
     _symbol_edits.setdefault((catalog, name), (path, tuple(identity), digest))
     _ui.schedule(900)
@@ -960,10 +1020,14 @@ def _poll_symbol_editor():
                        and r.manifest["symbol_name"] == name), None)
         if record is None:
             owner.report(f"Saved project facade {name}. Review its source and revision before publishing.", False)
-        elif (owner.confirm(f"Project facade {name} changed. Publish {record.name} to the shared library "
-                            "and refresh compatible placements? Schematic Undo cannot revert shared files.")
-              and _ui is owner and kua.current_editor.path() == path):
-            _dispatch("publish", after, record=record)
+        else:
+            _saved_facades[identity] = (path, catalog)
+            if _selected and _selected.path == record.path:
+                _refresh_details(reload=True)
+            if (owner.confirm(f"Project facade {name} changed. Publish {record.name} to the shared library "
+                              "and refresh compatible placements? Schematic Undo cannot revert shared files.")
+                    and _ui is owner and kua.current_editor.path() == path):
+                _dispatch("publish", after, record=record)
 
 
 def _manage_facade_geometry():
@@ -984,7 +1048,7 @@ def _manage_facade_geometry():
     if not catalog_path.is_file():
         raise FileNotFoundError(
             "This project has no registered KiCad Blocks facade catalog. "
-            "Place the selected block in this project first, then edit its facade."
+            "Open Edit facade in Symbol Editor first to register the project symbol."
         )
 
     symbol_name = str(record.manifest.get("symbol_name") or "")
@@ -1036,6 +1100,10 @@ def _manage_facade_geometry():
         # KiCad owns the loaded project library cache. Reload it in the bounded
         # worker rather than making an IPC round-trip from the editor GUI thread.
         _launch(["reload-facade-library", project_file])
+        identity = (str(record.path), record.manifest["block_id"], record.manifest["revision"])
+        _saved_facades[identity] = (editor.path(), catalog_path)
+        if _selected and _selected.path == record.path:
+            _refresh_details(reload=True)
 
 
 def _parameter_details(existing=None):
@@ -1443,7 +1511,7 @@ def _creation_form(review):
         return None
     parameters, profiles = [], []
     while True:
-        actions = ["Create block", "Add typed parameter…"]
+        actions = ["Create and edit facade in Symbol Editor", "Create with generated facade", "Add typed parameter…"]
         if parameters:
             actions.append("Add configuration profile…")
         index = _ui.choose(
@@ -1453,13 +1521,13 @@ def _creation_form(review):
         )
         if index < 0:
             return None
-        if index == 0:
-            return dict(values, source=source, parameters=parameters, profiles=profiles)
-        if index == 1:
+        if index in (0, 1):
+            return dict(values, source=source, parameters=parameters, profiles=profiles, edit_facade=index == 0)
+        if index == 2:
             parameter = _parameter_details()
             if parameter:
                 parameters = normalize_parameters([*parameters, parameter])
-        elif index == 2:
+        elif index == 3:
             profile = _profile_details(SimpleNamespace(manifest={"parameters": parameters}))
             if profile:
                 profiles = normalize_profiles([*profiles, profile], parameters, [], [])
@@ -1608,23 +1676,19 @@ def on_command(action, value=""):
             _open_circuit(_selected, int(value))
         elif action == "edit-symbol":
             _edit_selected_symbol()
-        elif action == "catalog-symbol":
-            record = _selected
-            if record is None:
+        elif action in ("edit-facade", "catalog-symbol"):
+            if _selected is None:
                 raise ValueError("Choose a block first.")
-            if _ui.confirm(
-                f"Register or refresh {record.name} in this project's KBlocks catalog and open it "
-                "in Symbol Editor? Save any outstanding Symbol Editor edits first. "
-                "No instance will be placed. Publishing is a separate step."
-            ):
-                _dispatch(action, record.manifest["symbol_name"], record=record)
+            _edit_library_facade(_selected)
         elif action == "manage-parameters":
             if _selected is None:
                 raise ValueError("Choose a block first.")
             _manage_parameters(_selected)
         elif action == "manage-implementations":
             _manage_implementations()
-        elif action == "edit-facade":
+        elif action == "edit-facade-pins":
+            if _symbol_edits and _ui.symbol_editor_open():
+                raise ValueError("Finish your Symbol Editor edits and close it before using the pin table.")
             _manage_facade_geometry()
         elif action == "manage-profiles":
             _manage_profiles()
@@ -1677,6 +1741,7 @@ def on_command(action, value=""):
         else:
             _dispatch(action, value)
     except Exception as error:  # noqa: BLE001 - catch at the UI boundary.
+        _live_trace(f"Command {action} failed: {error}")
         _ui.error(str(error))
 
 
@@ -1870,10 +1935,28 @@ def _poll_workers():
 
             if action == "create-block" and _ui is not None:
                 _records[:] = plugin._list_library_records()
-                _selected = next((r for r in _records if str(r.path) == result.get("created")), None)
+                identity = (result["created"], result["block_id"], result["revision"])
+                created = next((r for r in _records if (
+                    str(r.path), r.manifest["block_id"], r.manifest["revision"]) == identity), None)
+                if created is None:
+                    raise ValueError("The new block changed or its library was removed. Refresh the library.")
+                if kua.current_editor.path() != args[1] or kua.current_editor.sheet_path() != args[2]:
+                    raise ValueError("Block created. Return to the original project to edit its facade.")
+                _selected = created
                 _ui.show_browser()
                 _ui.clear_search()
                 _search("", reload=True)
+                if isinstance(args[-1], dict) and args[-1].get("edit_facade"):
+                    catalog = Path(result["catalog"])
+                    name = created.manifest["symbol_name"]
+                    if (not catalog.is_absolute() or catalog.name != plugin.LIBRARY_CATALOG_NAME
+                            or not catalog.is_file()
+                            or _symbol_definition_digest_from_file(catalog, name) != created.manifest["catalog_symbol_hash"]):
+                        raise ValueError("Block created. Its project facade changed. Review it in the library.")
+                    try:
+                        _open_project_symbol(name, catalog, identity)
+                    except ValueError as exc:
+                        raise ValueError(f"Block created. {exc} Retry with Edit facade in the library.") from exc
         except Exception as error:  # noqa: BLE001 - malformed worker replies stay in the native UI boundary.
             if _ui is not None:
                 _ui.error(str(error))

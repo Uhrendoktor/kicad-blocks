@@ -14,9 +14,11 @@ Do not mix a hierarchical sheet symbol with ordinary circuit items in one select
 
 **Shift+right-click** on the Eeschema canvas opens Blocks commands for the current selection, or the open sheet if nothing is selected. Select items first. Ordinary right-click continues to open KiCad's menu.
 
-Check the captured source and derived pins. Accept or change the suggested block name, choose a registered destination and optionally enter a description. Choose **Continue** to add typed parameters and profiles, then **Create block**. Cancelling before creation writes nothing. If the source changes, start again to review the new pins.
+Review the captured source and derived pins. Set the block name, destination library and optional description. Choose **Continue**. You can add typed parameters and configuration profiles here. Cancelling before creation writes nothing. If the source changes, start again to review the new pins.
 
-The source project is left unchanged. Open the generated block in the browser and review its pin list and implementation before sharing it. See [facade pin rules](../reference.md#facade-pins).
+Choose **Create and edit facade in Symbol Editor**. [Draw the symbol body and move the pins](../how-to/publish-and-sync.md#draw-a-facade-in-symbol-editor), then save in KiCad. Publish when the drawing is ready for others. To keep the initial drawing and edit it later, choose **Create with generated facade**.
+
+Creation registers a project symbol library and leaves the source schematic intact. Open the generated block in the browser and review its pin list and implementation before sharing it. See [facade pin rules](../reference.md#facade-pins).
 
 ## Register an existing library
 

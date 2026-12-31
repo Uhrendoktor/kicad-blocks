@@ -866,11 +866,12 @@ def _create_and_place(
             options = {"parameters": creation["parameters"], "profiles": creation["profiles"]}
 
         # Registration can fail after the block has been written (for example, if
-        # the existing project's sym-lib-table is malformed). Snapshot the two
+        # the existing project's sym-lib-table is malformed). Snapshot the
         # project-side registration files before creation so the operation can be
         # rolled back without leaving a block folder or dangling catalog entry.
         project_registration_files = (
             Path(project_dir) / ".kicad_blocks" / LIBRARY_CATALOG_NAME,
+            (Path(project_dir) / ".kicad_blocks" / LIBRARY_CATALOG_NAME).with_suffix(".sync.json"),
             Path(project_dir) / "sym-lib-table",
         )
         previous_registration_files = {
@@ -943,7 +944,11 @@ def _create_and_place(
 
 
     if creation is not None:
-        return {"created": str(record.path), "message": f"Created {name} in {record.path.parent}."}
+        return {
+            "created": str(record.path), "message": f"Created {name} in {record.path.parent}.",
+            "block_id": record.manifest["block_id"], "revision": record.manifest["revision"],
+            "catalog": str(project_registration_files[0].resolve()),
+        }
 
 
 def _ensure_project_facade_catalog(
@@ -2445,9 +2450,9 @@ def action_groups():
                     "configure",
                 ),
                 (
-                    "Edit facade pin geometry",
+                    "Facade pin table…",
                     "Edit only the generated facade pin positions, angles and lengths in this project's symbol catalog.",
-                    "edit-facade",
+                    "edit-facade-pins",
                     "facade",
                 ),
                 (
