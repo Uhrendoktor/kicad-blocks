@@ -98,8 +98,6 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
         menu->Bind(wxEVT_MENU, &EditorMenus::invoke, this, entry.id);
     }
 
-    wxWeakRef<wxMenu> prepared;
-
     wxMenuItem* popup_anchor(wxMenu* menu, const Entry& entry) const
     {
         const auto id = ids.find(entry.anchor);
@@ -126,8 +124,6 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
             // PopupMenu calls UpdateUI for each item before the platform
             // measures the popup. On GTK the open event arrives after mapping.
             menu = wxDynamicCast(event.GetEventObject(), wxMenu);
-            if (!menu || menu == prepared.get())
-                return Event_Skip;
         } else if (event.GetEventType() == wxEVT_MENU_OPEN) {
             menu = static_cast<wxMenuEvent&>(event).GetMenu();
         } else {
@@ -136,7 +132,13 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
         if (!menu || menu->GetParent() || menu->IsAttached() || !menu->GetWindow() ||
             wxGetTopLevelParent(menu->GetWindow()) != frame.get() || context.front().owner.get() == menu)
             return Event_Skip;
-        prepared = menu;
+        // Each update pass visits the Properties command once. A menu
+        // can acquire more items between passes, so recheck its contents.
+        if (event.GetEventType() == wxEVT_UPDATE_UI) {
+            auto* properties = popup_anchor(menu, context.front());
+            if (!properties || properties->GetId() != event.GetId())
+                return Event_Skip;
+        }
         // Match only the single-symbol popup. Leave KiCad's tools, shortcut
         // handling, disambiguation and all other context menus untouched.
         std::vector<wxMenuItem*> anchors;

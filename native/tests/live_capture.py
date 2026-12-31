@@ -45,9 +45,10 @@ def placed_fixture(directory, record):
     symbol[1] = _Quoted(f'{nickname}:{record.manifest["symbol_name"]}')
     # Give the embedded occurrence a native alternate to exercise the picker.
     # The source and project catalog stay unchanged for the publication check.
-    ground = next(pin for unit in _all(symbol, "symbol") for pin in _all(unit, "pin")
-                  if _direct(pin, "number")[1] == "4")
-    ground.append(["alternate", _Quoted("AGND"), "passive", "line"])
+    for unit in _all(symbol, "symbol"):
+        for pin in _all(unit, "pin"):
+            if _direct(pin, "name")[1] == "GND":
+                pin.append(["alternate", _Quoted("AGND"), "passive", "line"])
     # Copy the real field defaults onto X1.
     fields = []
     for prop in _all(symbol, "property"):
