@@ -533,6 +533,19 @@ void probe(const char* path)
     editor.ui_schematic_get_current_sheet_path = [](uint64_t, char* out, uint32_t n) {
         return document("/root", out, n);
     };
+    editor.ui_action_get_count = [](uint64_t) { return 5; };
+    editor.ui_action_get_descriptor = [](uint64_t, uint32_t i, KUA_UiActionDescriptor* value,
+                                         char* name, uint32_t size, char* group, uint32_t capacity) {
+        const char* names[] = {"eeschema.InteractiveDrawing.placeSymbol", "eeschema.InteractiveEdit.changeSymbols",
+                               "eeschema.InteractiveEdit.properties", "eeschema.EditorControl.editWithSymbolEditor",
+                               "eeschema.InteractiveEdit.updateSymbol"};
+        if (i >= 5)
+            return 0;
+        document(names[i], name, size);
+        document("", group, capacity);
+        value->ui_id = 22000 + i;
+        return 1;
+    };
     editor.ui_selection_get_count = [](uint64_t) { return selected ? 1 : 0; };
     editor.ui_selection_get_item_identity = [](uint64_t, uint32_t index, char* id, uint32_t ni,
                                              char* kind, uint32_t nk, char* doc, uint32_t nd,
@@ -604,6 +617,15 @@ void probe(const char* path)
     check(plugin.attach(module, path, &host, api->extension_id) && plugin.instance, "Cannot attach Python");
     const KUA_EditorContext context{KUA_EDITOR_SCHEMATIC, kEditorHandle};
     auto* bar = frame->GetMenuBar();
+    // Give the host translated captions before its first idle event.
+    auto append_native = [&] {
+        auto* native = new wxMenu();
+        native->Append(22000, "Symbol platzieren");
+        native->Append(22001, "Symbole wechseln");
+        bar->Append(native, "Schaltplan");
+        return native;
+    };
+    auto* local = append_native();
     plugin.editor(plugin.instance, &context);
     check(canvas_subscription_count == 1 && canvas_input_callback,
           "Blocks did not subscribe to native canvas input");
@@ -633,6 +655,22 @@ void probe(const char* path)
           "Blocks did not consume the wx right-up event after opening its popup");
     check(popup_dismissal.fired(), "The native Blocks wxPopupMenu was not opened and dismissed");
 
+    wxIdleEvent firstIdle;
+    frame->ProcessWindowEvent(firstIdle);
+    const auto configure = wxString::FromUTF8("Configure Block…");
+    auto verify_menu = [&] {
+        check(local->GetMenuItemCount() == 4 &&
+              local->FindItemByPosition(1)->GetItemLabelText() == wxString::FromUTF8("Functional Block…") &&
+              local->FindItemByPosition(3)->GetItemLabelText() == configure &&
+              !local->FindItemByPosition(3)->IsEnabled(), "Wrong translated editor menu or selection state");
+    };
+    verify_menu();
+    delete bar->Remove(0);
+    local = append_native();
+    wxIdleEvent rebuild;
+    frame->ProcessWindowEvent(rebuild);
+    verify_menu();
+    delete bar->Remove(1);
     check(bar->GetMenuCount() == 1, "Missing menu");
     // Eeschema repopulates its bar after the primary frame notification.
     delete bar->Remove(0);
@@ -927,6 +965,27 @@ void probe(const char* path)
     check(std::all_of(properties_read_only.begin(), properties_read_only.end(),
                       [](const auto& item) { return item.second; }),
           "Native Properties selection rows were not all read-only");
+    // Simulate KiCad opening its ordinary single-symbol popup. Other
+    // popups, including a symbol ambiguity chooser, must remain unchanged.
+    {
+        wxMenu popup;
+        popup.SetInvokingWindow(frame);
+        popup.Append(22002, "Eigenschaften");
+        popup.Append(22003, "Symbol bearbeiten");
+        auto open_popup = [&] {
+            wxMenuEvent opened(wxEVT_MENU_OPEN, 0, &popup);
+            opened.SetEventObject(&popup);
+            popup.GetEventHandler()->ProcessEvent(opened);
+        };
+        open_popup();
+        check(popup.GetMenuItemCount() == 2, "Unrelated popup modified");
+        popup.Append(22004, "Symbol aktualisieren");
+        open_popup();
+        open_popup();
+        check(popup.GetMenuItemCount() == 6 && popup.FindItemByPosition(1)->GetItemLabelText() == configure,
+              "Missing or duplicate symbol context commands");
+        popup.SetInvokingWindow(nullptr);
+    }
     auto* block = find("kicad.blocks.instance");
     check(block && block->IsShown() && block->GetParent() == properties_panel &&
           grid->GetParent() == properties_panel, "Properties parent was replaced");

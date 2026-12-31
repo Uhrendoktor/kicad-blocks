@@ -2005,3 +2005,39 @@ def test_canvas_miss_cannot_reuse_a_selected_instance(monkeypatch, tmp_path):
     ui.select_symbol_at.assert_called_with(2.5, -7.5)
     assert [row[0] for row in ui.popup_context_menu.call_args.args[0]] == ["manage-library"]
     browser["on_editor_reset"]()
+
+
+def test_editor_and_symbol_dialog_commands_recheck_the_active_occurrence(monkeypatch, tmp_path):
+    record = _make_native_profile_block(tmp_path)
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, record)
+    editor = sys.modules["kua"].current_editor
+    item = SimpleNamespace(item_class="SCH_SYMBOL", document_uuid="doc", sheet_path="/root", uuid="one")
+    editor.document_uuid = lambda: "doc"
+    editor.selection = lambda: [item]
+    state = command.__globals__
+    inspector = state["_inspector"]
+    inspector.current = state["properties"].target(editor, [item])
+    inspector.model = {"local": False}
+    inspector.tick = Mock()
+    inspector.command = Mock()
+    command("symbol-properties", "local-copy")
+    inspector.command.assert_called_once_with("make-local-copy", "")
+    inspector.model["local"] = True
+    command("symbol-properties", "local-copy")
+    inspector.command.assert_called_with("synchronize-local-copy", "")
+    command("selected-block", "review")
+    inspector.command.assert_called_with("review", "")
+    command("selected-block", "configure-instance")
+    ui.visible.assert_called_with(True, True)
+    ui.error.assert_not_called()
+
+    # A worker or a different sheet occurrence must not redirect an update.
+    inspector.pending = True
+    command("selected-block", "review")
+    inspector.pending = None
+    item.sheet_path = "/other"
+    command("symbol-properties", "review")
+    assert ui.error.call_count == 2
+    assert inspector.command.call_count == 3
+    native.launch_worker.assert_not_called()
+    browser["on_editor_reset"]()

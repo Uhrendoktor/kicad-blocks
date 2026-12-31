@@ -113,7 +113,7 @@ def _capture(process, output):
     from PIL import ImageGrab
 
     start = time.monotonic()
-    requests = [output / f"{kind}.txt" for kind in ("startup-failed", "facade", "schematic", "pcb", "symbol")]
+    requests = [output / f"{kind}.txt" for kind in ("startup-failed", "context", "facade", "schematic", "pcb", "symbol")]
     while process.poll() is None:
         if time.monotonic() - start > 100:
             raise subprocess.TimeoutExpired(process.args, 100)
@@ -129,6 +129,16 @@ def _capture(process, output):
                         x + w > screen.width or y + h > screen.height):
                     raise ValueError(f"Invalid screen bounds: {line}")
                 box = x, y, x + w, y + h
+                if request.stem == "context":
+                    # X1 is already selected in the editor. Click on the
+                    # canvas, then dismiss outside the menu on the empty desktop.
+                    subprocess.run(["xdotool", "mousemove", str(x + w * 3 // 5), str(y + h // 2),
+                                    "sleep", "0.15", "click", "3"], check=True, timeout=3)
+                    time.sleep(0.65)
+                    screen = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+                    subprocess.run(["xdotool", "mousemove", str(screen.width - 5), str(screen.height - 5),
+                                    "click", "1"], check=True, timeout=3)
+                    time.sleep(0.35)
                 screen.crop(box).save(output / f"{request.stem}-{area}.png")
                 if area == "canvas":
                     canvas = box

@@ -294,6 +294,21 @@ class Driver final : public wxTimer
                 StartOnce(1200);
                 return;
             }
+            // Capture the editor's own context menu before opening the
+            // floating library. The reader dismisses it without a command.
+            if (!waiting) {
+                wxFile request(dir + "context.tmp", wxFile::write);
+                bounds(request, frame.get(), "editor");
+                request.Close();
+                wxRenameFile(dir + "context.tmp", dir + "context.txt");
+                waiting = true;
+                attempts = 1;
+            }
+            if (!wxFileExists(dir + "context.done") && attempts++ < 100) {
+                StartOnce(100);
+                return;
+            }
+            waiting = false;
             // Focusing the selected occurrence brings Eeschema forward.
             // Put the floating window on top before reading back any tab.
             log("Opening the production library browser");

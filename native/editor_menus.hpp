@@ -4,7 +4,7 @@
 // menu by UI id. Captions and menu positions change with language and port.
 namespace
 {
-class EditorMenus final : public wxEvtHandler
+class EditorMenus final : public wxEvtHandler, public wxEventFilter
 {
     enum class Scope { always, circuit, instance, report };
     struct Entry {
@@ -22,6 +22,10 @@ class EditorMenus final : public wxEvtHandler
     std::vector<Entry> entries;
     std::map<std::string, int> ids;
     wxWeakRef<wxMenuBar> installed;
+    // KiCad creates a temporary selection menu. Its hover selection can
+    // disappear before the asynchronous inspector has seen the item.
+    std::vector<Entry> context;
+    std::optional<kua::item_ref> target;
     bool block = false;
     bool canCreate = true;
     bool empty = true;
@@ -48,8 +52,83 @@ class EditorMenus final : public wxEvtHandler
         entry.id = wxID_NONE;
     }
 
+    std::optional<kua::item_ref> selected_block() const
+    {
+        if (editor.selection_count() != 1)
+            return {};
+        const auto selected = editor.selected(0);
+        if (!selected || selected->class_name != "SCH_SYMBOL")
+            return {};
+        const auto symbol = editor.symbol(selected->item);
+        if (!symbol || symbol->library != "KBlocks" || symbol->name.empty())
+            return {};
+        return selected->item;
+    }
+
+    void run_context(const kua::item_ref& item, const std::string& command)
+    {
+        const auto scope = editor.active_scope();
+        if (!frame || !scope || scope->document_uuid != item.scope.document_uuid ||
+            scope->sheet_path != item.scope.sheet_path)
+            return;
+        // Eeschema clears temporary hover selections on menu dismissal.
+        // Restore only the original occurrence and never clear another pick.
+        if (editor.selection_count() == 0 && editor.symbol(item) &&
+            editor.set_selected(item, true) != kua::editor_result::applied)
+            return;
+        const auto current = selected_block();
+        if (current && current->uuid == item.uuid)
+            send("selected-block", command);
+    }
+
+    void insert(Entry& entry, wxMenu* menu, wxMenuItem* anchor, bool active)
+    {
+        size_t pos = 0;
+        while (pos < menu->GetMenuItemCount() && menu->FindItemByPosition(pos) != anchor)
+            ++pos;
+        if (pos == menu->GetMenuItemCount())
+            return;
+        auto* item = menu->Insert(pos + 1, wxID_ANY, wxString::FromUTF8(entry.caption));
+        if (!item)
+            return;
+        entry.owner = menu;
+        entry.id = item->GetId();
+        item->Enable(active);
+        menu->Bind(wxEVT_MENU, &EditorMenus::invoke, this, entry.id);
+    }
+
+    int FilterEvent(wxEvent& event) override
+    {
+        if (event.GetEventType() != wxEVT_MENU_OPEN || !frame)
+            return Event_Skip;
+        auto* menu = static_cast<wxMenuEvent&>(event).GetMenu();
+        if (!menu || menu->GetParent() || menu->IsAttached() || !menu->GetInvokingWindow() ||
+            wxGetTopLevelParent(menu->GetInvokingWindow()) != frame.get())
+            return Event_Skip;
+        // Match only the single-symbol popup. Leave KiCad's tools, shortcut
+        // handling, disambiguation and all other context menus untouched.
+        for (const auto& entry : context) {
+            const auto anchor = ids.find(entry.anchor);
+            if (anchor == ids.end() || !menu->FindItem(anchor->second))
+                return Event_Skip;
+        }
+        for (auto& entry : context)
+            remove(entry);
+        target = selected_block();
+        if (target)
+            for (auto& entry : context)
+                insert(entry, menu, menu->FindItem(ids.at(entry.anchor)), true);
+        return Event_Skip;
+    }
+
     void invoke(wxCommandEvent& event)
     {
+        for (const auto& entry : context) {
+            if (entry.id == event.GetId() && entry.owner && target) {
+                CallAfter([this, item = *target, action = entry.command] { run_context(item, action); });
+                return;
+            }
+        }
         for (const auto& entry : entries) {
             if (entry.id != event.GetId() || !entry.owner)
                 continue;
@@ -90,6 +169,12 @@ class EditorMenus final : public wxEvtHandler
                 {"eeschema.InspectionTool.runERC", "recursive-erc", "Run Block ERC…", Scope::report},
                 {"eeschema.EditorControl.generateBOM", "recursive-bom", "Generate Block BOM…", Scope::report},
             };
+            context = {
+                {"eeschema.InteractiveEdit.properties", "configure-instance", "Configure Block…", Scope::instance},
+                {"eeschema.EditorControl.editWithSymbolEditor", "open-implementation", "Edit Block Implementation", Scope::instance},
+                {"eeschema.InteractiveEdit.updateSymbol", "review", "Update Block from Project Library…", Scope::instance},
+            };
+            wxEvtHandler::AddFilter(this);
         } else if (api->editor_kind == KUA_EDITOR_PCB) {
             entries = {{"pcbnew.EditorControl.placeFootprint", "place-imported-layout", "Imported Block Layout…", Scope::always}};
         }
@@ -99,14 +184,7 @@ class EditorMenus final : public wxEvtHandler
     {
         empty = count == 0;
         canCreate = empty || sheet || symbols > 0;
-        block = false;
-        if (count == 1 && symbols == 1) {
-            auto selected = editor.selected(0);
-            if (selected && selected->class_name == "SCH_SYMBOL") {
-                const auto symbol = editor.symbol(selected->item);
-                block = symbol && symbol->library == "KBlocks" && !symbol->name.empty();
-            }
-        }
+        block = count == 1 && symbols == 1 && selected_block().has_value();
         for (auto& entry : entries)
             if (entry.owner && entry.owner->FindItem(entry.id))
                 entry.owner->Enable(entry.id, enabled(entry.scope));
@@ -134,23 +212,16 @@ class EditorMenus final : public wxEvtHandler
             auto* anchor = bar->FindItem(found->second, &menu);
             if (!menu || !anchor)
                 continue;
-            size_t pos = 0;
-            while (pos < menu->GetMenuItemCount() && menu->FindItemByPosition(pos) != anchor)
-                ++pos;
-            if (pos == menu->GetMenuItemCount())
-                continue;
-            auto* item = menu->Insert(pos + 1, wxID_ANY, wxString::FromUTF8(entry.caption));
-            if (!item)
-                continue;
-            entry.owner = menu;
-            entry.id = item->GetId();
-            item->Enable(enabled(entry.scope));
-            menu->Bind(wxEVT_MENU, &EditorMenus::invoke, this, entry.id);
+            insert(entry, menu, anchor, enabled(entry.scope));
         }
     }
 
     ~EditorMenus() override
     {
+        if (!context.empty())
+            wxEvtHandler::RemoveFilter(this);
+        for (auto& entry : context)
+            remove(entry);
         for (auto& entry : entries)
             remove(entry);
     }
