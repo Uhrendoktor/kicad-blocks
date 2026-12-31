@@ -1,6 +1,6 @@
 // Test-only KUA extension for a disposable editor running in a private Xvfb.
 // Exercise the same menu, dock and choice handlers a person uses. No test
-// renderer, UI automation framework or synthetic OS input is involved.
+// renderer is used. The CI reader drives the mouse inside a private Xvfb.
 #include <kicad_unstable_api/kua.hpp>
 #include <kicad_unstable_api/editor_client.hpp>
 #include <kicad_unstable_api/properties_client.hpp>
@@ -52,7 +52,8 @@ bool bounds(wxFile& request, wxWindow* window, const char* area)
 // cancelling through the dialog's own button.
 class SymbolCapture final : public wxTimer
 {
-    const wxString prefix = wxString::FromUTF8(output) + "/symbol";
+    const wxString folder = wxString::FromUTF8(output) + "/";
+    int stage = 0;
     bool requested = false;
 
   public:
@@ -68,8 +69,17 @@ class SymbolCapture final : public wxTimer
             StartOnce(100);
             return;
         }
-        if (book->GetCurrentPage() != page) {
-            book->SetSelection(book->FindPage(page));
+        constexpr std::array<const char*, 3> paths{"pin-functions", "pin-map", "symbol"};
+        const auto prefix = folder + wxString::FromUTF8(paths[stage]);
+        auto* slot = stage == 2 ? nullptr : wxWindow::FindWindowByName(
+            stage ? "kua.pin-map" : "kua.pin-functions", book);
+        auto* target = slot ? slot->GetParent() : page;
+        if (stage < 2 && !slot) {
+            log("Missing native pin editor slot");
+            return;
+        }
+        if (book->GetCurrentPage() != target) {
+            book->SetSelection(book->FindPage(target));
             dialog->CentreOnScreen();
             dialog->Raise();
             StartOnce(600);
@@ -82,11 +92,25 @@ class SymbolCapture final : public wxTimer
             wxFile request(prefix + ".tmp", wxFile::write);
             if (!values || !values->GetItemCount() || !bounds(request, dialog, "properties"))
                 return;
+            if (slot) {
+                auto* drawing = wxWindow::FindWindowByName(
+                    stage ? "kua.pin-map.canvas" : "kua.pin-functions.canvas", slot);
+                if (!bounds(request, drawing, "pins")) {
+                    log("Missing native symbol canvas");
+                    return;
+                }
+            }
             request.Close();
             requested = wxRenameFile(prefix + ".tmp", prefix + ".txt");
         }
         if (!wxFileExists(prefix + ".done")) {
             StartOnce(100);
+            return;
+        }
+        if (stage < 2) {
+            ++stage;
+            requested = false;
+            StartOnce(80);
             return;
         }
         if (auto* cancel = dialog->FindWindow(wxID_CANCEL)) {
@@ -254,7 +278,19 @@ class Driver final : public wxTimer
             wxMenuBar* bar = frame->GetMenuBar();
             const int index = bar ? bar->FindMenu("Place") : wxNOT_FOUND;
             wxMenu* menu = index != wxNOT_FOUND ? bar->GetMenu(index) : nullptr;
-            const int id = menu ? menu->FindItem(wxString::FromUTF8("Functional Block…")) : wxNOT_FOUND;
+            int id = menu ? menu->FindItem(wxString::FromUTF8("Functional Block…")) : wxNOT_FOUND;
+            if (bar && attempts >= 12 && id == wxNOT_FOUND && menu) {
+                if (attempts == 12) {
+                    log("Missing native placement action, capturing remaining diagnostics");
+                    for (auto* item : menu->GetMenuItems())
+                        std::fprintf(stderr, "[blocks-live] Place %d %s\n", item->GetId(),
+                                     item->GetItemLabelText().ToUTF8().data());
+                    ok = false;
+                }
+                const auto fallback = bar->FindMenu("Blocks");
+                menu = fallback == wxNOT_FOUND ? nullptr : bar->GetMenu(fallback);
+                id = menu ? menu->FindItem("Browse and place blocks") : wxNOT_FOUND;
+            }
             if (!frame->IsShownOnScreen() || !frame->IsEnabled() || id == wxNOT_FOUND) {
                 if (++attempts < 180) {
                     StartOnce(250);

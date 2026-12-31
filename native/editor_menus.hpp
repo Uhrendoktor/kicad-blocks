@@ -26,6 +26,7 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
     // disappear before the asynchronous inspector has seen the item.
     std::vector<Entry> context;
     std::optional<kua::item_ref> target;
+    wxTimer startup{this};
     bool block = false;
     bool canCreate = true;
     bool empty = true;
@@ -143,6 +144,37 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
         event.Skip();
     }
 
+    // A cold editor may report actions before it assigns their final UI IDs.
+    // Use the host's own translated name only if the ID lookup failed.
+    static wxMenuItem* translated_anchor(wxMenuBar* bar, const std::string& action, wxMenu*& menu)
+    {
+        static const std::map<std::string, const char*> labels{
+            {"eeschema.InteractiveDrawing.placeSymbol", "Place Symbols"},
+            {"common.Control.showSymbolBrowser", "Symbol Library Browser"},
+            {"eeschema.InteractiveEdit.changeSymbols", "Change Symbols..."},
+            {"common.Control.showSymbolEditor", "Symbol Editor"},
+            {"eeschema.InteractiveEdit.updateSymbols", "Update Symbols from Library..."},
+            {"eeschema.EditorControl.editSymbolLibraryLinks", "Bulk Edit Symbol Library Links..."},
+            {"eeschema.InspectionTool.runERC", "Electrical Rules Checker"},
+            {"eeschema.EditorControl.generateBOM", "Generate Bill of Materials..."},
+            {"pcbnew.EditorControl.placeFootprint", "Place Footprints"},
+        };
+        auto it = labels.find(action);
+        if (it == labels.end())
+            return nullptr;
+        const auto label = wxGetTranslation(wxString::FromUTF8(it->second));
+        for (size_t i = 0; i < bar->GetMenuCount(); ++i) {
+            auto* section = bar->GetMenu(i);
+            for (auto* item : section->GetMenuItems()) {
+                if (!item->IsSeparator() && item->GetItemLabelText() == label) {
+                    menu = section;
+                    return item;
+                }
+            }
+        }
+        return nullptr;
+    }
+
     void read_actions()
     {
         ids.clear();
@@ -178,6 +210,11 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
         } else if (api->editor_kind == KUA_EDITOR_PCB) {
             entries = {{"pcbnew.EditorControl.placeFootprint", "place-imported-layout", "Imported Block Layout…", Scope::always}};
         }
+        Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+            if (frame && !frame->IsBeingDeleted())
+                install(true);
+        }, startup.GetId());
+        startup.StartOnce(650);
     }
 
     void selection(int count, int symbols, bool sheet)
@@ -190,13 +227,13 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
                 entry.owner->Enable(entry.id, enabled(entry.scope));
     }
 
-    void install()
+    void install(bool retry = false)
     {
         auto* bar = frame ? frame->GetMenuBar() : nullptr;
         if (!bar)
             return;
         // A language or preference change can rebuild menus in the same bar.
-        if (installed.get() == bar && std::none_of(entries.begin(), entries.end(), [](const Entry& entry) {
+        if (!retry && installed.get() == bar && std::none_of(entries.begin(), entries.end(), [](const Entry& entry) {
                 return entry.id != wxID_NONE && (!entry.owner || !entry.owner->FindItem(entry.id));
             }))
             return;
@@ -206,10 +243,10 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
         installed = bar;
         for (auto& entry : entries) {
             const auto found = ids.find(entry.anchor);
-            if (found == ids.end())
-                continue;
             wxMenu* menu = nullptr;
-            auto* anchor = bar->FindItem(found->second, &menu);
+            auto* anchor = found != ids.end() ? bar->FindItem(found->second, &menu) : nullptr;
+            if (!anchor)
+                anchor = translated_anchor(bar, entry.anchor, menu);
             if (!menu || !anchor)
                 continue;
             insert(entry, menu, anchor, enabled(entry.scope));
@@ -218,6 +255,7 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
 
     ~EditorMenus() override
     {
+        startup.Stop();
         if (!context.empty())
             wxEvtHandler::RemoveFilter(this);
         for (auto& entry : context)

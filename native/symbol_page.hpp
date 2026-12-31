@@ -60,6 +60,14 @@ class SymbolIntegration final : public wxEvtHandler, public wxEventFilter
         if (!symbol || symbol->library != "KBlocks" || symbol->name.empty())
             return;
 
+        // Matched KUA builds provide dormant, native pin editors. Activate
+        // them only in this occurrence's dialog, leaving other symbols alone.
+        for (const char* name : {"kua.pin-functions", "kua.pin-map"}) {
+            if (auto* pins = wxWindow::FindWindowByName(name, tabs)) {
+                pins->Show();
+                pins->GetParent()->Layout();
+            }
+        }
         book = tabs;
         page = new wxPanel(tabs);
         page->SetName("kicad.blocks.symbol-page");

@@ -274,6 +274,22 @@ def main() -> None:
                     raise AssertionError("The reviewed update lost instance identity, pin IDs or fields.")
             print("Verified selected facade review, update and restoration through real schematic IPC.")
 
+            # Use two identical definitions. KiCad can rename a conflicting
+            # definition when a later placement changes the pin topology.
+            other = schematic.place_symbol_from_library(
+                f"{nickname}:{symbol_name}", Vector2.from_xy_mm(162, 100), reference="X2"
+            )
+            try:
+                properties._review_update(kicad, schematic, instance)
+            except ValueError as exc:
+                if "Cannot isolate" not in str(exc):
+                    raise
+            else:
+                raise AssertionError("Offered an isolated update for a shared embedded definition.")
+            schematic.remove_items([other])
+            schematic.save()
+            instance = next(iter(schematic.get_symbols()))
+
             original_instance_id = str(instance.id)
             selection = SimpleNamespace(get_selection=lambda: [instance])
             local_path = make_selected_local(
@@ -478,13 +494,6 @@ def main() -> None:
             )
             if {pin.name for pin in new_instance.definition.pins} != library_pin_names:
                 raise AssertionError("A new parent placement did not use the updated facade pins.")
-            try:
-                properties._review_update(kicad, schematic, new_instance)
-            except ValueError as exc:
-                if "Cannot isolate" not in str(exc):
-                    raise
-            else:
-                raise AssertionError("Offered an isolated update for a shared embedded definition.")
             schematic.save()
             print(
                 "KiCad IPC confirmed: compatible pin rename refreshed X1; "

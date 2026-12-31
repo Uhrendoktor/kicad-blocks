@@ -113,7 +113,7 @@ def _capture(process, output):
     from PIL import ImageGrab
 
     start = time.monotonic()
-    requests = [output / f"{kind}.txt" for kind in ("startup-failed", "context", "facade", "schematic", "pcb", "symbol")]
+    requests = [output / f"{kind}.txt" for kind in ("startup-failed", "context", "facade", "schematic", "pcb", "pin-functions", "pin-map", "symbol")]
     while process.poll() is None:
         if time.monotonic() - start > 100:
             raise subprocess.TimeoutExpired(process.args, 100)
@@ -122,10 +122,11 @@ def _capture(process, output):
                 continue
             screen = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
             canvas = None
+            dialog_box = None
             for line in request.read_text().splitlines():
                 area, *bounds = line.split()
                 x, y, w, h = map(int, bounds)
-                if area not in ("editor", "dock", "canvas", "properties") or min(x, y) < 0 or (
+                if area not in ("editor", "dock", "canvas", "properties", "pins") or min(x, y) < 0 or (
                         x + w > screen.width or y + h > screen.height):
                     raise ValueError(f"Invalid screen bounds: {line}")
                 box = x, y, x + w, y + h
@@ -140,6 +141,20 @@ def _capture(process, output):
                                     "click", "1"], check=True, timeout=3)
                     time.sleep(0.35)
                 screen.crop(box).save(output / f"{request.stem}-{area}.png")
+                if area == "pins":
+                    # The test symbol has two pins on each side. Select the
+                    # lower right pin on the GAL canvas, leaving the grid intact.
+                    bounds = _ink_bounds(screen.crop(box))
+                    if bounds and dialog_box:
+                        xx = x + bounds[2] - 8
+                        yy = y + int(bounds[1] + (bounds[3] - bounds[1]) * 0.65)
+                        subprocess.run(["xdotool", "mousemove", str(xx), str(yy), "click", "1"],
+                                       check=True, timeout=3)
+                        time.sleep(0.25)
+                        active = ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+                        active.crop(dialog_box).save(output / f"{request.stem}-selected.png")
+                if area == "properties":
+                    dialog_box = box
                 if area == "canvas":
                     canvas = box
             if canvas:
