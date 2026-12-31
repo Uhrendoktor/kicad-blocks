@@ -27,13 +27,14 @@ from .repository import (
 
 
 def find_kicad_cli() -> str:
-    """Locate the KiCad command-line executable."""
+    """Return an absolute executable path for subprocesses and headless KiCad IPC."""
     configured = os.environ.get("KICAD_CLI")
     candidates = [configured] if configured else []
     candidates.extend(("kicad-cli-nightly", "kicad-cli"))
     for candidate in candidates:
-        if candidate and (Path(candidate).is_file() or shutil.which(candidate)):
-            return candidate
+        executable = shutil.which(os.path.expanduser(candidate))
+        if executable:
+            return os.path.abspath(executable)
     raise FileNotFoundError(
         "KiCad CLI was not found. Set KICAD_CLI or add kicad-cli(-nightly) to PATH."
     )
