@@ -49,7 +49,7 @@ cd kicad-blocks
 
 ### Enable native previews
 
-For GAL views and exact Symbol Editor targeting, build KiCad from the [matching source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23) with the [KUA overlay](https://github.com/Uhrendoktor/kicad-unstable-api/tree/c3ec28f78bebd015ae8db2f664f96339db88124f). Use the KUA commit pinned in [CMakeLists.txt](../native/CMakeLists.txt). Add the following argument to the **KiCad** CMake configuration, with an absolute path to that checkout.
+For GAL previews, interactive pin assignments and exact Symbol Editor targeting, build KiCad from the [matching source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23) with the [KUA overlay](https://github.com/Uhrendoktor/kicad-unstable-api/tree/2b2feb35162e6d1001c1435ebce1a50568ca52a3). Use the KUA commit pinned in [CMakeLists.txt](../native/CMakeLists.txt). Add the following argument to the **KiCad** CMake configuration, with an absolute path to that checkout.
 
 ~~~bash
 -DCMAKE_PROJECT_INCLUDE="$KUA_SOURCE/cmake/kicad-native-preview-inject.cmake"
