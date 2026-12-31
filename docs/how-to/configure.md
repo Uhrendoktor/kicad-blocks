@@ -13,6 +13,16 @@ An asterisk on **Block** marks a draft. **Source and pins** lists the implementa
 
 The configuration is stored in KiCad symbol fields on that instance. You can also inspect or edit the fields through KiCad's **Symbol Properties → Fields** page.
 
+## Edit pin assignments on the symbol
+
+Press **E** over a block. On a matching [preview-enabled build](../getting-started.md#enable-native-previews), the existing **Pin Functions** and **Pin Map** pages show the placed symbol above KiCad’s table. Click a pin on the drawing to select its row. Select a row to highlight that pin. The table remains available for keyboard entry, sorting and pasting. Use the wheel to zoom, drag with the middle button to pan or double-click empty space to fit.
+
+- On **Pin Functions**, double-click a pin to choose an alternate assignment. KiCad offers functions defined on that pin. A pin without alternates stays read-only. Use **KiCad Blocks → Edit facade in Symbol Editor…** to work on the project symbol definition.
+- On **Pin Map**, add a map with KiCad’s **+** if necessary, then choose a map column. Double-click a pin to edit its pad in that column. The drawing shows the current mapping. The first table row associates the footprint. A symbol pin map can be shared by placements of the same symbol. Review that scope before accepting edits.
+- Choose **OK** to let KiCad validate and commit the edits or **Cancel** to discard them. Mapping a symbol pin to a footprint pad is separate from mapping a stored PCB layout’s ports to destination board nets.
+
+Use **Symbol Editor** to move pins or change the drawing. The implementation’s hierarchical labels remain authoritative for the published pin names and electrical types.
+
 ## Update the embedded symbol
 
 Choose **Tools → Update Block from Project Library…** or press **E** and choose **KiCad Blocks → Update from Project Library…**. Compare the placed pins with the project library. **Update** saves the checked replacement. Cancel to leave the definition alone. If several placements share that definition, the single-instance update stops. See [change scope](../explanation/block-concept.md#which-change-reaches-which-object) before publishing or synchronizing.

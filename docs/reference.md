@@ -37,6 +37,8 @@ In the [KUA extension](getting-started.md#what-kicad-loads), **Place → Functio
 
 Press **E** over a KBlocks symbol and open **KiCad Blocks** for configuration, implementation, PCB, source, update, local copy and facade actions. The matching Eeschema overlay adds **Preferences → Manage KiCad Blocks Libraries** alongside KiCad’s library table commands in the schematic editor and its project manager while Eeschema is loaded.
 
+Use [Pin Functions and Pin Map](how-to/configure.md#edit-pin-assignments-on-the-symbol) in Symbol Properties to select a pin graphically and change a supported function or pad assignment.
+
 The PCB Editor provides a **Place → Imported Block Layout…** action for a merged board copy that contains imported block groups and a placement sidecar.
 
 ## Browser and manager actions

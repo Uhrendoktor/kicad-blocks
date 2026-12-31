@@ -5,6 +5,11 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 ## Unreleased
 
 ### Added
+
+- Open the floating browser from Place and View. Find creation, configuration, updates, recursive reports and layout placement beside the corresponding KiCad actions.
+- Review placed and project pins side by side before updating a single block. Start an update or manage a local copy directly from Symbol Properties.
+- Select a pin on the drawing in Pin Functions and Pin Map. Double-click the pin to use KiCad’s assignment editor on supported cells.
+- Use KiCad mouse controls for zoom and pan on the three preview tabs. Double-click the drawing to fit it.
 - Create reusable blocks from selected schematic circuit items. Selected net labels become facade pins; hierarchical-sheet and open-sheet creation remain available.
 
 ### Changed

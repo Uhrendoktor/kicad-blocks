@@ -29,4 +29,6 @@ Open **Place → Functional Block…**. Verify that **View → Functional Block 
 
 With a block under the cursor, press **E**. Check the KiCad Blocks tab, including the reference, source and applied values. Repeat with an ordinary symbol and verify the tab is absent. Accept an action after editing another property, then try cancellation and an invalid field. Verify KiCad validation and Undo.
 
+On **Pin Functions** and **Pin Map**, test selection in both directions. Check a sorted pin table, a pin without alternates, multiple map columns and a footprint row. After zooming and panning, double-click a pin to edit its assignment. Verify that Cancel discards the edited grid and OK participates in native validation and Undo. Repeat with an ordinary symbol to check that no block view appears.
+
 Check [desktop coverage](platform-acceptance-matrix.md) and [current screenshots](visual-evidence.md) before release.

@@ -26,7 +26,7 @@ The root hierarchical labels of an implementation define the external interface.
 
 ## Workflow audit
 
-These paths describe the [matching KUA build](../getting-started.md#enable-native-previews). The **Blocks** menu remains available as a command index. The editor integrations use KiCad action IDs so translated captions can change. If an editor lacks an anchor, Blocks omits that shortcut.
+These paths describe the [matching KUA build](../getting-started.md#enable-native-previews). The **Blocks** menu remains available as a command index. The editor integrations use registered action IDs, with a translated caption lookup if an ID is unavailable during startup. If an editor lacks an anchor, Blocks omits that shortcut.
 
 | User intent | Entry point | Behavior and limits |
 | --- | --- | --- |
@@ -35,6 +35,7 @@ These paths describe the [matching KUA build](../getting-started.md#enable-nativ
 | Find and inspect | **View → Functional Block Library** | Search across roots and switch between **Facade**, **Schematic**, **PCB** and **Details**. Source selectors change the preview. Browsing leaves the placed instance alone. |
 | Place | **Place → Functional Block…** | Pick a block and press Enter, double-click it or choose **Place block**. The matching overlay starts interactive placement with click, Escape and Undo. The IPC fallback inserts at sheet center and selects the symbol for Move. |
 | Inspect or configure a placement | **E → KiCad Blocks** or **Edit → Configure Block…** | The dialog shows applied fields and actions for that exact symbol. An action accepts KiCad's edits through OK before continuing. Cancel leaves it alone. The editable configuration lives in **Properties → Block**, with Apply and Revert. |
+| Choose a pin function or pad | **E → Pin Functions** or **E → Pin Map** | Pick a pin on the embedded symbol to select its row. Double-click to edit an available assignment. KiCad’s native grid, validation and undo own the change. A named pad map may affect other instances of the same symbol. |
 | Edit the circuit behind a symbol | **Tools → Edit Block Implementation** or **E → KiCad Blocks → Open implementation** | Opens the applied variant in Eeschema, following a local association first. Save in Eeschema. Use **Show in block library** to change the definition instead. |
 | Change the symbol drawing | **E → KiCad Blocks → Edit facade in Symbol Editor…** | Opens the generated project symbol. Save or revert there. Review publication separately. Change pin names and electrical types at the source interface. |
 | Update one symbol | **Tools → Update Block from Project Library…**, the **E** tab or **Properties → Actions** | Rechecks the catalog and connected pin geometry before replacing the embedded definition. The review compares placed and proposed pin names and electrical types. Shared definitions and incompatible changes require separate review. |
