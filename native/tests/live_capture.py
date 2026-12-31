@@ -207,7 +207,6 @@ def main(kua: Path, build: Path, output: Path):
             print(messages[-3000:])
             if code or "[blocks-live] PASS" not in messages:
                 raise RuntimeError(f"Native Blocks preview test failed (Eeschema exit {code}).")
-            _validate_images(requests)
             # Publish the Symbol Editor file after KiCad has closed. Use the
             # same revision/asset update as the worker, without a live refresh.
             from kicad_blocks.editor_actions import (
@@ -221,6 +220,7 @@ def main(kua: Path, build: Path, output: Path):
             saved, _ = _facade_pin_geometry_rows(catalog, name)
             pin_x = {str(pin["number"]): float(pin["x"]) for pin in previous}
             after_x = {str(pin["number"]): float(pin["x"]) for pin in saved}
+            print("Saved pin 1 X (mm)", pin_x["1"], "->", after_x["1"])
             if abs(after_x["1"] - pin_x["1"] + 1.27) > 1e-6:
                 raise RuntimeError("The Symbol Editor did not save the changed pin geometry.")
             revision = block.manifest["revision"]
@@ -229,6 +229,7 @@ def main(kua: Path, build: Path, output: Path):
             if published != saved or read_manifest(block.path)["revision"] == revision:
                 raise RuntimeError("Publishing did not advance the revision with the edited geometry.")
             print("Verified Symbol Editor save and publication of pin 1 in the disposable library.")
+            _validate_images(requests)
         finally:
             for dest in staged:
                 dest.unlink(missing_ok=True)

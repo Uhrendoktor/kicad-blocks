@@ -98,7 +98,8 @@ class Driver final : public wxTimer
 {
     wxWeakRef<wxFrame> frame;
     kua::editor_client editor;
-    int view = -1;
+    int view = -2;
+    bool foreground = false;
     int attempts = 0;
     bool ok = true;
     bool waiting = false;
@@ -238,20 +239,27 @@ class Driver final : public wxTimer
                 StartOnce(1200);
                 return;
             }
-            frame->SetSize(20, 20, 1540, 960);
-            frame->Raise();
-            const char* uuid = std::getenv("BLOCKS_LIVE_ITEM");
-            const auto scope = editor.active_scope();
-            if (uuid && scope) {
-                const kua::item_ref item{*scope, uuid};
-                if (editor.set_selected(item, true) != kua::editor_result::applied ||
-                    editor.focus(item, 0.22) != kua::editor_result::applied) {
-                    log("Could not select or focus the generated placement");
+            if (view == -2) {
+                frame->SetSize(20, 20, 1540, 960);
+                frame->Raise();
+                const char* uuid = std::getenv("BLOCKS_LIVE_ITEM");
+                const auto scope = editor.active_scope();
+                if (uuid && scope) {
+                    const kua::item_ref item{*scope, uuid};
+                    if (editor.set_selected(item, true) != kua::editor_result::applied ||
+                        editor.focus(item, 0.22) != kua::editor_result::applied) {
+                        log("Could not select or focus the generated placement");
+                        ok = false;
+                    }
+                } else {
+                    log("No active schematic identity");
                     ok = false;
                 }
-            } else {
-                log("No active schematic identity");
-                ok = false;
+                // Finish any queued frame activation and Properties layout
+                // before opening the floating browser from the menu.
+                view = -1;
+                StartOnce(1200);
+                return;
             }
             // Focusing the selected occurrence brings Eeschema forward.
             // Put the floating window on top before reading back any tab.
@@ -272,6 +280,21 @@ class Driver final : public wxTimer
 
         auto* panel = wxWindow::FindWindowByName("kicad.blocks.library");
         auto* book = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.preview", panel), wxNotebook);
+        if (!foreground && panel && book) {
+            // On a display without a window manager the owner's deferred
+            // activation can cover the first page even when it is mapped.
+            auto* top = wxGetTopLevelParent(panel);
+            if (top == frame.get()) {
+                log("Library browser did not float");
+                ok = false;
+            } else {
+                top->Raise();
+                book->SetFocus();
+            }
+            foreground = true;
+            StartOnce(500);
+            return;
+        }
         auto* canvas = book && book->GetCurrentPage() ?
             wxWindow::FindWindowByName("kicad.blocks.preview.canvas", book->GetCurrentPage()) : nullptr;
         const auto prefix = dir + wxString::FromUTF8(names.at(view));
