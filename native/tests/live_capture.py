@@ -316,6 +316,8 @@ def main(kua: Path, build: Path, output: Path):
             print(messages[-3000:])
             if code or "[blocks-live] PASS" not in messages:
                 raise RuntimeError(f"Native Blocks preview test failed (Eeschema exit {code}).")
+            if f"Activated project facade {block.manifest['symbol_name']} from {catalog}" not in messages:
+                raise RuntimeError("The production Edit facade command did not activate this project symbol.")
             # Publish the Symbol Editor file after KiCad has closed. Use the
             # same revision/asset update as the worker, without a live refresh.
             from kicad_blocks.editor_actions import (

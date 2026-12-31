@@ -952,6 +952,7 @@ def _open_project_symbol(name, catalog, identity):
             "KiCad could not activate the exact project symbol. Check the KUA Eeschema overlay, "
             "the project library table and any unsaved Symbol Editor changes."
         )
+    _live_trace(f"Activated project facade {name} from {catalog}")
     # Keep the original baseline when the user reactivates a symbol.
     _symbol_edits.setdefault((catalog, name), (path, tuple(identity), digest))
     _ui.schedule(900)
@@ -1740,6 +1741,7 @@ def on_command(action, value=""):
         else:
             _dispatch(action, value)
     except Exception as error:  # noqa: BLE001 - catch at the UI boundary.
+        _live_trace(f"Command {action} failed: {error}")
         _ui.error(str(error))
 
 

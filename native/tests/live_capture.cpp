@@ -316,27 +316,23 @@ class Driver final : public wxTimer, public wxEventFilter
         defer.Register();
         wxCommandEvent click(wxEVT_BUTTON, button->GetId());
         click.SetEventObject(button);
-        button->ProcessWindowEvent(click);
-        // Verify the production command created a player before obtaining
-        // the handle to that same player for the exact-target test below.
-        for (auto* top : wxTopLevelWindows) {
-            auto* candidate = wxDynamicCast(top, wxFrame);
-            if (candidate && candidate != frame.get() && candidate->IsShown() && candidate->GetMenuBar()
-                    && candidate->GetMenuBar()->FindMenu("Blocks") != wxNOT_FOUND)
-                symbolPlayer = candidate;
-        }
-        if (!symbolPlayer) {
-            log("Edit facade did not open the native Symbol Editor");
+        if (!button->ProcessWindowEvent(click)) {
+            log("Edit facade button was not handled");
             return false;
         }
-        const auto player = editor.open_library_symbol(library, name, file);
+        // Get the KIWAY player without loading any library item. The exact
+        // symbol query below can only succeed if the production button
+        // already loaded the fixture. GTK menu captions contain direction
+        // marks and cannot reliably identify the Symbol Editor.
+        const auto player = editor.open_symbol_editor();
         if (!player) {
-            log("Could not open the project facade in Symbol Editor");
+            log("No Symbol Editor player");
             return false;
         }
         auto* window = kua::borrowed_wx_window(host, player->value()).get();
-        if (window != symbolPlayer.get())
+        if (!window || !window->IsShown())
             return false;
+        symbolPlayer = window;
         symbolToken = player->value();
         window->SetSize(20, 20, 1500, 940);
         window->Raise();
