@@ -26,6 +26,10 @@ NATIVE_FILES = (
     "docs/visual-evidence.md",
     "docs/live-kicad/schematic-editor.png",
     "docs/live-kicad/symbol-properties.png",
+    "docs/live-kicad/symbol-editor-window.png",
+    "docs/live-kicad/context-editor.png",
+    *(f"docs/live-kicad/{page}{suffix}.png"
+      for page in ("pin-functions", "pin-map") for suffix in ("", "-editing")),
     *(f"docs/live-kicad/{view}-{area}.png"
       for view in ("facade", "schematic", "pcb") for area in ("canvas", "dock")),
     "native/kua-plugin.toml",
