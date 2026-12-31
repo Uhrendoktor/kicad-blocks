@@ -97,6 +97,8 @@ class SymbolCapture final : public wxTimer
 class Driver final : public wxTimer
 {
     wxWeakRef<wxFrame> frame;
+    wxWeakRef<wxWindow> symbolPlayer;
+    bool closing = false;
     kua::editor_client editor;
     int view = -2;
     bool foreground = false;
@@ -179,9 +181,9 @@ class Driver final : public wxTimer
         const int saved = dirty == 2 ? action(KUA_SYMBOL_SAVE_LIBRARY) : -1;
         std::fprintf(stderr, "[blocks-live] Symbol Editor before=%d edit=%d dirty=%d wrong=%d saved=%d\n",
                      before, edit, dirty, wrong, saved);
-        if (window && action(KUA_SYMBOL_QUERY) == 1)
-            window->Close();
-        return preferences && page == 1 && capture.captured && picked && placed && before == 1 &&
+        symbolPlayer = window;
+        const bool closed = window && action(KUA_SYMBOL_QUERY) == 1 && window->Close();
+        return closed && preferences && page == 1 && capture.captured && picked && placed && before == 1 &&
                edit == 1 && dirty == 2 && wrong == 0 && saved == 1;
     }
 
@@ -207,6 +209,21 @@ class Driver final : public wxTimer
     {
         if (!frame || frame->IsBeingDeleted())
             return;
+        if (closing) {
+            // wx queues top-level destruction. Give KiCad a chance to drain
+            // the Symbol Editor's callbacks before closing its owner.
+            if (symbolPlayer && (symbolPlayer->IsBeingDeleted() || symbolPlayer->IsShown())) {
+                if (++attempts < 50) {
+                    StartOnce(100);
+                    return;
+                }
+                log("Symbol Editor did not close");
+                ok = false;
+            }
+            log(ok ? "PASS" : "FAIL");
+            frame->Close();
+            return;
+        }
         // The first-run wizard can run a nested event loop on new CI profiles.
         for (auto* window : wxTopLevelWindows) {
             auto* wizard = wxDynamicCast(window, wxWizard);
@@ -370,9 +387,10 @@ class Driver final : public wxTimer
         }
         ++view;
         if (!panel || view == static_cast<int>(names.size())) {
-            ok = exercise_tools() && ok;
-            log(ok && panel ? "PASS" : "FAIL");
-            frame->Close();
+            ok = panel && exercise_tools() && ok;
+            closing = true;
+            attempts = 0;
+            StartOnce(800);
             return;
         }
         if (book)
