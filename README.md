@@ -8,6 +8,8 @@ Choose **Place → Functional Block…** to place a circuit or **View → Functi
 
 Press **E** over a placed block and choose **KiCad Blocks** to configure the instance, review an update, manage a local copy, edit its facade, find its source or open its schematic and PCB. The **Pin Functions** and **Pin Map** tabs let you [pick pins on the symbol](docs/how-to/configure.md#edit-pin-assignments-on-the-symbol). Select the block on the sheet to keep its editable parameters visible in Eeschema’s **Properties** panel.
 
+Choose **Create and edit facade in Symbol Editor** when making a block, or **Edit facade** under the library preview. [Draw lines and arcs, move pins and save](docs/how-to/publish-and-sync.md#draw-a-facade-in-symbol-editor) in [KiCad’s Symbol Editor](docs/live-kicad/symbol-editor-window.png). Publish when you want to share the drawing.
+
 The ECC83 example shows the [Push-pull schematic](docs/live-kicad/schematic-dock.png) in the browser while X1 has a draft BIAS value in Properties. Switch views to inspect the [facade](docs/live-kicad/facade-dock.png) or [routed PCB layout](docs/live-kicad/pcb-dock.png).
 
 [![KiCad displaying the ECC83 schematic preview beside the native Block form](docs/live-kicad/schematic-editor.png)](docs/visual-evidence.md#live-gal-preview-check)

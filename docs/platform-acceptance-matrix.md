@@ -7,7 +7,7 @@
 | Preview tabs and Properties | Exact-source Linux Eeschema capture checks distinct GAL drawings, wheel zoom, middle-button drag, double-click fit and a real selected instance | Hardware acceleration, custom mouse settings, touchpads and nested sheets |
 | Symbol Properties and preferences | Linux Eeschema popup, native menu locations, pin selection, alternate and pad editor activation and dialog cancellation | Project manager rebuilds, localized desktops, keyboard shortcuts, multi-unit functions, saved pad edits and undo |
 | Placement and picking | Eeschema tool events for selection, miss, cancel, commit and undo. Stock fallback has a separate IPC test | Manual snapping, overlapping symbols, multiple sheet instances |
-| Symbol Editor | Disposable project pin edit, save, publication and revision check. Unit tests cover consent and changed sources | Native confirmation, simultaneous edits and conflicts |
+| Symbol Editor | Open from the preview, move a pin, add a line and arc, save, publish and check the stored symbol in a disposable project. Unit tests cover creation, consent and changed sources | Interactive drawing gestures, native confirmation, simultaneous edits and conflicts |
 | Implementations and PCB | GUI schematic edit, publish, sync, CLI validation, real IPC merge and board operations | Real desktop choosers, permissions and linked paths |
 | Keyboard and accessibility | Linux wxWidgets event tests and portable Python contract checks on Windows and macOS | Navigation and screen-reader testing with Orca, NVDA and VoiceOver |
 

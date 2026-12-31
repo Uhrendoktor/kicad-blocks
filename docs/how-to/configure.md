@@ -21,7 +21,7 @@ Press **E** over a block. On a matching [preview-enabled build](../getting-start
 - On **Pin Map**, add a map with KiCad’s **+** if necessary, then choose a map column. Double-click a pin to edit its pad in that column. A blank cell uses the pin number as the pad number. A different pad appears beside the pin name on the drawing. The status line shows the active map and resolved pad. The first table row associates the footprint. A symbol pin map can be shared by placements of the same symbol. Review that scope before accepting edits.
 - Choose **OK** to let KiCad validate and commit the edits or **Cancel** to discard them. Mapping a symbol pin to a footprint pad is separate from mapping a stored PCB layout’s ports to destination board nets.
 
-Use **Symbol Editor** to move pins or change the drawing. The implementation’s hierarchical labels remain authoritative for the published pin names and electrical types.
+Use [Edit facade in Symbol Editor](publish-and-sync.md#draw-a-facade-in-symbol-editor) to move pins or change the drawing. The implementation’s hierarchical labels remain authoritative for the published pin names and electrical types.
 
 ## Update the embedded symbol
 

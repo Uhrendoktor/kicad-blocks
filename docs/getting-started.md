@@ -21,7 +21,7 @@ See the [workflow audit](explanation/block-concept.md) for all editor entry poin
 
 | To do this | Choose |
 | --- | --- |
-| Edit a project symbol or adjust individual pin positions | **Manage → Edit project facade in Symbol Editor** or **Edit project facade pins** |
+| Draw a facade or move its pins | **Facade → Edit facade** in the block library or **E → KiCad Blocks → Edit facade in Symbol Editor…** on the sheet |
 | Open a stored schematic | **Implementations** and double-click its row. The default comes first. The base file remains available when a named variant is the default. |
 | Add a circuit | **Implementations → Add** and choose a blank schematic, a copy of any implementation or an existing file. Blank and copied schematics open after saving. |
 | Edit a board or its implementation links | **PCB layouts**. Double-click a row to open the board. Select the implementation and choose **Assign** to associate it. |
@@ -32,7 +32,7 @@ Find publishing and validation in **Library tools**, project synchronization in 
 
 Select a placed facade to edit it in **Properties → Block**. The asterisk indicates unsaved changes. Choose **Apply** or **Revert** before switching to an action that uses saved values. **Actions → Reset parameters to defaults** stages a custom configuration while keeping the implementation and PCB layout. Use **Source and pins** for copyable applied values, pins, paths and revision information. **Actions → Open implementation** resolves the selected instance's local copy, variant and project variables. **Shift+right-click** on the canvas opens commands for the current selection. The ordinary KiCad symbol menu can also offer configuration, editing and update commands for a block.
 
-**Manage → Edit project facade in Symbol Editor** prepares the selected library block in the current project's KBlocks catalog after confirmation. No placement is required. With an instance selected, **Properties → Actions → Edit facade in Symbol Editor** opens the selected instance's symbol from the root project's generated KBlocks catalog. KUA checks the library path and the active symbol identifier. Save or revert outstanding changes in the Symbol Editor before switching symbols. Save in KiCad and close the Symbol Editor. Blocks compares the opened project symbols with their original definitions. It offers to publish saved changes for an unchanged shared block. Decline to leave the edit in the project catalog. Pin names, numbers and electrical types must match the block interface.
+With the [matching overlay](#enable-native-previews), choose **Create and edit facade in Symbol Editor** when creating a block. For an existing library block, click **Edit facade** on the **Facade** tab. Confirm registration if requested. No placement is required. [Draw and move pins](how-to/publish-and-sync.md#draw-a-facade-in-symbol-editor) using the normal Symbol Editor tools. Save or revert before switching symbols. Saving changes the project library. Review publication separately to share the drawing. For numeric edits, close Symbol Editor and use **Manage → Facade pin table…**.
 
 ## Check the supported environment
 
@@ -49,7 +49,7 @@ cd kicad-blocks
 
 ### Enable native previews
 
-For GAL previews, interactive pin assignments and exact Symbol Editor targeting, build KiCad from the [matching source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23) with the [KUA overlay](https://github.com/Uhrendoktor/kicad-unstable-api/tree/2b2feb35162e6d1001c1435ebce1a50568ca52a3). Use the KUA commit pinned in [CMakeLists.txt](../native/CMakeLists.txt). Add the following argument to the **KiCad** CMake configuration, with an absolute path to that checkout.
+For GAL previews, interactive pin assignments and exact Symbol Editor targeting, build KiCad from the [matching source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23) with the [KUA overlay](https://github.com/Uhrendoktor/kicad-unstable-api/tree/953ae6b8f19120543c0d26e92203641c666f3de4). Use the KUA commit pinned in [CMakeLists.txt](../native/CMakeLists.txt). Add the following argument to the **KiCad** CMake configuration, with an absolute path to that checkout.
 
 ~~~bash
 -DCMAKE_PROJECT_INCLUDE="$KUA_SOURCE/cmake/kicad-native-preview-inject.cmake"

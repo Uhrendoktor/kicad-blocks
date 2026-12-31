@@ -6,6 +6,8 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 
 ### Added
 
+- Draw facades and move pins in KiCad’s Symbol Editor directly from block creation, the library preview, Tools or the symbol context menu. Keep the optional numeric pin table in Manage.
+- Preview saved project artwork and preserve unpublished drawings when rebuilding the catalog for other blocks.
 - Open the floating browser from Place and View. Find creation, configuration, updates, recursive reports and layout placement beside the corresponding KiCad actions.
 - Review placed and project pins side by side before updating a single block. Start an update or manage a local copy directly from Symbol Properties.
 - Select a pin on the drawing in Pin Functions and Pin Map. Double-click the pin to use KiCad’s assignment editor on supported cells.
@@ -13,6 +15,8 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 - Create reusable blocks from selected schematic circuit items. Selected net labels become facade pins; hierarchical-sheet and open-sheet creation remain available.
 
 ### Changed
+
+- Place hidden fields below the body of newly generated symbols so block metadata stays clear of the drawing when KiCad displays hidden fields.
 - Replace the standalone Python UI and installer with the KUA extension. The floating library browser groups blocks by library and uses separate preview tabs.
 
 

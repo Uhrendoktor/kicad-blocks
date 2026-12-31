@@ -18,13 +18,17 @@ Select a placed instance to edit it in **Properties → Block**. The editor belo
 
 See the floating browser for the [facade](live-kicad/facade-dock.png), [schematic with its sheet picker and Open schematic button](live-kicad/schematic-dock.png) and [board with the Open PCB button](live-kicad/pcb-dock.png).
 
-Right-click X1 to find [Configure Block, Edit Block Implementation and Update Block from Project Library](live-kicad/context-editor.png) alongside KiCad’s symbol commands.
+Right-click X1 to find [Configure Block, Edit Block Facade in Symbol Editor, Edit Block Implementation and Update Block from Project Library](live-kicad/context-editor.png) alongside KiCad’s symbol commands.
 
 Press **E** over a placed block and choose **KiCad Blocks** in Symbol Properties. This tab lists the applied settings, original field names and actions for that instance. Choosing an action applies the edits through KiCad's normal validation and closes the dialog first.
 
 ![The KiCad Blocks tab in Symbol Properties showing X1 settings and instance actions](live-kicad/symbol-properties.png)
 
-The existing **Pin Functions** and **Pin Map** pages show the embedded symbol above KiCad’s editing grid. [Select a pin](how-to/configure.md#edit-pin-assignments-on-the-symbol) to inspect its function or edit an available pad assignment.
+Choose **Edit facade** under the [Facade preview](live-kicad/facade-dock.png) to [draw in KiCad’s Symbol Editor](how-to/publish-and-sync.md#draw-a-facade-in-symbol-editor). The screenshot shows the project symbol during an edit, before saving.
+
+![KiCad Symbol Editor with the ECC83 block, moved input pin, line and arc](live-kicad/symbol-editor-window.png)
+
+The **Pin Functions** and **Pin Map** pages show the embedded symbol above KiCad’s editing grid. [Select a pin](how-to/configure.md#edit-pin-assignments-on-the-symbol) to inspect its function or edit an available pad assignment.
 
 | Pin Functions | Pin Map |
 | --- | --- |
@@ -32,9 +36,9 @@ The existing **Pin Functions** and **Pin Map** pages show the embedded symbol ab
 
 The fixture adds an AGND alternate to pin 4 of the embedded test symbol. The test clicks KiCad’s **+** button to create a pin map. With GND selected, a double-click opens the [alternate assignment editor](live-kicad/pin-functions-editing.png) or the [pad editor](live-kicad/pin-map-editing.png). The test checks the pin number, column and active cell editor, then cancels the dialog. A blank pad uses the pin number.
 
-These images come from [KUA run 53015047418](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/53015047418) on Linux x86_64 under Xvfb with [Blocks cb0fea3d](https://github.com/Uhrendoktor/kicad-blocks/commit/cb0fea3d06f73f03fe6f5294fa6de169b110ef40) and [KUA 2b2feb35](https://github.com/Uhrendoktor/kicad-unstable-api/commit/2b2feb35162e6d1001c1435ebce1a50568ca52a3). The [original gallery and log](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/53015047418/artifacts/18351495434) include the editor, browser, drawing and Properties panel for each view.
+These images come from [KUA run 53052751620](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/53052751620) on Linux x86_64 under Xvfb with [Blocks c4f14b01](https://github.com/Uhrendoktor/kicad-blocks/commit/c4f14b014a915ba7c5e4e149b0abc46fd1be1941) and [KUA 953ae6b8](https://github.com/Uhrendoktor/kicad-unstable-api/commit/953ae6b8f19120543c0d26e92203641c666f3de4). The [original gallery and log](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/53052751620/artifacts/18366941106) include the editor, browser, drawing and Properties panel for each view.
 
-The job builds the test driver with `BLOCKS_LIVE_CAPTURE=ON` and stages the production extension and both proxies in a disposable KiCad install. It validates the one-instance fixture with KiCad CLI, selects X1 through KUA and opens the floating browser from **Place → Functional Block…**. An independent process captures each view and checks the drawings for blank, undersized or repeated content. On each canvas the test sends a wheel event, a middle-button drag and a double-click through Xvfb. It compares drawing bounds before and after each gesture. The test also opens the actual Symbol Properties dialog, visits both pin pages and the KiCad Blocks tab, then cancels. It checks symbol picking, placement, cancellation, Undo and a pin edit saved from Symbol Editor and published to a temporary library.
+The job builds the test driver with `BLOCKS_LIVE_CAPTURE=ON` and stages the production extension and both proxies in a disposable KiCad install. It validates the one-instance fixture with KiCad CLI, selects X1 through KUA and opens the floating browser from **Place → Functional Block…**. An independent process captures each view and checks the drawings for blank, undersized or repeated content. On each canvas the test sends a wheel event, a middle-button drag and a double-click through Xvfb. It compares drawing bounds before and after each gesture. The test also opens the actual Symbol Properties dialog, visits both pin pages and the KiCad Blocks tab, then cancels. It checks symbol picking, placement, cancellation and Undo. It activates the preview’s **Edit facade** button, checks the exact project symbol and programmatically moves pin 1 and adds a line and an arc in the live editor. It saves through KiCad, publishes to a disposable library and compares the stored pin positions and artwork. Drawing and dragging with a physical mouse remain desktop checks.
 
 ## Current KUA-native evidence
 

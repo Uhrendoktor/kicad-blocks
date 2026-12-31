@@ -21,7 +21,7 @@ KiCad supplies wxWidgets. The embedded Python environment uses platformdirs and 
 
 The KUA proxy and overlay must match the editor build. The overlay supplies GAL previews, exact Symbol Editor loading, library preferences integration, the Symbol Properties tab, point selection and interactive schematic placement. The build instruments a generated copy of the pinned Symbol Properties constructor to obtain the edited UUID. It leaves the original source tree unchanged.
 
-The browser and Properties panel remain available on a stock KIFACE with a matching proxy. The browser reports unavailable previews. Placement through stock IPC selects the inserted symbol at sheet center for Move. Project pin geometry remains editable through Manage.
+The browser and Properties panel remain available on a stock KIFACE with a matching proxy. The browser reports unavailable previews. Placement through stock IPC selects the inserted symbol at sheet center for Move. Use **Create with generated facade** for new blocks in this setup. Project pin geometry remains editable through **Manage → Facade pin table…**.
 
 ## Native file chooser evidence boundary
 
