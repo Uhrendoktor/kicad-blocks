@@ -127,7 +127,7 @@ class Driver final : public wxTimer
     wxWeakRef<wxWindow> symbolPlayer;
     bool closing = false;
     kua::editor_client editor;
-    int view = -2;
+    int view = -4;
     bool foreground = false;
     int attempts = 0;
     bool ok = true;
@@ -205,7 +205,7 @@ class Driver final : public wxTimer
         capture.Stop();
         if (!capture.captured)
             log("No Symbol Properties capture");
-        std::fprintf(stderr, "[blocks-live] Symbol Properties page=%d\n", page);
+        std::fprintf(stderr, "[blocks-live] Symbol Properties page=%d commands=%d\n", page, capture.commands);
         // The native schematic canvas uses 100 nm internal units.
         constexpr double iuPerMm = 1e4;
         const int miss = tools->select_symbol_at(token, root, sheet, 5 * iuPerMm, 5 * iuPerMm);
@@ -334,13 +334,18 @@ class Driver final : public wxTimer
                 StartOnce(1200);
                 return;
             }
-            if (view == -2) {
-                frame->SetSize(20, 20, 1540, 960);
+            if (view == -4 || view == -2) {
+                if (view == -4)
+                    frame->SetSize(20, 20, 1540, 960);
                 frame->Raise();
                 const char* uuid = std::getenv("BLOCKS_LIVE_ITEM");
                 const auto scope = editor.active_scope();
                 if (uuid && scope) {
                     const kua::item_ref item{*scope, uuid};
+                    // A right click can replace the selection with the field
+                    // under the cursor. Restore X1 for the Properties checks.
+                    if (view == -2)
+                        (void)editor.clear_selection(*scope);
                     if (editor.set_selected(item, true) != kua::editor_result::applied ||
                         editor.focus(item, 0.22) != kua::editor_result::applied) {
                         log("Could not select or focus the generated placement");
@@ -352,25 +357,30 @@ class Driver final : public wxTimer
                 }
                 // Finish any queued frame activation and Properties layout
                 // before opening the floating browser from the menu.
-                view = -1;
+                ++view;
                 StartOnce(1200);
                 return;
             }
-            // Capture the editor's own context menu before opening the
-            // floating library. The reader dismisses it without a command.
-            if (!waiting) {
-                wxFile request(dir + "context.tmp", wxFile::write);
-                bounds(request, frame.get(), "editor");
-                request.Close();
-                wxRenameFile(dir + "context.tmp", dir + "context.txt");
-                waiting = true;
-                attempts = 1;
-            }
-            if (!wxFileExists(dir + "context.done") && attempts++ < 100) {
-                StartOnce(100);
+            if (view == -3) {
+                // Capture the editor's own context menu before opening the
+                // floating library. The reader dismisses it without a command.
+                if (!waiting) {
+                    wxFile request(dir + "context.tmp", wxFile::write);
+                    bounds(request, frame.get(), "editor");
+                    request.Close();
+                    wxRenameFile(dir + "context.tmp", dir + "context.txt");
+                    waiting = true;
+                    attempts = 1;
+                }
+                if (!wxFileExists(dir + "context.done") && attempts++ < 100) {
+                    StartOnce(100);
+                    return;
+                }
+                waiting = false;
+                ++view;
+                StartOnce(350);
                 return;
             }
-            waiting = false;
             // Focusing the selected occurrence brings Eeschema forward.
             // Put the floating window on top before reading back any tab.
             log("Opening the production library browser");

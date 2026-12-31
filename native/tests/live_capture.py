@@ -172,6 +172,19 @@ def _validate_images(output):
     """Reject blank GAL surfaces and stale captures even when the controls differ."""
     from PIL import Image, ImageChops, ImageStat
 
+    for kind in ("pin-functions", "pin-map"):
+        with Image.open(output / f"{kind}-pins.png") as drawing:
+            box = _ink_bounds(drawing)
+            if not box or min(box[2] - box[0], box[3] - box[1]) < drawing.height / 2:
+                raise RuntimeError(f"Undersized {kind} symbol {box} on a {drawing.size} canvas.")
+        with Image.open(output / f"{kind}-properties.png") as before, Image.open(output / f"{kind}-selected.png") as after:
+            diff = ImageChops.difference(before.convert("RGB"), after.convert("RGB"))
+            # A shifted cursor or a changed status text alone is insufficient.
+            grid = diff.crop((0, before.height // 2, before.width, before.height - 70))
+            region = grid.getbbox()
+            if not region or region[2] - region[0] < 100:
+                raise RuntimeError(f"Selecting the {kind} pin did not highlight its row.")
+
     previous = []
     for kind in ("facade", "schematic", "pcb"):
         for area in ("canvas", "dock", "editor", "properties"):
