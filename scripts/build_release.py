@@ -23,7 +23,11 @@ NATIVE_FILES = (
     "scripts/install_native.py",
     "native/CMakeLists.txt",
     "native/domain-files.txt",
+    "docs/visual-evidence.md",
     "docs/live-kicad/schematic-editor.png",
+    "docs/live-kicad/symbol-properties.png",
+    *(f"docs/live-kicad/{view}-{area}.png"
+      for view in ("facade", "schematic", "pcb") for area in ("canvas", "dock")),
     "native/kua-plugin.toml",
     "native/pyproject.toml",
     "native/uv.lock",
@@ -60,6 +64,8 @@ def _source_commit(root: Path, explicit: str | None) -> str:
 
 def _iter_package_files(root: Path) -> list[Path]:
     candidates = [root / item for item in TOP_LEVEL_FILES + NATIVE_FILES]
+    candidates.extend((root / "docs").rglob("*.md"))
+    candidates.extend((root / "examples/stusb4500").glob("*.md"))
     candidates.extend((root / "native").glob("*.hpp"))
     modules = (root / "native/domain-files.txt").read_text(encoding="utf-8").splitlines()
     for module in modules:

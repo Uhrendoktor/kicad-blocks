@@ -14,7 +14,7 @@ Start with [installation and loading](getting-started.md), then [create and plac
 ## Development and acceptance
 
 - [Contributing](contributing.md) and [changelog](../CHANGELOG.md)
-- [Native workflow and migration plan](explanation/native-workflows.md) for the Blocks dock, Properties tab and remaining Tk windows
+- [Native workflow and migration plan](explanation/native-workflows.md) for the floating library browser, Properties panel and Symbol Properties tab
 - [UI review](ui-review.md), [platform acceptance matrix](platform-acceptance-matrix.md), and [automated UI testing](explanation/ui-testing-architecture.md)
 
 The compatibility guide is the concise product-facing summary. The platform matrix is the detailed requirement-to-code-to-test record; consult it when changing or reporting platform acceptance.

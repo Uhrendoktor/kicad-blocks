@@ -1,6 +1,6 @@
 # Install and enable KiCad Blocks
 
-The supported architecture is the **KUA native extension**. It owns every production visual surface inside KiCad through C++/wxWidgets and keeps Python for the Blocks domain/application layer. The separate external IPC plugin is a legacy compatibility integration, not the target product; do not install both integrations or use the legacy plugin to access workflows that have not yet been migrated.
+The supported architecture is the **KUA native extension**. It owns every production visual surface inside KiCad through C++/wxWidgets and keeps Python for the Blocks domain/application layer.
 
 Enable the KiCad API in **Preferences → Plugins** in each editor you use. Save the active document before running a command.
 
@@ -10,14 +10,14 @@ Enable the KiCad API in **Preferences → Plugins** in each editor you use. Save
 | --- | --- | --- |
 | [KUA manifest](../native/kua-plugin.toml) and [browser.cpp](../native/browser.cpp) | KUA loads one Blocks shared library into the editor | Owns the **Blocks** menu, dockable wxWidgets browser, native dialogs, file choosers and the editor-owned Properties child panel. |
 | [extension.py](../native/extension.py) | KUA imports this single Python entry for the editor | Handles editor lifecycle, selection snapshots, catalog/domain operations and commands inside the plugin's managed Python subinterpreter. |
-| [ipc_worker.py](../native/ipc_worker.py) | KUA starts a private one-shot worker only for document operations that must run outside the editor GUI thread | Reopens the supported KiCad IPC client, revalidates copied document/sheet/selection identity and returns bounded structured results. It owns **no UI**, never opens Tk, and is not a second plugin or socket bridge. |
+| [ipc_worker.py](../native/ipc_worker.py) | KUA starts a private one-shot worker only for document operations that must run outside the editor GUI thread | Reopens the supported KiCad IPC client, revalidates copied document/sheet/selection identity and returns bounded structured results. It owns **no UI**, and is not a second plugin or socket bridge. |
 | [Python domain package](../plugin/kicad-blocks/kicad_blocks/__init__.py) | Imported by the native extension and worker | Keeps block repositories, manifests, variants, profiles, typed parameters, revisions, publishing, synchronization, validation and PCB policy in Python. |
 
-Launch **Blocks → Browse and place blocks** from Eeschema to open the native dockable pane. Closing the pane hides it; the menu shows the same pane again. The KUA build bundles the Python entry and its declared pure-Python dependencies beside the shared library. There is one user-facing KUA plugin entrypoint.
+Choose **Blocks → Browse and place blocks**. A floating browser opens with registered libraries on the left. Expand a folder and select a block. Switch between **Facade**, **Schematic**, **PCB** and **Details** on the right. The schematic and PCB tabs have their own source selectors. Use **Ctrl+F** to filter by name, pin or parameter. Double-click a block or press Enter to place it. The browser can also dock to the editor.
 
-Choose **Facade**, **Schematic**, **PCB layout** or **Details** below the results. The dock displays zoom controls when a drawing is available. The **Schematic** and **PCB layout** views each offer a selector and a button to open the corresponding stored file. **Manage** groups library folders, implementations, PCB layouts, parameters, profiles and publishing. The refresh button beside search reloads the catalog.
+Use the camera controls to zoom or fit a drawing. The **Schematic** and **PCB** tabs each offer a button to open the corresponding stored file. The refresh button beside search reloads the catalog.
 
-The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. **Library tools** lets you choose a block and open an editor directly. In the dock, **Manage** uses the highlighted library block. The title of each manager identifies the block it will change. Filter the chooser or a table by any column, including filenames and descriptions. See the [native editor gallery](visual-evidence.md#current-kua-native-evidence).
+The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. **Library tools** lets you choose a block and open an editor directly. In the browser, **Manage** uses the highlighted library block. The title of each manager identifies the block it will change. Filter the chooser or a table by any column, including filenames and descriptions. See the [native editor gallery](visual-evidence.md#current-kua-native-evidence).
 
 | To do this | Choose |
 | --- | --- |
@@ -36,7 +36,7 @@ Select a placed facade to edit it in **Properties → Block**. The asterisk indi
 
 ## Check the supported environment
 
-The full integrated test target is **KiCad 10.99 nightly, Linux x86_64 and CPython 3.12**. CPython 3.13 and 3.14 have narrower plugin-discovery checks. Stable KiCad 10.x does not expose the required schematic IPC plugin surface. Windows/macOS CI wrapper checks are not proof of a production KiCad binary load on those platforms. See [compatibility and test coverage](explanation/compatibility.md).
+The full integrated test target is **KiCad 10.99 nightly, Linux x86_64 and CPython 3.12**. CPython 3.13 and 3.14 also run worker import checks. Stable KiCad 10.x does not expose the required schematic IPC plugin surface. Windows/macOS CI wrapper checks are not proof of a production KiCad binary load on those platforms. See [compatibility and test coverage](explanation/compatibility.md).
 
 Extract the native source ZIP and work from its root. The ZIP includes the KUA commit in `RELEASE_INFO.json`. Build the extension for the KiCad installation you use. To build directly from a checkout, clone the source first.
 
@@ -49,7 +49,7 @@ cd kicad-blocks
 
 ### Enable native previews
 
-For GAL views and exact Symbol Editor targeting, build KiCad from the [matching source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23) with the [KUA overlay](https://github.com/Uhrendoktor/kicad-unstable-api/pull/560). Use the KUA commit pinned in [CMakeLists.txt](../native/CMakeLists.txt). Add the following argument to the **KiCad** CMake configuration, with an absolute path to that checkout.
+For GAL views and exact Symbol Editor targeting, build KiCad from the [matching source](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23) with the [KUA overlay](https://github.com/Uhrendoktor/kicad-unstable-api/tree/52c88e040f9ba73532a2d79834377f0608699ebc). Use the KUA commit pinned in [CMakeLists.txt](../native/CMakeLists.txt). Add the following argument to the **KiCad** CMake configuration, with an absolute path to that checkout.
 
 ~~~bash
 -DCMAKE_PROJECT_INCLUDE="$KUA_SOURCE/cmake/kicad-native-preview-inject.cmake"
@@ -59,7 +59,7 @@ Build both targets `eeschema_kiface` and `pcbnew_kiface` and use those modules i
 
 ### Build and load Blocks
 
-Use a C++17 compiler, CMake and CPython development files. **Tk/Tcl and wxPython are not build or production UI dependencies.** Set `KUA_WX_BUILD_CONFIG` to the wxWidgets metadata JSON from the **matching KiCad build**. The build fetches the [pinned KUA SDK](../native/CMakeLists.txt). The canonical `native/kua-plugin.toml` manifest declares `python-entry = "extension"`, which must match the CMake `ENTRY extension.py` module name; the pinned KUA revision validates this link during native-header generation, archive packaging and plugin loading.
+Use a C++17 compiler, CMake and CPython development files. Set `KUA_WX_BUILD_CONFIG` to the wxWidgets metadata JSON from the **matching KiCad build**. The build fetches the [pinned KUA SDK](../native/CMakeLists.txt). The canonical `native/kua-plugin.toml` manifest declares `python-entry = "extension"`, which must match the CMake `ENTRY extension.py` module name; the pinned KUA revision validates this link during native-header generation, archive packaging and plugin loading.
 
 ~~~bash
 python3.12 -m venv .venv
@@ -85,15 +85,17 @@ Keep the build interpreter and its base Python installation available. Launch Ki
 
 For a standalone GUI test, configure a separate build directory with `-DBLOCKS_TEST_HOST=ON` in place of the wxWidgets metadata argument. This requires CMake 3.27 or newer and wxWidgets development libraries. Use that build only for the [native browser tests and image export](visual-evidence.md#regenerate-the-visual-evidence-locally).
 
-## Install the IPC plugin
+## Use the editor integration
 
-The [native package list](../native/domain-files.txt) includes only the Python domain and editor operations. Both the source ZIP and the KUA runtime archive exclude the legacy dispatcher, Tk dialogs, theme code and controls.
+With the matching source overlay, press **E** over a KBlocks symbol and select **KiCad Blocks**. The tab shows the applied settings for that exact occurrence. Its buttons accept the dialog edits before opening the selected action. Use Cancel to discard edits. Shift+right-click invokes Eeschema’s symbol picker, including its ambiguity menu.
 
-The source checkout retains the older `plugin/kicad-blocks/plugin.json` package temporarily for compatibility and migration testing. It registers a second set of Python actions and some old code paths still contain Tk dialogs. It is **not** the recommended installation, does not satisfy the native UI target, and must not be used as a fallback for missing KUA workflows. The migration is tracked in [issue #72](https://github.com/Uhrendoktor/kicad-blocks/issues/72); the package will be retired after native feature parity and exact-build acceptance.
+In **Symbol Editor → Blocks**, choose **Save project library and review facade** or **Revert project facade**. Saving covers every pending edit in the project KBlocks library. A separate confirmation controls shared publication. Ordinary saves are also detected on the clean active tab or on close.
+
+The [native package list](../native/domain-files.txt) contains the Python service modules. Remove any older standalone IPC toolbar installation before enabling KUA.
 
 ## Register a shared library folder
 
-In the KUA native browser, choose **Manage → Libraries…** to manage registered roots. Add an existing folder, create a named library, change a registered folder, unregister it without deleting files, or set the default destination. A `KICAD_BLOCKS_LIBRARY` environment override is shown as fixed, and the final registered root cannot be removed.
+With the matching overlay and Eeschema open, choose **Preferences → Manage KiCad Blocks Libraries** in the project manager or Eeschema. You can also use **Manage → Libraries…** to manage registered roots. Add an existing folder, create a named library, change a registered folder, unregister it without deleting files, or set the default destination. A `KICAD_BLOCKS_LIBRARY` environment override is shown as fixed, and the final registered root cannot be removed.
 
 New blocks go to `~/Documents/KiCad/Blocks/` by default. To override that destination, set `KICAD_BLOCKS_LIBRARY` before launching KiCad. Continue with the [first-block tutorial](tutorials/first-block.md).
 

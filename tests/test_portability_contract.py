@@ -10,5 +10,5 @@ def test_runtime_dependencies_include_supported_configuration_and_rendering_libr
         ROOT / "plugin" / "kicad-blocks" / "requirements.txt"
     ).read_text(encoding="utf-8")
     assert "platformdirs>=4.3,<5" in requirements
-    assert "resvg_py>=0.5,<0.6" in requirements
+    assert "resvg_py" not in requirements
     assert "cairosvg" not in requirements

@@ -119,7 +119,7 @@ class BlockModelTests(unittest.TestCase):
     def test_multi_selection_extracts_all_symbol_instances(self):
         from types import SimpleNamespace
 
-        from kicad_blocks.plugin import _selected_symbols
+        from kicad_blocks.editor_actions import _selected_symbols
 
         first = SimpleNamespace(
             definition=SimpleNamespace(id=SimpleNamespace(library="KBlocks", name="Buck"))
@@ -130,53 +130,6 @@ class BlockModelTests(unittest.TestCase):
         schematic = SimpleNamespace(get_selection=lambda: [first, object(), second])
 
         self.assertEqual(_selected_symbols(schematic), [first, second])
-
-    def test_plugin_manifest_has_valid_action_scope_contract(self):
-        manifest = json.loads(
-            (PLUGIN / "plugin.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(manifest["runtime"]["type"], "python")
-        self.assertTrue(manifest["actions"])
-        expected_scopes = {
-            "open-hub": ["schematic"],
-            "manage-library": ["schematic"],
-            "create-block": ["schematic"],
-            "open-implementation": ["schematic"],
-            "place-imported-layout": ["pcb"],
-        }
-        expected_entrypoints = {
-            "open-hub": "action_hub.py",
-            "manage-library": "browse_blocks.py",
-            "create-block": "create_block.py",
-            "open-implementation": "open_implementation.py",
-            "place-imported-layout": "place_imported_layout.py",
-        }
-        expected_buttons = {
-            "open-hub": False,
-            "manage-library": True,
-            "create-block": True,
-            "open-implementation": True,
-            "place-imported-layout": True,
-        }
-        self.assertEqual(
-            {action["identifier"] for action in manifest["actions"]},
-            set(expected_scopes),
-        )
-        for action in manifest["actions"]:
-            identifier = action["identifier"]
-            self.assertTrue(identifier)
-            self.assertTrue(action["entrypoint"])
-            self.assertEqual(action["scopes"], expected_scopes[identifier])
-            self.assertEqual(action["entrypoint"], expected_entrypoints[identifier])
-            self.assertEqual(action.get("args", []), [])
-            self.assertEqual(action.get("show-button", False), expected_buttons[identifier])
-            self.assertTrue((PLUGIN / action["entrypoint"]).is_file())
-            if identifier in {"manage-library", "create-block", "open-implementation"}:
-                self.assertIn("icons-light", action)
-                self.assertIn("icons-dark", action)
-            for key in ("icons-light", "icons-dark"):
-                for icon in action.get(key, []):
-                    self.assertTrue((PLUGIN / icon).is_file(), icon)
 
 
     def test_project_catalog_can_seed_selected_block_configuration(self):
@@ -421,7 +374,7 @@ class BlockRepositoryTests(unittest.TestCase):
     def test_facade_identifier_uses_one_stable_library_nickname(self):
         from types import SimpleNamespace
 
-        from kicad_blocks.plugin import _symbol_identifier
+        from kicad_blocks.editor_actions import _symbol_identifier
 
         instance = SimpleNamespace(
             definition=SimpleNamespace(

@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <wx/srchctrl.h>
 #include <wx/listctrl.h>
+#include <wx/treectrl.h>
 #include <wx/timer.h>
 #include <wx/modalhook.h>
 #include <wx/uiaction.h>
@@ -103,7 +104,8 @@ class DialogCapture final : public wxTimer
                 break;
             }
         }
-        check(dialog && dialog->GetParent() == frame, "Expected editor-owned dialog");
+        auto* owner = suffix == "-details" ? wxGetTopLevelParent(browser_panel) : frame;
+        check(dialog && owner && dialog->GetParent() == owner, "Dialog has the wrong owning window");
         auto find = [dialog](const char* name) { return wxWindow::FindWindowByName(name, dialog); };
         if (suffix == "-details") {
             auto* text = wxDynamicCast(find("kicad.blocks.details.full"), wxTextCtrl);
@@ -448,7 +450,7 @@ int32_t aui_add_pane(uint64_t manager_handle, uint64_t window, const KUA_AuiPane
     if (manager_handle != kManagerHandle || window != kPanelHandle || !dock_manager ||
         !browser_panel || !options || !options->name ||
         std::string(options->name) != "kicad_blocks.functional_block_library" ||
-        options->direction != KUA_AUI_LEFT || (options->flags & KUA_AUI_DOCKABLE) == 0)
+        options->direction != KUA_AUI_FLOATING || (options->flags & KUA_AUI_DOCKABLE) == 0)
         return -1;
     if (dock_manager->GetPane(browser_panel).IsOk())
         return 0;
@@ -462,7 +464,10 @@ int32_t aui_add_pane(uint64_t manager_handle, uint64_t window, const KUA_AuiPane
         .Layer(options->layer)
         .Row(options->row)
         .Position(options->position)
-        .Left()
+        .Float()
+        .FloatingPosition(32, 32)
+        .FloatingSize(std::getenv("BLOCKS_NARROW") ? wxSize(640, 500) :
+                      wxSize(options->best_width, options->best_height))
         .BestSize(options->best_width, options->best_height)
         .MinSize(options->min_width, options->min_height)
         .CloseButton((options->flags & KUA_AUI_CLOSE_BUTTON) != 0)
@@ -652,12 +657,11 @@ void probe(const char* path)
     wxCommandEvent click(wxEVT_MENU, id);
     menu->GetEventHandler()->ProcessEvent(click);
     wxYield();
-    auto* panel = wxWindow::FindWindowByName("kicad.blocks.library", frame);
-    check(panel && panel == browser_panel && panel->IsShown(), "Missing docked browser panel");
+    auto* panel = browser_panel;
+    check(panel && panel->GetName() == "kicad.blocks.library" && panel->IsShown(), "Missing browser panel");
     const auto& attached = dock_manager->GetPane(panel);
-    check(attached.IsOk() && attached.IsDocked() && attached.IsShown() &&
-              attached.dock_direction == wxAUI_DOCK_LEFT,
-          "Browser panel was not attached as a visible left-docked AUI pane");
+    check(attached.IsOk() && attached.IsFloating() && attached.IsShown(),
+          "Browser panel was not attached as a visible floating AUI pane");
     check(dock_manager->GetAllPanes().GetCount() == 1, "AUI manager does not contain exactly one browser pane");
 
     check(aui_show_pane(kManagerHandle, kPanelHandle, 0) == 1, "AUI pane hide request failed");
@@ -675,13 +679,17 @@ void probe(const char* path)
     plugin.editor(plugin.instance, &symbol);
     wxYield();
     check(bar->GetMenuCount() == 1 && bar->GetMenu(0) == menu, "Symbol Editor replaced the schematic menu");
-    check(wxWindow::FindWindowByName("kicad.blocks.library", frame) == panel,
+    check(browser_panel == panel,
           "Symbol Editor closed the browser pane");
 
-    auto* records = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.records", panel), wxListBox);
+    auto* records = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.records", panel), wxTreeCtrl);
     auto* search = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.search", panel), wxSearchCtrl);
     auto* count = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.result-count", panel), wxStaticText);
-    check(search && records && records->GetCount() == 2, "Library did not load");
+    check(search && records && records->GetChildrenCount(records->GetRootItem(), false) >= 2 &&
+          records->GetSelection().IsOk(), "Expected grouped libraries and a selected block");
+    auto* tabs = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.preview", panel), wxNotebook);
+    check(tabs && tabs->GetPageCount() == 4 && tabs->GetPageText(1) == "Schematic" &&
+          tabs->GetPageText(2) == "PCB", "Missing native drawing tabs");
     check(count && count->GetLabel() == "2 blocks" &&
               wxWindow::FindWindowByName("kicad.blocks.section.blocks", panel),
           "Missing Blocks heading or result count");
@@ -707,7 +715,7 @@ void probe(const char* path)
         return item && item->IsShown();
     };
     check(!shown("kicad.blocks.variant") && !shown("kicad.blocks.layout"), "Facade shows unrelated pickers");
-    choose("kicad.blocks.preview", 1);
+    tabs->SetSelection(1);
     check(shown("kicad.blocks.variant") && !shown("kicad.blocks.layout"), "Wrong schematic controls");
     choose("kicad.blocks.variant", 0);
     check(loads[KUA_PREVIEW_SCHEMATIC] == 1, "Schematic did not load");
@@ -716,23 +724,31 @@ void probe(const char* path)
     camera("Fit preview");
     check(scale == 1, "Preview fit was not forwarded");
     reject_board = true;
-    choose("kicad.blocks.preview", 2);
+    tabs->SetSelection(2);
     check(!shown("kicad.blocks.variant") && shown("kicad.blocks.layout"), "Wrong board controls");
     check(!previews.count(KUA_PREVIEW_PCB_LAYOUT) && !previews.at(KUA_PREVIEW_SCHEMATIC)->IsShown(),
           "Failed load left stale graphics visible");
     reject_board = false;
     choose("kicad.blocks.layout", 0);
     check(loads[KUA_PREVIEW_PCB_LAYOUT] == 2 && previews.size() == 3, "PCB retry failed");
-    choose("kicad.blocks.preview", 0);
+    tabs->SetSelection(0);
     check(loads[KUA_PREVIEW_SYMBOL] == initial_loads, "Camera lost on view switch");
+    check(!search->GetToolTipText().empty() && !records->GetToolTipText().empty(), "Missing keyboard help");
+    wxKeyEvent findKey(wxEVT_CHAR_HOOK);
+    findKey.m_keyCode = 'F';
+    findKey.SetControlDown(true);
+    findKey.SetEventObject(records);
+    check(panel->ProcessWindowEvent(findKey), "Find shortcut was not handled");
     search->SetValue("signal");
     wxYield();
     check(count->GetLabel() == "1 block", "Filtered result count is stale");
-    check(records->GetCount() == 1 && records->GetString(0).StartsWith("Signal Driver"), "Search failed");
+    check(records->GetSelection().IsOk() && records->GetItemText(records->GetSelection()) == "Signal Driver", "Search failed");
     search->SetValue("absent");
     auto* place = wxWindow::FindWindowByLabel("Place block", panel);
     check(count->GetLabel() == "0 blocks", "Empty result count is stale");
-    check(records->IsEmpty() && place && !place->IsEnabled(), "Stale selection");
+    check(!records->GetSelection().IsOk() || !records->GetItemData(records->GetSelection()),
+          "A filtered-out block is still selected");
+    check(place && !place->IsEnabled(), "Empty search must disable placement");
     check(previews.empty(), "Filter retained a stale preview");
     auto* manage = static_cast<blocks_ui::ActionMenu*>(wxWindow::FindWindowByName("kicad.blocks.manage", panel));
     check(manage && manage->IsEnabled(), "Manage not available for an empty library");
@@ -748,7 +764,7 @@ void probe(const char* path)
     search->Clear();
     wxYield();
     command("Parameters…", true);
-    choose("kicad.blocks.preview", 3);  // Never capture a simulated drawing.
+    tabs->SetSelection(3);  // Never capture a simulated drawing.
     check(!shown("Zoom in") && !shown("Fit preview") && !shown("kicad.blocks.layout") &&
               !shown("kicad.blocks.variant"), "Details still shows preview controls");
     auto* summary = wxWindow::FindWindowByName("kicad.blocks.details", panel);
@@ -955,9 +971,14 @@ void probe(const char* path)
     if (std::getenv("BLOCKS_SCREENSHOT")) {
         check(apply->IsShownOnScreen() && place->IsShownOnScreen() &&
                   apply->GetScreenRect().GetBottom() <= frame->GetScreenRect().GetBottom() &&
-                  place->GetScreenRect().GetBottom() <= frame->GetScreenRect().GetBottom(),
+                  place->GetScreenRect().GetBottom() <= panel->GetScreenRect().GetBottom(),
               "Primary actions clipped at constrained size");
-        capture_window(frame, "");
+        auto* floating = wxGetTopLevelParent(panel);
+        floating->Raise();
+        wxYield();
+        capture_window(panel, "");
+        floating->Lower();
+        frame->Raise();
         auto* pages = wxDynamicCast(source->GetParent(), wxNotebook);
         check(pages && pages->GetPageText(0).Contains("X1"), "Instance reference invisible in Properties");
         pages->SetSelection(1);
@@ -997,7 +1018,7 @@ void probe(const char* path)
     check(previews.empty(), "Preview survived reset");
     check(bar->GetMenuCount() == 0, "Menu survived reset");
     check(dock_manager->GetAllPanes().GetCount() == 0, "AUI pane remained attached after editor reset");
-    check(wxWindow::FindWindowByName("kicad.blocks.library", frame) == nullptr,
+    check(browser_panel == nullptr,
           "Browser panel survived reset");
 
     plugin.editor(plugin.instance, &context);
@@ -1012,7 +1033,7 @@ void probe(const char* path)
     wxCommandEvent recreate_click(wxEVT_MENU, recreated_id);
     recreated_menu->GetEventHandler()->ProcessEvent(recreate_click);
     wxYield();
-    auto* recreated_panel = wxWindow::FindWindowByName("kicad.blocks.library", frame);
+    auto* recreated_panel = browser_panel;
     check(recreated_panel && recreated_panel == browser_panel && recreated_panel->IsShown(),
           "Recreated menu did not lazily create and show a new browser pane");
     check(dock_manager->GetAllPanes().GetCount() == 1,

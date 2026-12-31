@@ -195,7 +195,7 @@ def run(action, filename, sheet_path="", selection="", *choice):
         else:
             raise RuntimeError(
                 f"The {action!r} workflow is not yet available in the KUA-native editor. "
-                "No legacy Tk window was opened. See KiCad Blocks architecture issue #72."
+                "Use the Blocks menu in the active KiCad editor."
             )
 
 
@@ -210,10 +210,14 @@ def _catalog_action(client, schematic, action, folder, block_id, revision, optio
     if record is None or (record.manifest["block_id"], record.manifest["revision"]) != (block_id, revision):
         raise RuntimeError("The block changed in the library. Refresh the browser and try again.")
     project = plugin.project_directory(schematic)
-    if action == "catalog-symbol":
-        if not option or record.manifest["symbol_name"] != option:
+    if action in ("catalog-symbol", "prepare-placement"):
+        name = json.loads(option)[0] if action == "prepare-placement" else option
+        if not name or record.manifest["symbol_name"] != name:
             raise ValueError("The facade name changed. Refresh the browser and try again.")
         catalog = plugin._ensure_project_facade_catalog(project, record, client, replace_existing=False)
+        if action == "prepare-placement":
+            from kicad_blocks.repository import _symbol_definition_digest_from_file
+            return {"catalog": str(catalog), "digest": _symbol_definition_digest_from_file(catalog, name)}
         return {"catalog": str(catalog)}
     if action == "place":
         if plugin.place_library_record(record, client, project, roots) is None:

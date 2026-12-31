@@ -5,13 +5,12 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,26 +21,8 @@ if SPEC is None or SPEC.loader is None:
 builder = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(builder)
 
-INSTALLER_SCRIPT = ROOT / "scripts" / "install_plugin.py"
-INSTALLER_SPEC = importlib.util.spec_from_file_location("kicad_blocks_installer", INSTALLER_SCRIPT)
-if INSTALLER_SPEC is None or INSTALLER_SPEC.loader is None:
-    raise RuntimeError("Could not load the plugin installer.")
-installer = importlib.util.module_from_spec(INSTALLER_SPEC)
-INSTALLER_SPEC.loader.exec_module(installer)
-
 
 class ReleasePackageTests(unittest.TestCase):
-    def test_default_linux_user_data_root_matches_xdg_data_home(self):
-        with patch.dict(
-            os.environ,
-            {"XDG_DATA_HOME": "/home/test-user/.local/share"},
-            clear=True,
-        ):
-            self.assertEqual(
-                installer.default_documents_home(),
-                Path("/home/test-user/.local/share"),
-            )
-
     def test_archive_is_deterministic_and_contains_only_installable_release_inputs(self):
         with tempfile.TemporaryDirectory(prefix="kicad-blocks-release-") as temp:
             first_dir = Path(temp) / "one"
@@ -64,8 +45,17 @@ class ReleasePackageTests(unittest.TestCase):
                 names = archive.namelist()
                 prefix = "kicad-blocks-1.1.0-linux-x86_64/"
                 self.assertIn(prefix + "README.md", names)
+                readme = archive.read(prefix + "README.md").decode()
+                for target in re.findall(r"\]\(([^)]+)\)", readme):
+                    if "://" not in target and not target.startswith("#"):
+                        self.assertIn(prefix + target.partition("#")[0], names)
                 self.assertIn(prefix + "LICENSE", names)
                 self.assertIn(prefix + "docs/live-kicad/schematic-editor.png", names)
+                self.assertIn(prefix + "docs/live-kicad/symbol-properties.png", names)
+                self.assertIn(prefix + "docs/visual-evidence.md", names)
+                for view in ("facade", "schematic", "pcb"):
+                    for area in ("canvas", "dock"):
+                        self.assertIn(prefix + f"docs/live-kicad/{view}-{area}.png", names)
                 domain = prefix + "plugin/kicad-blocks/kicad_blocks/"
                 modules = {path.removeprefix(domain) for path in names if path.startswith(domain)}
                 manifest = archive.read(prefix + "native/domain-files.txt").decode().splitlines()

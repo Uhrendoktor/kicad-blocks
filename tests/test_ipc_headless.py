@@ -16,6 +16,13 @@ PLUGIN = ROOT / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN))
 
 from kicad_blocks import instance as properties
+from kicad_blocks.editor_actions import (
+    LIBRARY_NICKNAME,
+    _refresh_placed_facade_instances,
+    _register_block,
+    make_selected_local,
+    sync_selected_local,
+)
 from kicad_blocks.model import (
     facade_pin_connection_points,
     parse_parameters,
@@ -24,13 +31,6 @@ from kicad_blocks.model import (
     rotate_label_spin_style,
     schematic_symbol_orientation,
     transform_symbol_point_to_schematic,
-)
-from kicad_blocks.plugin import (
-    LIBRARY_NICKNAME,
-    _refresh_placed_facade_instances,
-    _register_block,
-    make_selected_local,
-    sync_selected_local,
 )
 from kicad_blocks.repository import (
     build_project_symbol_catalog,

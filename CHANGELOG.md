@@ -8,7 +8,7 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 - Create reusable blocks from selected schematic circuit items. Selected net labels become facade pins; hierarchical-sheet and open-sheet creation remain available.
 
 ### Changed
-- Adopt a shared slate UI system for Tk dialogs: explicit light/dark palettes with KiCad-theme selection and a platform-neutral light fallback, consistent spacing and typography, flat preview tabs, compact cards, and auto-hiding scrollbars.
+- Replace the standalone Python UI and installer with the KUA extension. The floating library browser groups blocks by library and uses separate preview tabs.
 
 
 ### Added
@@ -28,7 +28,7 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 
 ### Fixed
 - Size and center the library browser and Manage Libraries window within the usable display area; keep action buttons visible and prevent the first table row from being clipped.
-- Apply the light/dark palette to classic Tk controls, table headers, borders, selection colors, and scrollbars; add spacing and alternating table rows.
+- Add library management in Preferences and block actions to native Symbol Properties on the matching overlay.
 - Hide the generated facade Value field by default and remove it from native SVG previews so the symbol artwork remains the focus.
 - Avoid GUI-only calls to KiCad's headless `LoadAllLibraries` API; report reload warnings only when GUI reload fails after the block has been saved.
 - Keep visual-capture and publishing inventories in one shared module so new screenshots remain included in provenance-checked publishing.

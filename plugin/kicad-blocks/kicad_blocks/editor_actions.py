@@ -1,4 +1,4 @@
-"""Headless editor operations shared by KUA and the compatibility plugin."""
+"""Headless editor operations for the KiCad Blocks native extension."""
 
 from __future__ import annotations
 
@@ -1243,7 +1243,7 @@ def _is_unsupported_schematic_move_error(exc: Exception) -> bool:
 
 
 def place_library_record(record, kicad, project_dir, roots, editor_window_id=None):
-    """Use one registration, reload and placement path for both browsers."""
+    """Register and place the facade using the stock schematic IPC interface."""
     _register_block(project_dir, record, kicad, roots)
     if not _LAST_LIBRARY_RELOAD_OK:
         return None
@@ -2343,9 +2343,8 @@ def _refresh_placed_facade_instances(kicad, schematic, record) -> dict[str, list
     return result
 
 
-def _publish_record(root, record, kicad, project_dir, schematic=None) -> dict:
-    """Publish one selected block and refresh compatible placed facade instances."""
-    library_paths = _library_roots_for(root)
+def publish_shared_files(library_paths, record, project_dir):
+    """Import the saved project facade and publish the revision before editor refresh."""
     project_catalog = Path(project_dir).expanduser().resolve() / ".kicad_blocks" / LIBRARY_CATALOG_NAME
     import_project_catalog_facade_edit(record, project_catalog)
     dependency_result = synchronize_block_dependencies(
@@ -2353,6 +2352,13 @@ def _publish_record(root, record, kicad, project_dir, schematic=None) -> dict:
     )
     record = dependency_result["block"]
     refresh_result = refresh_library_block(record)
+    return record, dependency_result, refresh_result
+
+
+def _publish_record(root, record, kicad, project_dir, schematic=None) -> dict:
+    """Publish one selected block and refresh compatible placed facade instances."""
+    library_paths = _library_roots_for(root)
+    record, dependency_result, refresh_result = publish_shared_files(library_paths, record, project_dir)
     if refresh_result["changed"]:
         record = _register_block(project_dir, record, kicad, library_paths)
 
@@ -2404,7 +2410,7 @@ def _open_generated_pcb_copy(kicad, board_path: Path):
 
 
 def action_groups():
-    """Shared command labels, help, action IDs and icons for both editor integrations."""
+    """Command labels, help, action IDs and icons for the Blocks menu."""
     return [
         (
             "Use & build",

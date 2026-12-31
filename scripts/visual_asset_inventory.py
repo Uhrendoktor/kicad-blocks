@@ -1,35 +1,27 @@
-"""Single inventory for the visual capture fixture and the preview publisher."""
+"""Record the production wxWidgets screens captured by the packaged test host."""
 
-THEMED_VIEWS = (
-    "native-browser",
-    "library-browser",
-    "library-browser-details",
-    "library-browser-schematic",
-    "library-folders",
-    "task-hub",
-    "task-hub-edit-maintain",
-    "task-hub-checks-pcb",
-    "instance-configuration",
-    "implementation-variants",
-    "implementation-details",
-    "pcb-layout-manager",
-    "add-pcb-layout-blank",
-    "add-pcb-layout-file",
-    "facade-editor",
-)
+import hashlib
+import json
+import sys
+from pathlib import Path
 
-ASSET_NAMES = frozenset(
-    {
-        *(f"{view}-{theme}.png" for view in THEMED_VIEWS for theme in ("light", "dark")),
-        *(f"native-browser-{theme}-{page}.png" for theme in ("light", "dark") for page in (
-            "narrow", "source", "details", "picker", "implementations", "parameters", "profiles", "layouts", "libraries",
-        )),
-        "block-picker-initial.png",
-        "block-picker-filtered.png",
-        "block-picker-profile.png",
-        "block-picker-workflow.gif",
-        "functional-block-facade.svg",
-        "functional-block-implementation.svg",
-        "functional-block-implementation.kicad_sch",
-    }
-)
+VIEWS = ("", "-narrow", "-source", "-details", "-picker", "-implementations",
+         "-parameters", "-profiles", "-layouts", "-libraries")
+ASSET_NAMES = frozenset(f"native-browser-{theme}{view}.png"
+                        for theme in ("light", "dark") for view in VIEWS)
+
+
+def write_manifest(folder: Path, sha: str):
+    assets = {}
+    for name in sorted(ASSET_NAMES):
+        data = (folder / name).read_bytes()
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError(f"{name} is not a PNG")
+        assets[name] = hashlib.sha256(data).hexdigest()
+    (folder / "manifest.json").write_text(json.dumps({
+        "schema_version": 1, "source_sha": sha, "assets": assets,
+    }, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    write_manifest(Path(sys.argv[1]), sys.argv[2])

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN))
 
-from kicad_blocks import plugin as plugin_actions
+from kicad_blocks import editor_actions as plugin_actions
 from kicad_blocks.model import parse_pins
 from kicad_blocks.repository import (
     create_block,
@@ -81,8 +81,8 @@ def main() -> None:
         )
         schematic = SimpleNamespace(get_selection=lambda: [selected_instance])
         kicad = SimpleNamespace(get_kicad_binary_path=lambda name: eeschema)
-        parent_window = object()
-        silent_messagebox = SimpleNamespace(showinfo=lambda *args, **kwargs: None)
+        object()
+        SimpleNamespace(showinfo=lambda *args, **kwargs: None)
         window_id = None
         deadline = time.monotonic() + 35.0
         with log_path.open("w", encoding="utf-8") as log_stream:
@@ -98,15 +98,11 @@ def main() -> None:
                         "KICAD_BLOCKS_GUI_TEST": "1",
                     },
                 ),
-                patch.object(plugin_actions, "messagebox", silent_messagebox),
             ):
-                process = plugin_actions._edit_block_implementation(
-                    library,
-                    schematic,
-                    kicad,
-                    root / "project",
-                    parent_window,
+                record = plugin_actions._block_record_for_instance(
+                    library, root / "project", schematic.get_selection()[0]
                 )
+                process = plugin_actions.open_block_implementation(kicad, record, [library], None)
             if process.args != [eeschema, str(implementation)]:
                 raise AssertionError(
                     f"Plugin edit action opened unexpected command: {process.args!r}"
@@ -423,18 +419,9 @@ def main() -> None:
             reload_library=reload_library,
             wait_for_libraries=wait_for_libraries,
         )
-        publish_messagebox = SimpleNamespace(showinfo=lambda *args, **kwargs: None)
+        SimpleNamespace(showinfo=lambda *args, **kwargs: None)
         version_before_publish = read_manifest(block.path)["version"]
-        with (
-            patch.object(plugin_actions, "_pick_record", return_value=block),
-            patch.object(plugin_actions, "messagebox", publish_messagebox),
-        ):
-            plugin_actions._publish_block(
-                library,
-                kicad_runtime,
-                project_dir,
-                parent_window,
-            )
+        plugin_actions._publish_record(library, block, kicad_runtime, project_dir)
         published_manifest = read_manifest(block.path)
         if published_manifest["version"] <= version_before_publish:
             raise AssertionError("Plugin Publish did not advance the library block revision.")
@@ -459,13 +446,7 @@ def main() -> None:
             ),
         )
         local_schematic = SimpleNamespace(get_selection=lambda: [local_instance])
-        sync_messagebox = SimpleNamespace(showinfo=lambda *args, **kwargs: None)
-        with patch.object(plugin_actions, "messagebox", sync_messagebox):
-            sync_result = plugin_actions.sync_selected_local(
-                local_schematic,
-                kicad_runtime,
-                project_dir,
-            )
+        sync_result = plugin_actions.sync_selected_local(local_schematic, kicad_runtime, project_dir)
         if "implementation.kicad_sch" not in sync_result["pulled"]:
             raise AssertionError(
                 f"Plugin Sync did not pull the published GUI edit: {sync_result!r}"

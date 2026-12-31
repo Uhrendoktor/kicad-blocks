@@ -5,6 +5,7 @@
 #include <kicad_unstable_api/preview_client.hpp>
 #include <array>
 #include <optional>
+#include <wx/timer.h>
 #include <wx/weakref.h>
 
 namespace
@@ -19,6 +20,7 @@ class Preview final : public wxEvtHandler
         wxWeakRef<wxWindow> window;
         std::optional<kua::preview_widget> widget;
         Asset source;
+        bool autoFit = true;
 
         void clear()
         {
@@ -31,6 +33,7 @@ class Preview final : public wxEvtHandler
             if (widget)
                 (void)widget->destroy();
             widget.reset();
+            autoFit = true;
         }
     };
     const KUA_HostApi* host;
@@ -38,15 +41,37 @@ class Preview final : public wxEvtHandler
     kua::window_handle parent;
     wxWeakRef<wxPanel> panel;
     wxWeakRef<CatalogDetails> summary;
-    wxWeakRef<wxChoice> selector, variants, layouts;
+    wxWeakRef<wxChoice> variants, layouts;
+    wxWeakRef<wxNotebook> selector;
+    wxWeakRef<wxStaticText> title;
+    std::array<wxWeakRef<wxPanel>, 3> holders;
+    std::array<wxWeakRef<wxStaticText>, 3> notices;
     wxWeakRef<wxButton> fit, minus, plus;
-    wxBoxSizer* area;
     wxBoxSizer* circuitRow = nullptr;
     wxBoxSizer* boardRow = nullptr;
     std::array<Page, 3> pages;
+    wxTimer fitTimer{this};
     std::array<Assets, 3> assets;
     std::string identity;
     CatalogInfo details;
+
+    // GTK allocates the GAL surface after the notebook's page-change
+    // event. Fit the realized drawing area, and preserve manual zoom.
+    void fit_visible(wxTimerEvent&)
+    {
+        const int index = selector ? selector->GetSelection() : -1;
+        if (index < 0 || index >= 3)
+            return;
+        auto& page = pages[index];
+        if (page.autoFit && page.widget && page.window && page.window->IsShownOnScreen())
+            (void)page.widget->fit();
+    }
+
+    void resized(wxSizeEvent& event)
+    {
+        event.Skip();
+        fitTimer.StartOnce(120);
+    }
 
     void controls(bool enabled)
     {
@@ -58,8 +83,12 @@ class Preview final : public wxEvtHandler
 
     void message(const wxString& text)
     {
-        summary->render({"Preview unavailable", text.ToStdString(wxConvUTF8), {}});
-        summary->Show();
+        const int index = selector->GetSelection();
+        auto* notice = notices.at(index).get();
+        notice->SetLabelText(text);
+        notice->Wrap(std::max(180, holders[index]->GetClientSize().x - 40));
+        notice->Show();
+        holders[index]->Layout();
         controls(false);
         panel->Layout();
     }
@@ -69,7 +98,11 @@ class Preview final : public wxEvtHandler
         if (!panel || !selector || !summary)
             return;
         const int index = selector->GetSelection();
-        selector->Show(!identity.empty());
+        if (identity.empty() && index != 3) {
+            selector->ChangeSelection(3);
+        }
+        title->SetLabelText(wxString::FromUTF8(std::get<0>(details)));
+        title->SetToolTip(wxString::FromUTF8(std::get<0>(details)));
         const bool circuit = !identity.empty() && index == 1 && !assets[1].empty();
         const bool board = !identity.empty() && index == 2 && !assets[2].empty();
         circuitRow->ShowItems(circuit);
@@ -79,7 +112,7 @@ class Preview final : public wxEvtHandler
                 page.window->Hide();
         if (index < 0 || index >= 3 || identity.empty()) {
             summary->render(details);
-            summary->Show();
+
             controls(false);
             panel->Layout();
             return;
@@ -113,10 +146,16 @@ class Preview final : public wxEvtHandler
             }
             page.window = child;
             child->SetName("kicad.blocks.preview.canvas");
-            summary->Hide();
-            area->Add(child, 1, wxEXPAND);
+            if (!child->Reparent(holders[index].get())) {
+                page.clear();
+                return message("KiCad could not attach the drawing to this page.");
+            }
+            notices[index]->Hide();
+            holders[index]->GetSizer()->Add(child, 1, wxEXPAND);
             child->Show();
             panel->Layout();
+            holders[index]->Layout();
+            child->Layout();
 
             // Load at the final native client size so the first fit is meaningful.
             const auto result = index == 0 ? page.widget->load(kua::symbol_preview_source{library, item})
@@ -130,19 +169,29 @@ class Preview final : public wxEvtHandler
             page.source = source;
             (void)page.widget->fit();
         }
-        summary->Hide();
+        notices[index]->Hide();
         page.window->Show();
+        holders[index]->Layout();
         controls(true);
         panel->Layout();
         (void)page.widget->refresh();
+        if (page.autoFit)
+            fitTimer.StartOnce(120);
+    }
+
+    void changed(wxBookCtrlEvent& event)
+    {
+        event.Skip();
+        if (event.GetEventObject() == selector.get())
+            show();
     }
 
     void choose(wxCommandEvent& event)
     {
         if (event.GetEventObject() == variants.get())
-            selector->SetSelection(1);
+            selector->ChangeSelection(1);
         if (event.GetEventObject() == layouts.get())
-            selector->SetSelection(2);
+            selector->ChangeSelection(2);
         show();
     }
 
@@ -152,9 +201,11 @@ class Preview final : public wxEvtHandler
         if (index < 0 || index >= 3 || !pages[index].window || !pages[index].widget)
             return;
         auto& view = *pages[index].widget;
-        if (event.GetEventObject() == fit.get())
+        if (event.GetEventObject() == fit.get()) {
+            pages[index].autoFit = true;
             (void)view.fit();
-        else if (auto viewport = view.viewport()) {
+        } else if (auto viewport = view.viewport()) {
+            pages[index].autoFit = false;
             viewport->scale *= event.GetEventObject() == plus.get() ? 1.25 : 0.8;
             (void)view.set_viewport(*viewport);
         }
@@ -165,14 +216,13 @@ class Preview final : public wxEvtHandler
             wxPanel* owner, wxBoxSizer* body, CatalogDetails* info, int gap)
         : host(api), client(api, frame), parent(token), panel(owner), summary(info)
     {
+        Bind(wxEVT_TIMER, &Preview::fit_visible, this, fitTimer.GetId());
         auto* toolbar = new wxBoxSizer(wxHORIZONTAL);
-        selector = new wxChoice(owner, wxID_ANY);
-        selector->SetName("kicad.blocks.preview");
-        for (const char* name : {"Facade", "Schematic", "PCB layout", "Details"})
-            selector->Append(name);
-        selector->SetSelection(client.available() ? 0 : 3);
-        selector->Bind(wxEVT_CHOICE, &Preview::choose, this);
-        toolbar->Add(selector.get(), 1, wxALIGN_CENTER_VERTICAL);
+        title = new wxStaticText(owner, wxID_ANY, "Block", wxDefaultPosition, wxDefaultSize,
+                                 wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
+        title->SetFont(title->GetFont().Bold().Larger());
+        title->SetMinSize(owner->FromDIP(wxSize(110, 28)));
+        toolbar->Add(title.get(), 1, wxALIGN_CENTER_VERTICAL);
         auto button = [&](const char* label, const char* tip) {
             auto* b = new wxButton(owner, wxID_ANY, label, wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
             b->SetMinSize(owner->FromDIP(wxSize(36, -1)));
@@ -186,10 +236,26 @@ class Preview final : public wxEvtHandler
         plus = button("+", "Zoom in");
         fit = button("Fit", "Fit preview");
         controls(false);
-        body->Add(toolbar, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
-        area = new wxBoxSizer(wxVERTICAL);
-        area->Add(info, 1, wxEXPAND);
-        body->Add(area, 4, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        body->Add(toolbar, 0, wxEXPAND | wxBOTTOM, gap);
+        selector = new wxNotebook(owner, wxID_ANY);
+        selector->SetName("kicad.blocks.preview");
+        const char* labels[] = {"Facade", "Schematic", "PCB", "Details"};
+        for (size_t i = 0; i < holders.size(); ++i) {
+            holders[i] = new wxPanel(selector.get());
+            holders[i]->Bind(wxEVT_SIZE, &Preview::resized, this);
+            auto* layout = new wxBoxSizer(wxVERTICAL);
+            notices[i] = new wxStaticText(holders[i].get(), wxID_ANY, "", wxDefaultPosition,
+                                          wxDefaultSize, wxST_NO_AUTORESIZE);
+            layout->Add(notices[i].get(), 1, wxEXPAND | wxALL, gap * 2);
+            holders[i]->SetSizer(layout);
+            selector->AddPage(holders[i].get(), labels[i]);
+        }
+        info->Reparent(selector.get());
+        selector->AddPage(info, labels[3]);
+        selector->ChangeSelection(client.available() ? 0 : 3);
+        selector->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, &Preview::changed, this);
+        selector->SetMinSize(owner->FromDIP(wxSize(330, 170)));
+        body->Add(selector.get(), 1, wxEXPAND);
     }
 
     void bind(wxChoice* variant, wxChoice* layout, wxBoxSizer* circuits, wxBoxSizer* boards)
@@ -212,6 +278,8 @@ class Preview final : public wxEvtHandler
         if (identity != key || refresh)
             for (auto& page : pages)
                 page.clear();
+        if (identity.empty() && !key.empty() && client.available())
+            selector->ChangeSelection(0);
         identity = key;
         assets = {Assets{symbol}, circuits, boards};
         details = text;
@@ -220,6 +288,9 @@ class Preview final : public wxEvtHandler
 
     ~Preview() override
     {
+        fitTimer.Stop();
+        if (selector)
+            selector->Unbind(wxEVT_NOTEBOOK_PAGE_CHANGED, &Preview::changed, this);
         for (auto& page : pages)
             page.clear();
     }

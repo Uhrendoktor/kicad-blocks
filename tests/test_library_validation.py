@@ -9,13 +9,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN))
 
 from kicad_blocks.model import parse_parameters, parse_pins
-from kicad_blocks.operations import validate_block_library
+from kicad_blocks.operations import find_kicad_cli, validate_block_library
 from kicad_blocks.repository import create_block
 
 
@@ -28,6 +29,14 @@ class LibraryValidationTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_headless_ipc_receives_absolute_cli_paths(self):
+        executable = self.root / ("kicad-cli-nightly.exe" if os.name == "nt" else "kicad-cli-nightly")
+        executable.touch(mode=0o755)
+        with patch.dict(os.environ, {"PATH": str(self.root), "KICAD_CLI": ""}):
+            self.assertEqual(find_kicad_cli(), str(executable))
+            os.environ["KICAD_CLI"] = sys.executable
+            self.assertEqual(find_kicad_cli(), sys.executable)
 
     def create_block(self):
         return create_block(

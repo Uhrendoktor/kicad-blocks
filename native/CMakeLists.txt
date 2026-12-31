@@ -5,7 +5,7 @@ include(FetchContent)
 # Import the SDK helpers only. FETCHCONTENT_SOURCE_DIR_KUA selects a local checkout.
 FetchContent_Declare(kua
     GIT_REPOSITORY https://github.com/Uhrendoktor/kicad-unstable-api.git
-    GIT_TAG 21cd7f2f426c8e10a219ddcddcdcc6e696f14ad9
+    GIT_TAG 52c88e040f9ba73532a2d79834377f0608699ebc
     SOURCE_SUBDIR cmake)
 FetchContent_MakeAvailable(kua)
 include("${kua_SOURCE_DIR}/cmake/KuaPythonExtensions.cmake")
@@ -15,7 +15,7 @@ if(NOT BLOCKS_TEST_HOST)
     set(editor_wx WX)
 endif()
 # KUA archives package directories recursively. Stage only the modules in
-# the source release, even when building in a checkout with the old IPC UI.
+# the source release to keep build and release contents identical.
 set(domain_manifest "${CMAKE_CURRENT_SOURCE_DIR}/domain-files.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${domain_manifest}")
 file(STRINGS "${domain_manifest}" domain_files)

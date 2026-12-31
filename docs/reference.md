@@ -33,17 +33,9 @@ This page describes exact action names, files, instance fields, parameter syntax
 
 ## Action map
 
-In the [KUA extension](getting-started.md#what-kicad-loads), **Blocks → Browse and place blocks** opens the dock. The [preview-enabled build](getting-started.md#enable-native-previews) displays the facade, schematic or PCB using KiCad's own renderer. Choose **Schematic** or **PCB layout** to see its selector and Open button. Use **Manage** for library and block maintenance. **Place block** inserts the facade. Select the placed instance to edit it in Properties.
+In the [KUA extension](getting-started.md#what-kicad-loads), **Blocks → Browse and place blocks** opens the floating library browser. The [preview-enabled build](getting-started.md#enable-native-previews) displays the facade, schematic or PCB using KiCad's own renderer. Choose **Schematic** or **PCB** to see its selector and Open button. Use **Manage** for library and block maintenance. **Place block** inserts the facade. Select the placed instance to edit it in Properties.
 
-The legacy IPC integration registers these Eeschema toolbar actions.
-
-| Entry point | Action | Context |
-| --- | --- | --- |
-| Eeschema toolbar | **Browse and Place Functional Blocks** | Browse all registered shared libraries. |
-| Eeschema toolbar | **Create Block from Selection or Sheet** | Select circuit items (including a component and named labels), one hierarchical sheet symbol, or run with no selection from the open sheet. |
-| Eeschema toolbar | **Open Block Implementation** | Select one placed block instance. |
-
-The **KiCad Blocks Tasks** panel groups the remaining IPC commands by workflow. Its actions depend on the active document and selection.
+Press **E** over a KBlocks symbol and open **KiCad Blocks** for configuration, implementation, PCB, source and facade actions. The matching Eeschema overlay adds **Preferences → Manage KiCad Blocks Libraries** alongside KiCad’s library table commands in the schematic editor and its project manager while Eeschema is loaded.
 
 The PCB Editor provides a separate **Place Imported Block Layout** action for a merged board copy that contains imported block groups and a placement sidecar.
 
@@ -51,7 +43,7 @@ The PCB Editor provides a separate **Place Imported Block Layout** action for a 
 
 The Functional Block Library browser presents these primary actions:
 
-- **Place block** — inserts the exact `KBlocks:<symbol>` facade at the active sheet's page center, focuses it in Eeschema, selects it, and saves through schematic IPC. Use Eeschema's normal Move command to reposition it. Cursor-attached placement awaits a supported schematic interactive-move request.
+- **Place block** starts KiCad’s placement tool with the prepared facade on a matching overlay. Click to commit, Escape to cancel or Undo after placement. The stock IPC path inserts at sheet center and selects the facade for Move.
 - **Open implementation** — opens the default or selected implementation schematic in Eeschema.
 - **Edit facade pin geometry** — opens the native KUA pin-geometry editor for the selected block. Adjust each pin's X/Y position, angle, and length; each accepted change is written immediately to the project-local `KBlocks.kicad_sym` catalog with a SHA-256 concurrency check. The project library reload is queued through the checked worker. Pin names, numbers, and electrical types remain derived from implementation hierarchical labels. Use **Publish** to transfer the geometry edits into the shared library with conflict detection.
 - **Publish** — publishes the selected block without reopening a separate task panel. It incorporates saved facade edits, synchronizes the implementation-derived pin interface, rebuilds child dependencies, and updates project catalog registration.
@@ -127,7 +119,7 @@ The facade stores configuration on each placed symbol instance:
 | `KB_LAYOUT` | Selected PCB layout ID. |
 | `KB_PARAM_<NAME>` | Typed override for a declared block parameter. |
 
-Edit these fields through **KiCad Blocks Tasks → Configure selected instance** or KiCad's **Symbol Properties → Fields** page. They belong to the selected symbol instance, not to the shared library.
+Edit these fields through **Blocks → Configure selected instance** or KiCad's **Symbol Properties → Fields** page. They belong to the selected symbol instance, not to the shared library.
 
 ## Parameters and token expansion
 
@@ -217,7 +209,7 @@ Broken manifests are reported as validation errors rather than silently skipped.
 | Default shared library folder | `~/Documents/KiCad/Blocks` |
 | Override for new blocks | `KICAD_BLOCKS_LIBRARY=/path/to/library` |
 | Persisted library preferences | `platformdirs` user config path: Linux `~/.config/kicad-blocks/settings.json`, macOS `~/Library/Application Support/kicad-blocks/settings.json`, Windows `%LOCALAPPDATA%\kicad-blocks\settings.json` |
-| Tk dialog appearance | `KICAD_BLOCKS_THEME=system` uses KUA’s wxWidgets appearance when available and light otherwise. Set `light` or `dark` to override it. |
+| Appearance | Controls inherit the editor’s wxWidgets theme. |
 | IPC worker interpreter | `KICAD_BLOCKS_PYTHON` overrides the build interpreter for worker commands only. |
 | Project-local assets | `<project>/.kicad_blocks/` |
 

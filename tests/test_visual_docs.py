@@ -49,14 +49,14 @@ class VerifyVisualBundleTests(unittest.TestCase):
             verify_bundle(self.root, "b" * 40)
 
     def test_rejects_modified_generated_asset(self) -> None:
-        (self.root / "block-picker-workflow.gif").write_bytes(b"tampered")
+        (self.root / "native-browser-light.png").write_bytes(b"tampered")
         with self.assertRaisesRegex(ValueError, "hash mismatch"):
             verify_bundle(self.root, self.source_sha)
 
     def test_rejects_incomplete_asset_inventory(self) -> None:
         manifest_path = self.root / "manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        manifest["assets"].pop("functional-block-facade.svg")
+        manifest["assets"].pop("native-browser-dark.png")
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "inventory mismatch"):
             verify_bundle(self.root, self.source_sha)

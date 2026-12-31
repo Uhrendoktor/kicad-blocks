@@ -20,10 +20,17 @@
 #include <kicad_unstable_api/native_editor.hpp>
 #include <kicad_unstable_api/window_client.hpp>
 #include <pybind11/stl.h>
+#include <wx/treectrl.h>
+#include <wx/notebook.h>
+#include <wx/imaglist.h>
+#include <wx/display.h>
+#include <wx/wupdlock.h>
+#include <wx/eventfilter.h>
 
 #include <kicad_unstable_api/properties_client.hpp>
 #include <kicad_unstable_api/properties_slot.hpp>
 #include <kicad_unstable_api/editor_client.hpp>
+#include <kicad_unstable_api/schematic_tools.h>
 #include <wx/choicdlg.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
@@ -63,6 +70,11 @@ using kua::embedded_python::native_editor;
 
 namespace
 {
+// Only the Eeschema overlay binds this optional table. PCB Editor may
+// load the same DSO in the same process, with a different host.
+const KUA_HostApi* schematic_host{};
+const KUA_SchematicToolsV1* schematic_tools{};
+const KUA_SchematicUiV1* schematic_ui{};
 using Strings = std::vector<std::string>;
 using Command = std::tuple<std::string, std::string, std::string>;
 using LayoutRow = std::tuple<std::string, std::string, std::string, bool>;
@@ -71,6 +83,24 @@ using Send = std::function<void(const std::string&, const std::string&)>;
 
 } // namespace
 
+extern "C" KUA_EXTENSION_EXPORT void KUA_BindSchematicToolsV1(
+    const KUA_HostApi* host, const KUA_SchematicToolsV1* tools)
+{
+    if (host && host->editor_kind == KUA_EDITOR_SCHEMATIC && tools &&
+        tools->place_symbol && tools->select_symbol_at && tools->symbol_editor) {
+        schematic_host = host;
+        schematic_tools = tools;
+    }
+}
+
+extern "C" KUA_EXTENSION_EXPORT void KUA_BindSchematicUiV1(
+    const KUA_HostApi* host, const KUA_SchematicUiV1* ui)
+{
+    if (host == schematic_host)
+        schematic_ui = ui;
+}
+
+#include "symbol_page.hpp"
 #include "action_menu.hpp"
 #include "instance_panel.hpp"
 #include "catalog_details.hpp"
@@ -105,11 +135,17 @@ void fill(wxItemContainer& list, const Strings& labels, int selected = 0)
  * This wrapper and its weak references do not own the panel or child controls.
  * Closing the AUI pane hides it; the editor reset path detaches and destroys it.
  */
-struct Browser final
+struct Browser final : public wxEvtHandler
 {
+    Send dispatch;
     wxWeakRef<wxPanel> panel;
     wxWeakRef<wxSearchCtrl> search;
-    wxWeakRef<wxListBox> records;
+    struct BlockRow final : public wxTreeItemData {
+        explicit BlockRow(int row) : index(row) {}
+        int index;
+    };
+    wxWeakRef<wxTreeCtrl> records;
+    bool updating = false;
     wxWeakRef<wxStaticText> result_count;
     wxWeakRef<CatalogDetails> summary;
     wxWeakRef<wxChoice> variants;
@@ -123,10 +159,18 @@ struct Browser final
     std::string selected_key;
 
     Browser(wxPanel* parent, const Send& send, const KUA_HostApi* host,
-            kua::editor_frame_handle frame, kua::window_handle token) : panel(parent)
+            kua::editor_frame_handle frame, kua::window_handle token) : dispatch(send), panel(parent)
     {
         const auto gap = parent->FromDIP(7);
         auto* body = new wxBoxSizer(wxVERTICAL);
+        auto* columns = new wxBoxSizer(wxHORIZONTAL);
+        auto* left = new wxBoxSizer(wxVERTICAL);
+        auto* right = new wxBoxSizer(wxVERTICAL);
+        left->SetMinSize(parent->FromDIP(wxSize(190, -1)));
+        right->SetMinSize(parent->FromDIP(wxSize(355, -1)));
+        columns->Add(left, 1, wxEXPAND | wxRIGHT, gap);
+        columns->Add(right, 2, wxEXPAND);
+        body->Add(columns, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
         auto row = [&] {
             auto* s = new wxBoxSizer(wxHORIZONTAL);
             body->Add(s, 0, wxEXPAND | wxALL, gap);
@@ -143,15 +187,17 @@ struct Browser final
         search = new wxSearchCtrl(parent, wxID_ANY);
         search->SetName("kicad.blocks.search");
         search->SetDescriptiveText("Search blocks or pins");
-        search->SetToolTip("Search by block, pin or parameter");
+        search->SetToolTip("Find a block, pin or parameter (Ctrl+F). Down moves to the results.");
+        search->SetHelpText("Search blocks by name, pin or parameter. Press Down to browse results.");
         search->Bind(wxEVT_TEXT, [send](wxCommandEvent& e) {
             send("search", e.GetString().ToStdString(wxConvUTF8));
         });
-        auto* tools = row();
+        auto* tools = new wxBoxSizer(wxHORIZONTAL);
+        left->Add(tools, 0, wxEXPAND | wxBOTTOM, gap);
         tools->Add(search.get(), 1, wxALIGN_CENTER_VERTICAL);
         const auto icon = wxArtProvider::GetBitmap(wxART_REFRESH, wxART_BUTTON, parent->FromDIP(wxSize(16, 16)));
         wxButton* refresh = icon.IsOk()
-            ? new wxBitmapButton(parent, wxID_ANY, icon)
+            ? new wxBitmapButton(parent, wxID_ANY, icon, wxDefaultPosition, parent->FromDIP(wxSize(34, 34)))
             : new wxButton(parent, wxID_ANY, "Refresh", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
         refresh->SetName("Refresh libraries");
         refresh->SetToolTip("Reload all registered libraries");
@@ -159,7 +205,7 @@ struct Browser final
         tools->Add(refresh, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
 
         auto* collection = new wxBoxSizer(wxHORIZONTAL);
-        auto* heading = new wxStaticText(parent, wxID_ANY, "Blocks");
+        auto* heading = new wxStaticText(parent, wxID_ANY, "Libraries");
         heading->SetName("kicad.blocks.section.blocks");
         heading->SetFont(heading->GetFont().Bold());
         collection->Add(heading, 0, wxALIGN_CENTER_VERTICAL);
@@ -167,16 +213,33 @@ struct Browser final
         result_count = new wxStaticText(parent, wxID_ANY, "0 blocks");
         result_count->SetName("kicad.blocks.result-count");
         collection->Add(result_count.get(), 0, wxALIGN_CENTER_VERTICAL);
-        body->Add(collection, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
-        records = new wxListBox(parent, wxID_ANY);
+        left->Add(collection, 0, wxEXPAND | wxBOTTOM, gap);
+        records = new wxTreeCtrl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                 wxTR_HIDE_ROOT | wxTR_HAS_BUTTONS | wxTR_LINES_AT_ROOT |
+                                 wxTR_SINGLE | wxBORDER_THEME);
         records->SetName("kicad.blocks.records");
-        records->Bind(wxEVT_LISTBOX, [send](wxCommandEvent& e) {
-            send("select", std::to_string(e.GetSelection()));
+        auto* images = new wxImageList(16, 16, true);
+        for (auto art : {wxART_FOLDER, wxART_FOLDER_OPEN, wxART_NORMAL_FILE})
+            images->Add(wxArtProvider::GetBitmap(art, wxART_OTHER, wxSize(16, 16)));
+        records->AssignImageList(images);
+        records->SetToolTip("Expand a library to browse blocks. Press Enter or double-click to place.");
+        records->Bind(wxEVT_TREE_SEL_CHANGED, &Browser::on_selection, this);
+        records->Bind(wxEVT_TREE_ITEM_ACTIVATED, &Browser::on_activate, this);
+        parent->Bind(wxEVT_CHAR_HOOK, [filter = search, list = records](wxKeyEvent& event) {
+            if (filter && event.GetModifiers() == wxMOD_CMD && event.GetKeyCode() == 'F') {
+                filter->SetFocus();
+                filter->SelectAll();
+            } else if (filter && list && list->GetCount() && event.GetKeyCode() == WXK_DOWN &&
+                       !event.HasAnyModifiers() && filter->HasFocus()) {
+                list->SetFocus();
+            } else {
+                event.Skip();
+            }
         });
         records->SetMinSize(parent->FromDIP(wxSize(120, 55)));
-        body->Add(records.get(), 2, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+        left->Add(records.get(), 1, wxEXPAND);
         summary = new CatalogDetails(parent);
-        preview = std::make_unique<Preview>(host, frame, token, parent, body, summary.get(), gap);
+        preview = std::make_unique<Preview>(host, frame, token, parent, right, summary.get(), gap);
 
         auto* assets = new wxBoxSizer(wxHORIZONTAL);
         variants = new wxChoice(parent, wxID_ANY);
@@ -192,7 +255,7 @@ struct Browser final
             send("preview-implementation", std::to_string(choice->GetSelection()));
         });
         open->SetMinSize(parent->FromDIP(wxSize(132, 31)));
-        body->Add(assets, 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        right->Add(assets, 0, wxEXPAND | wxTOP, gap);
         auto* circuits = assets;
         assets = new wxBoxSizer(wxHORIZONTAL);
         layouts = new wxChoice(parent, wxID_ANY);
@@ -206,7 +269,7 @@ struct Browser final
                 send("layout", std::to_string(choice->GetSelection()));
         });
 
-        body->Add(assets, 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        right->Add(assets, 0, wxEXPAND | wxTOP, gap);
         board->SetMinSize(parent->FromDIP(wxSize(100, 31)));
         preview->bind(variants.get(), layouts.get(), circuits, assets);
 
@@ -224,6 +287,7 @@ struct Browser final
         manage->separator();
         manage->add("publish", "Publish…");
         actions->Add(manage.get(), 0, wxALIGN_CENTER_VERTICAL);
+        button(actions, "Create block…", "Create from the current sheet or selection", [send] { send("create-block", ""); });
         actions->AddStretchSpacer();
         place = button(actions, "Place block", "Register the facade and place it in Eeschema", [send] {
             send("place", "");
@@ -232,8 +296,25 @@ struct Browser final
         place->SetMinSize(parent->FromDIP(wxSize(112, 31)));
 
         parent->SetSizer(body);
-        parent->SetMinSize(parent->FromDIP(wxSize(300, 420)));
+        parent->SetMinSize(parent->FromDIP(wxSize(590, 420)));
         parent->Layout();
+    }
+
+    void on_selection(wxTreeEvent& event)
+    {
+        if (updating || !records || !event.GetItem().IsOk() || event.GetItem() != records->GetSelection())
+            return;
+        auto* data = static_cast<BlockRow*>(records->GetItemData(event.GetItem()));
+        dispatch("select", std::to_string(data ? data->index : -1));
+    }
+
+    void on_activate(wxTreeEvent& event)
+    {
+        if (records && event.GetItem().IsOk() && event.GetItem() == records->GetSelection() &&
+            records->GetItemData(event.GetItem()) && place && place->IsEnabled())
+            dispatch("place", "");
+        else
+            event.Skip();
     }
 
     /** @brief Whether the KUA-owned panel still has a live native window. */
@@ -254,10 +335,39 @@ struct Browser final
     }
 
     /** @brief Replace the visible block rows and apply the Python-selected row index. */
-    void results(const Strings& labels, int index)
+    void results(const Strings& labels, int index, const Strings& roots, const std::vector<int>& groups)
     {
-        if (auto* control = records.get())
-            fill(*control, labels, index);
+        if (!records || labels.size() != groups.size())
+            return;
+        wxWindowUpdateLocker lock(records.get());
+        updating = true;
+        records->DeleteAllItems();
+        const auto top = records->AddRoot("Libraries");
+        std::vector<wxTreeItemId> folders;
+        for (const auto& root : roots) {
+            const auto folder = records->AppendItem(top, wxString::FromUTF8(root), 0);
+            records->SetItemBold(folder);
+            records->SetItemImage(folder, 1, wxTreeItemIcon_Expanded);
+            folders.push_back(folder);
+        }
+        wxTreeItemId target;
+        for (size_t i = 0; i < labels.size(); ++i) {
+            if (groups[i] < 0 || static_cast<size_t>(groups[i]) >= folders.size())
+                continue;
+            const auto item = records->AppendItem(folders[groups[i]], wxString::FromUTF8(labels[i]), 2, -1,
+                                                  new BlockRow(static_cast<int>(i)));
+            if (static_cast<int>(i) == index)
+                target = item;
+        }
+        for (const auto& folder : folders)
+            records->Expand(folder);
+        if (target.IsOk()) {
+            records->SelectItem(target);
+            records->EnsureVisible(target);
+        } else {
+            records->UnselectAll();
+        }
+        updating = false;
         if (auto* count = result_count.get()) {
             const char* suffix = labels.size() == 1 ? " block" : " blocks";
             count->SetLabel(wxString::FromUTF8(std::to_string(labels.size()) + suffix));
@@ -860,10 +970,13 @@ void show_selection_properties(const KUA_HostApi* host, kua::editor_frame_handle
 class Editor final : public wxEvtHandler
 {
     wxTimer timer{this};
+    std::unique_ptr<SymbolIntegration> integration;
     std::unique_ptr<Results> activity = std::make_unique<Results>();
     kua::properties_slot<InstancePanel> block;
     wxWeakRef<wxFrame> frame;
     wxWeakRef<wxWindow> symbol_editor;
+    wxWeakRef<wxMenu> symbol_menu;
+    uint64_t symbol_token{};
     std::vector<Command> menu_commands;
     std::map<std::string, int> command_ids;
     int selection_count = 0;
@@ -910,12 +1023,16 @@ class Editor final : public wxEvtHandler
         panel->SetName("kicad.blocks.library");
         panel->SetLabel("Functional Block Library");
 
-        const auto preferred = owner->FromDIP(wxSize(460, 560));
-        const auto minimum = owner->FromDIP(wxSize(300, 420));
+        const auto minimum = owner->FromDIP(wxSize(590, 420));
+        auto preferred = owner->FromDIP(wxSize(1000, 675));
+        const int display = wxDisplay::GetFromWindow(owner);
+        const auto area = wxDisplay(display == wxNOT_FOUND ? 0u : static_cast<unsigned>(display)).GetClientArea();
+        preferred.x = std::max(minimum.x, std::min(preferred.x, area.width - 32));
+        preferred.y = std::max(minimum.y, std::min(preferred.y, area.height - 70));
         KUA_AuiPaneOptions options{};
         options.name = "kicad_blocks.functional_block_library";
         options.caption = "Functional Block Library";
-        options.direction = KUA_AUI_LEFT;
+        options.direction = KUA_AUI_FLOATING;
         options.layer = 0;
         options.row = 0;
         options.position = 0;
@@ -933,6 +1050,9 @@ class Editor final : public wxEvtHandler
             throw std::runtime_error("KiCad rejected the Blocks browser AUI pane");
         }
 
+        (void)docking.set_floating_geometry(*manager, *panel_handle,
+            area.x + (area.width - preferred.x) / 2, area.y + (area.height - preferred.y) / 2,
+            preferred.x, preferred.y);
         auto cleanup = [&] {
             detach_and_destroy_panel(docking, windows, *manager, *panel_handle);
         };
@@ -977,6 +1097,8 @@ class Editor final : public wxEvtHandler
 
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) { send("tick", ""); });
         menu_commands = commands;
+        if (host == schematic_host && schematic_ui)
+            integration = std::make_unique<SymbolIntegration>(host, editor_frame, send);
         if (!ensure_menu())
             throw std::runtime_error("Cannot attach Blocks menu");
         frame->Bind(wxEVT_IDLE, &Editor::on_idle, this);
@@ -1000,8 +1122,44 @@ class Editor final : public wxEvtHandler
     void on_idle(wxIdleEvent& event)
     {
         event.Skip();
-        if (frame && !frame->IsBeingDeleted())
+        if (frame && !frame->IsBeingDeleted()) {
             ensure_menu();
+            ensure_symbol_menu();
+            if (integration)
+                integration->menus();
+        }
+    }
+
+    void ensure_symbol_menu()
+    {
+        if (!has_schematic_tools() || !symbol_editor_open())
+            return;
+        auto* player = wxDynamicCast(symbol_editor.get(), wxFrame);
+        auto* bar = player ? player->GetMenuBar() : nullptr;
+        if (!bar || (symbol_menu && symbol_menu->GetMenuBar() == bar) || bar->FindMenu("Blocks") != wxNOT_FOUND)
+            return;
+        auto group = std::make_unique<wxMenu>();
+        auto add = [&](const char* command, const char* label, const char* help) {
+            const int id = group->Append(wxID_ANY, wxString::FromUTF8(label), wxString::FromUTF8(help))->GetId();
+            group->Bind(wxEVT_MENU, [emit = send, command](wxCommandEvent&) { emit(command, ""); }, id);
+        };
+        add("save-project-symbol", "Save project library and review facade…",
+            "Save all edits in this project library, then review the active block for publication");
+        add("revert-project-symbol", "Revert project facade…", "Discard unsaved edits to this block symbol");
+        if (bar->Append(group.get(), "&Blocks"))
+            symbol_menu = group.release();
+    }
+
+    void remove_symbol_menu()
+    {
+        auto* bar = symbol_menu ? symbol_menu->GetMenuBar() : nullptr;
+        for (size_t i = 0; bar && i < bar->GetMenuCount(); ++i) {
+            if (bar->GetMenu(i) == symbol_menu.get()) {
+                delete bar->Remove(i);
+                break;
+            }
+        }
+        symbol_menu = nullptr;
     }
 
     bool ensure_menu()
@@ -1064,6 +1222,9 @@ class Editor final : public wxEvtHandler
     void close()
     {
         timer.Stop();
+        integration.reset();
+        remove_symbol_menu();
+        symbol_editor = nullptr;
         if (frame)
             frame->Unbind(wxEVT_IDLE, &Editor::on_idle, this);
         activity.reset();
@@ -1118,6 +1279,8 @@ class Editor final : public wxEvtHandler
             docking.update(browser_manager) != kua::aui_operation_result::applied)
             throw std::runtime_error("KiCad could not show the Blocks browser pane");
 
+        if (auto* top = wxGetTopLevelParent(browser->panel.get()))
+            top->Raise();
         browser->focus_search();
         return browser->search_text();
     }
@@ -1231,10 +1394,10 @@ class Editor final : public wxEvtHandler
     }
 
     /** @brief Replace visible rows with the Python service's filtered result snapshot. */
-    void results(const Strings& labels, int index)
+    void results(const Strings& labels, int index, const Strings& roots, const std::vector<int>& groups)
     {
         if (browser)
-            browser->results(labels, index);
+            browser->results(labels, index, roots, groups);
     }
 
     /** @brief Replace the detail text and available implementation/layout choices. */
@@ -1273,8 +1436,57 @@ class Editor final : public wxEvtHandler
         const auto token = kua::editor_client(host, editor_frame).open_library_symbol(library, name, catalog);
         if (!token)
             return false;
-        symbol_editor = kua::borrowed_wx_window(host, token->value()).get();
+        auto* window = kua::borrowed_wx_window(host, token->value()).get();
+        if (window != symbol_editor.get())
+            remove_symbol_menu();
+        symbol_editor = window;
+        symbol_token = token->value();
+        ensure_symbol_menu();
         return symbol_editor.get() != nullptr;
+    }
+
+    bool has_schematic_tools() const
+    {
+        return frame && host == schematic_host && schematic_tools;
+    }
+
+    std::string document_uuid() const
+    {
+        return kua::editor_client(host, editor_frame).document_uuid().value_or("");
+    }
+
+    bool place_symbol(const std::string& root, const std::string& sheet, const std::string& library,
+                      const std::string& name, const std::string& catalog)
+    {
+        if (!has_schematic_tools() || schematic_tools->place_symbol(
+                editor_frame.value(), root.c_str(), sheet.c_str(), library.c_str(), name.c_str(), catalog.c_str()) != 1)
+            return false;
+        if (browser && browser->alive() && wxGetTopLevelParent(browser->panel.get()) != frame.get()) {
+            const kua::aui_client docking(host);
+            (void)docking.show_pane(browser_manager, browser_panel_handle, false);
+            (void)docking.update(browser_manager);
+            frame->Raise();
+        }
+        return true;
+    }
+
+    int select_symbol_at(double x, double y)
+    {
+        if (!has_schematic_tools())
+            return -1;
+        const auto scope = kua::editor_client(host, editor_frame).active_scope();
+        return scope ? schematic_tools->select_symbol_at(editor_frame.value(), scope->document_uuid.c_str(),
+                                                         scope->sheet_path.c_str(), x, y) : -1;
+    }
+
+    int symbol_action(const std::string& library, const std::string& name, const std::string& catalog,
+                      const std::string& command)
+    {
+        if (!has_schematic_tools() || !symbol_editor_open())
+            return 0;
+        const int op = command == "save" ? KUA_SYMBOL_SAVE_LIBRARY :
+                       command == "revert" ? KUA_SYMBOL_REVERT : KUA_SYMBOL_QUERY;
+        return schematic_tools->symbol_editor(symbol_token, library.c_str(), name.c_str(), catalog.c_str(), op);
     }
 
     bool symbol_editor_open() const
@@ -1486,6 +1698,11 @@ void kua_bind_plugin(py::module_& module)
 {
     py::class_<Editor>(module, "Editor")
         .def(py::init<const py::function&, const std::vector<Command>&>())
+        .def("has_schematic_tools", &Editor::has_schematic_tools)
+        .def("document_uuid", &Editor::document_uuid)
+        .def("place_symbol", &Editor::place_symbol)
+        .def("select_symbol_at", &Editor::select_symbol_at)
+        .def("symbol_action", &Editor::symbol_action)
         .def("edit_symbol", &Editor::edit_symbol)
         .def("symbol_editor_open", &Editor::symbol_editor_open)
         .def("show_browser", &Editor::show_browser)

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_SOURCE = ROOT / "plugin" / "kicad-blocks"
 sys.path.insert(0, str(PLUGIN_SOURCE))
 
-from kicad_blocks import plugin, properties  # noqa: I001
+from kicad_blocks import properties  # noqa: I001
 
 from native import ipc_worker
 
@@ -54,8 +54,11 @@ def _python_source(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
 
-def test_kua_entrypoint_does_not_import_or_construct_tk_ui():
-    tree = _python_source(ROOT / "native" / "extension.py")
+@pytest.mark.parametrize("path", [
+    *PLUGIN_SOURCE.rglob("*.py"), *(ROOT / "native").rglob("*.py"), *(ROOT / "scripts").glob("*.py")
+], ids=lambda path: path.name)
+def test_no_python_ui_in_any_runtime_or_installer(path):
+    tree = _python_source(path)
     imports = set()
     calls = set()
 
@@ -137,11 +140,7 @@ class _NoopInspector:
 def test_editor_lifecycle_entrypoint_runs_without_loading_tk(
     monkeypatch, editor_kind
 ):
-    monkeypatch.setattr(
-        plugin,
-        "_load_tkinter",
-        lambda: pytest.fail("KUA native editor lifecycle attempted to load Tk"),
-    )
+    monkeypatch.setitem(sys.modules, "tkinter", None)
     monkeypatch.setattr(properties, "Inspector", _NoopInspector)
     editor = Mock()
     editor.kind.return_value = editor_kind
@@ -174,11 +173,7 @@ def test_worker_failure_reports_to_stderr_without_opening_tk(monkeypatch, capsys
         raise RuntimeError("stale editor identity")
 
     monkeypatch.setattr(ipc_worker, "run", fail)
-    monkeypatch.setattr(
-        plugin,
-        "_load_tkinter",
-        lambda: pytest.fail("IPC worker failure attempted to load Tk"),
-    )
+    monkeypatch.setitem(sys.modules, "tkinter", None)
 
     assert ipc_worker.main(["create-block"]) == 1
     captured = capsys.readouterr()
