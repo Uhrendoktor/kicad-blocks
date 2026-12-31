@@ -380,3 +380,20 @@ def test_review_shows_both_pin_definitions_and_only_updates_after_acceptance(con
         request = json.loads((followup / "request.json").read_text())
         assert request["action"] == "update" and request["review"] == "checked"
     inspector.close()
+
+
+@pytest.mark.parametrize("second_id", ["x2", "x1"])
+def test_isolated_update_rejects_shared_definition_and_repeated_sheet(second_id):
+    definition = SimpleNamespace(id=SimpleNamespace(library="KBlocks", name="Stage"))
+    item = SimpleNamespace(definition=definition, reference="X1", id="x1")
+    other = SimpleNamespace(definition=definition, reference="X2", id=second_id)
+    schematic = Mock()
+    schematic.iter_sheets.return_value = ["/root/a", "/root/b"]
+    schematic.for_sheet.side_effect = [
+        SimpleNamespace(get_symbols=lambda: [item]), SimpleNamespace(get_symbols=lambda: [other])
+    ]
+    client = Mock()
+    with pytest.raises(ValueError, match=r"Cannot isolate.*X1, X2"):
+        instance_service._review_update(client, schematic, item)
+    client.get_library_symbol.assert_not_called()
+    schematic.begin_commit.assert_not_called()

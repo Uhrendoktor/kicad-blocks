@@ -138,6 +138,32 @@ def main() -> None:
             )
             schematic.save()
 
+            # Check two library placements before making any local changes.
+            # KiCad can disambiguate their embedded IDs. Only a genuinely
+            # shared ID must be refused as an isolated update.
+            other = schematic.place_symbol_from_library(
+                f"{nickname}:{symbol_name}", Vector2.from_xy_mm(162, 100), reference="X2"
+            )
+            schematic.save()
+            pair = {item.reference: item for item in schematic.get_symbols()}
+            if set(pair) != {"X1", "X2"}:
+                raise AssertionError(f"Unexpected placed symbols {list(pair)}")
+            first, second = pair["X1"].definition.id, pair["X2"].definition.id
+            if (first.library, first.name) == (second.library, second.name):
+                try:
+                    properties._review_update(kicad, schematic, pair["X1"])
+                except ValueError as exc:
+                    if "Cannot isolate" not in str(exc):
+                        raise
+                else:
+                    raise AssertionError("Offered an isolated update for a shared embedded definition.")
+                print("Verified refusal to update a definition shared by X1 and X2.")
+            else:
+                print("Distinct embedded definitions", first.name, second.name)
+            schematic.remove_items([other])
+            schematic.save()
+            instance = next(iter(schematic.get_symbols()))
+
             # Parameter defaults are normal KiCad symbol custom fields, so
             # instance values can be edited without replacing the facade ID.
             instance_fields = {field.name: field for field in instance.user_fields}
@@ -273,22 +299,6 @@ def main() -> None:
                         or {f.name: f.text.value for f in instance.user_fields} != original_fields):
                     raise AssertionError("The reviewed update lost instance identity, pin IDs or fields.")
             print("Verified selected facade review, update and restoration through real schematic IPC.")
-
-            # Use two identical definitions. KiCad can rename a conflicting
-            # definition when a later placement changes the pin topology.
-            other = schematic.place_symbol_from_library(
-                f"{nickname}:{symbol_name}", Vector2.from_xy_mm(162, 100), reference="X2"
-            )
-            try:
-                properties._review_update(kicad, schematic, instance)
-            except ValueError as exc:
-                if "Cannot isolate" not in str(exc):
-                    raise
-            else:
-                raise AssertionError("Offered an isolated update for a shared embedded definition.")
-            schematic.remove_items([other])
-            schematic.save()
-            instance = next(iter(schematic.get_symbols()))
 
             original_instance_id = str(instance.id)
             selection = SimpleNamespace(get_selection=lambda: [instance])
