@@ -129,23 +129,45 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
         } else {
             return Event_Skip;
         }
-        if (!menu || menu->GetParent() || menu->IsAttached() || !menu->GetWindow() ||
-            wxGetTopLevelParent(menu->GetWindow()) != frame.get() || context.front().owner.get() == menu)
+        if (!owns_popup(menu))
             return Event_Skip;
-        // Each update pass visits the Properties command once. A menu
-        // can acquire more items between passes, so recheck its contents.
         if (event.GetEventType() == wxEVT_UPDATE_UI) {
+            // Each update pass visits the Properties command once.
             auto* properties = popup_anchor(menu, context.front());
             if (!properties || properties->GetId() != event.GetId())
                 return Event_Skip;
+        } else {
+            // ACTION_MENU::OnMenuEvent can rebuild a dirty CONDITIONAL_MENU
+            // after the wx event filters have returned. Reconcile only the
+            // still-open copy, without retaining its owner or item pointers.
+            CallAfter([this, live = wxWeakRef<wxMenu>(menu)] {
+                if (owns_popup(live.get()))
+                    populate_popup(live.get());
+            });
         }
+        populate_popup(menu);
+        return Event_Skip;
+    }
+
+    bool owns_popup(wxMenu* menu) const
+    {
+        return frame && menu && !menu->GetParent() && !menu->IsAttached() && menu->GetWindow() &&
+               wxGetTopLevelParent(menu->GetWindow()) == frame.get();
+    }
+
+    void populate_popup(wxMenu* menu)
+    {
+        if (std::all_of(context.begin(), context.end(), [menu](const Entry& entry) {
+                return entry.owner.get() == menu && menu->FindItem(entry.id);
+            }))
+            return;
         // Match only the single-symbol popup. Leave KiCad's tools, shortcut
         // handling, disambiguation and all other context menus untouched.
         std::vector<wxMenuItem*> anchors;
         for (const auto& entry : context) {
             auto* anchor = popup_anchor(menu, entry);
             if (!anchor)
-                return Event_Skip;
+                return;
             anchors.push_back(anchor);
         }
         for (auto& entry : context)
@@ -154,7 +176,6 @@ class EditorMenus final : public wxEvtHandler, public wxEventFilter
         if (target)
             for (size_t i = 0; i < context.size(); ++i)
                 insert(context[i], menu, anchors[i], true);
-        return Event_Skip;
     }
 
     void invoke(wxCommandEvent& event)

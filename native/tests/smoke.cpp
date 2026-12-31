@@ -986,6 +986,10 @@ void probe(const char* path)
         open_popup();
         check(popup.GetMenuItemCount() == 6 && popup.FindItemByPosition(1)->GetItemLabelText() == configure,
               "Missing or duplicate symbol context commands");
+        // Simulate KiCad rebuilding a dirty menu inside its open handler.
+        for (size_t i : {5u, 3u, 1u})
+            popup.Destroy(popup.FindItemByPosition(i));
+        wait_for([&] { return popup.GetMenuItemCount() == 6; }, "Commands lost when the popup was rebuilt");
         popup.SetInvokingWindow(nullptr);
     }
     auto* block = find("kicad.blocks.instance");

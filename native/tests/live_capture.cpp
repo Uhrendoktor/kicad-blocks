@@ -168,20 +168,18 @@ class Driver final : public wxTimer, public wxEventFilter
 
     int FilterEvent(wxEvent& event) override
     {
-        if (view != -3 || popup)
+        // A dirty KiCad menu can discard its initial item list on open.
+        // Check the final contents on dismissal, after the screenshot.
+        if (view != -3 || event.GetEventType() != wxEVT_MENU_CLOSE)
             return Event_Skip;
-        wxMenu* menu = nullptr;
-        if (event.GetEventType() == wxEVT_MENU_OPEN || event.GetEventType() == wxEVT_MENU_CLOSE)
-            menu = static_cast<wxMenuEvent&>(event).GetMenu();
-        else if (event.GetEventType() == wxEVT_UPDATE_UI)
-            menu = wxDynamicCast(event.GetEventObject(), wxMenu);
+        auto* menu = static_cast<wxMenuEvent&>(event).GetMenu();
         if (menu && !menu->GetParent() && !menu->IsAttached() && menu->GetWindow() == frame.get()) {
             popup = menu->FindItem(wxString::FromUTF8("Configure Block…")) != wxNOT_FOUND &&
                     menu->FindItem("Edit Block Implementation") != wxNOT_FOUND &&
                     menu->FindItem(wxString::FromUTF8("Update Block from Project Library…")) != wxNOT_FOUND;
             if (popup)
                 log("Single-symbol popup contains Configure, Edit Implementation and Update");
-            else if (event.GetEventType() == wxEVT_MENU_OPEN) {
+            else {
                 std::fprintf(stderr, "[blocks-live] Popup has %zu items, selection %d\n",
                              menu->GetMenuItemCount(), int(editor.selection_count().value_or(0)));
                 for (auto* item : menu->GetMenuItems())
