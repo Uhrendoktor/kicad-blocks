@@ -20,6 +20,7 @@ from kicad_blocks.editor_actions import (
     LIBRARY_NICKNAME,
     _refresh_placed_facade_instances,
     _register_block,
+    _reload_symbol_library,
     make_selected_local,
     sync_selected_local,
 )
@@ -241,6 +242,38 @@ def main() -> None:
             ):
                 raise AssertionError("Placed facade has the wrong KiCad library identifier.")
 
+            # Exercise the separate review and update IPC requests reached
+            # from E and Tools. A review alone must not change the symbol.
+            source = project_catalog.read_text(encoding="utf-8")
+            original_pins = {str(pin.number): str(pin.id) for pin in instance.definition.pins}
+            original_fields = {f.name: f.text.value for f in instance.user_fields}
+            for previous, proposed in (("GND", "RETURN"), ("RETURN", "GND")):
+                project_catalog.write_text(source.replace('(name "GND"', f'(name "{proposed}"'), encoding="utf-8")
+                if not _reload_symbol_library(kicad, nickname):
+                    raise AssertionError("Could not reload the disposable project catalog.")
+                model = properties.snapshot(
+                    block, instance.reference, ((f.name, f.text.value) for f in instance.user_fields)
+                )
+                review = properties.execute(kicad, schematic, instance, {
+                    "action": "review", "identity": model["identity"],
+                })
+                if not any(old.startswith(previous + " ·") and new.startswith(proposed + " ·")
+                           for _, old, new in review["pins"]):
+                    raise AssertionError(f"Incorrect update review {review['pins']}")
+                instance = next(iter(schematic.get_symbols()))
+                if previous not in {pin.name for pin in instance.definition.pins}:
+                    raise AssertionError("The review mutated the embedded symbol.")
+                properties.execute(kicad, schematic, instance, {
+                    "action": "update", "identity": model["identity"], "review": review["review"],
+                })
+                instance = next(iter(schematic.get_symbols()))
+                if (str(instance.id) != original_configured_id or instance.reference != "X1"
+                        or {str(pin.number): str(pin.id) for pin in instance.definition.pins} != original_pins
+                        or proposed not in {pin.name for pin in instance.definition.pins}
+                        or {f.name: f.text.value for f in instance.user_fields} != original_fields):
+                    raise AssertionError("The reviewed update lost instance identity, pin IDs or fields.")
+            print("Verified selected facade review, update and restoration through real schematic IPC.")
+
             original_instance_id = str(instance.id)
             selection = SimpleNamespace(get_selection=lambda: [instance])
             local_path = make_selected_local(
@@ -445,6 +478,13 @@ def main() -> None:
             )
             if {pin.name for pin in new_instance.definition.pins} != library_pin_names:
                 raise AssertionError("A new parent placement did not use the updated facade pins.")
+            try:
+                properties._review_update(kicad, schematic, new_instance)
+            except ValueError as exc:
+                if "Cannot isolate" not in str(exc):
+                    raise
+            else:
+                raise AssertionError("Offered an isolated update for a shared embedded definition.")
             schematic.save()
             print(
                 "KiCad IPC confirmed: compatible pin rename refreshed X1; "

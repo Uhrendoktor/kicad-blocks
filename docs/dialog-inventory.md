@@ -17,8 +17,7 @@ Generated from Python call sites and the C++ binding catalog. These locations id
 | confirm | Approve a change | extension.py · _symbol_command | 914 |
 | confirm | Approve a change | extension.py · on_command | 1615 |
 | confirm | Approve a change | extension.py · on_command | 1672 |
-| confirm | Approve a change | properties.py · command | 353 |
-| confirm | Approve a change | properties.py · tick | 289 |
+| confirm | Approve a change | properties.py · command | 357 |
 | directory_dialog | Select a folder | extension.py · _manage_library_add | 1283 |
 | directory_dialog | Select a folder | extension.py · _manage_library_change | 1348 |
 | directory_dialog | Select a folder | extension.py · _manage_library_create | 1294 |
@@ -47,7 +46,7 @@ Generated from Python call sites and the C++ binding catalog. These locations id
 | manage | Choose an action and record | extension.py · _manage_profiles | 475 |
 | output | Choose a report destination | extension.py · _catalog_report | 1531 |
 | output | Choose a report destination | extension.py · on_command | 1593 |
-| output | Choose a report destination | properties.py · command | 346 |
+| output | Choose a report destination | properties.py · command | 350 |
 | prompt | Enter a value | extension.py · _manage_implementations | 1187 |
 | prompt | Enter a value | extension.py · _manage_library_create | 1297 |
 | report | Read an operation result | extension.py · _launch | 1765 |

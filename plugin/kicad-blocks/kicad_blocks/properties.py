@@ -283,10 +283,14 @@ class Inspector:
                 self._start("synchronize-local-copy", review=result["sync_review"])
         elif "review" in result and self.model:
             self.ui.state("", False, False)
-            prompt = (f"Update {self.model['title']} from the project catalog?\n\n"
-                      "Keep placement, wiring and custom fields. Replace the embedded facade.\n\n"
-                      + "\n".join(result["pins"]))
-            if self.ui.confirm(prompt) and self.current == key:
+            model = self.model
+            approved = self.ui.review(
+                "Update Block from Project Library",
+                f"{model['title']} · Replace the embedded facade and save the schematic. "
+                "Keep placement, wiring and custom fields.",
+                ["Pin", "Placed symbol", "Project library"], result["pins"], "Update",
+            )
+            if approved and self.current == key and self.model is model:
                 self._start("update", review=result["review"])
         elif self.model:
             self.ui.state(result.get("message", ""), False, False)

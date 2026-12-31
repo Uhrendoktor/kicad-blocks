@@ -359,3 +359,24 @@ def test_inspector_defaults_stage_parameters_and_keep_schematic_and_board():
     assert inspector.current not in inspector.drafts
     assert ui.render.call_args.args[2] == model["values"]
     launch.assert_not_called()
+
+@pytest.mark.parametrize("confirm", [False, True])
+def test_review_shows_both_pin_definitions_and_only_updates_after_acceptance(confirm):
+    key = ("/project/design.kicad_sch", "/root", "symbol-uuid", "document-uuid")
+    ui, launch = Mock(), Mock()
+    inspector = Inspector(ui, launch)
+    inspector.current = key
+    inspector.model = _model("original")
+    inspector.command("review", "")
+    directory = Path(launch.call_args.args[0][-1])
+    rows = [["1", "GND · input", "RETURN · passive"]]
+    (directory / "reply.json").write_text(json.dumps({"review": "checked", "pins": rows}))
+    ui.review.return_value = confirm
+    inspector.tick(_editor_for(key))
+    assert ui.review.call_args.args[2:] == (["Pin", "Placed symbol", "Project library"], rows, "Update")
+    assert launch.call_count == (2 if confirm else 1)
+    if confirm:
+        followup = Path(launch.call_args.args[0][-1])
+        request = json.loads((followup / "request.json").read_text())
+        assert request["action"] == "update" and request["review"] == "checked"
+    inspector.close()
