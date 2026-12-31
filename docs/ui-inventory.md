@@ -5,7 +5,7 @@ Generated from the screen catalog. See the [gallery](visual-evidence.md) for lig
 | Surface | Task | Implementation | Standalone capture |
 | --- | --- | --- | --- |
 | Library browser | Search libraries, expand folders and place a block | [browser.cpp](../native/browser.cpp) | native-browser |
-| Preview tabs | Inspect a facade, circuit or board and switch sources | [preview.hpp](../native/preview.hpp) | — |
+| Preview tabs | Inspect a facade, circuit or board and open its native editor | [preview.hpp](../native/preview.hpp) | — |
 | Block details | Read declarations, pins, profiles, paths and selection | [catalog_details.hpp](../native/catalog_details.hpp) | details |
 | Block picker | Choose a record from Library tools | [browser.cpp](../native/browser.cpp) | picker |
 | Registered libraries | Register folders, change the default and inspect counts | [browser.cpp](../native/browser.cpp) | libraries |
@@ -16,8 +16,8 @@ Generated from the screen catalog. See the [gallery](visual-evidence.md) for lig
 | Parameters | Edit typed defaults and declarations | [extension.py](../native/extension.py) | parameters |
 | Profiles | Bind parameter, implementation and layout overrides | [extension.py](../native/extension.py) | profiles |
 | PCB layouts | Create, import, assign or open boards | [browser.cpp](../native/browser.cpp) | layouts |
-| Create Block | Review the source, destination and pins | [extension.py](../native/extension.py) | — |
-| Facade geometry | Adjust pin location, length and angle | [extension.py](../native/extension.py) | — |
+| Create Block | Review the circuit and open the new facade in Symbol Editor | [extension.py](../native/extension.py) | — |
+| Facade pin table | Adjust pin location, length and angle | [extension.py](../native/extension.py) | — |
 | PCB import | Review board copy, ports and transforms | [extension.py](../native/extension.py) | — |
 | PCB Editor | Move an imported group with native placement | [extension.py](../native/extension.py) | — |
 | Operation results | Inspect reports and errors | [dialogs.hpp](../native/dialogs.hpp) | — |

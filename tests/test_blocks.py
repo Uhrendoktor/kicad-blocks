@@ -1128,3 +1128,29 @@ class BlockRepositoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_unpublished_symbol_editor_artwork_survives_catalog_rebuild(tmp_path):
+    from kicad_blocks.sexpr import _all, _direct, _dump, parse_sexpr
+
+    root, project = tmp_path / "library", tmp_path / "project"
+    first = create_block(root, "First", parse_pins("VIN:input, VOUT:output"))
+    catalog = build_project_symbol_catalog(project, [root])
+    library = parse_sexpr(catalog.read_text())
+    symbol = _direct(library, "symbol")
+    unit = next(unit for unit in _all(symbol, "symbol") if _all(unit, "pin"))
+    _direct(_direct(unit, "pin"), "at")[1] = "-12.7"
+    unit.append(parse_sexpr("(arc (start 0 0) (mid 1 1) (end 2 0) (stroke (width 0.2) (type default)) (fill (type none)))"))
+    unit.append(parse_sexpr("(polyline (pts (xy 0 0) (xy 3 0)) (stroke (width 0.2) (type default)) (fill (type none)))"))
+    catalog.write_text(_dump(library))
+    other = create_block(root, "Second", parse_pins("GND:passive"))
+    build_project_symbol_catalog(project, [root])
+    saved = {node[1]: node for node in _all(parse_sexpr(catalog.read_text()), "symbol")}
+    assert other.manifest["symbol_name"] in saved
+    assert saved[first.manifest["symbol_name"]] == symbol
+    assert "(arc " not in first.symbol_library.read_text()
+    assert import_project_catalog_facade_edit(first, catalog)
+    refresh_library_block(first)
+    build_project_symbol_catalog(project, [root])
+    published = parse_sexpr((first.path / first.manifest["symbol_file"]).read_text())
+    assert _direct(published, "symbol") == symbol

@@ -1144,13 +1144,18 @@ def test_open_project_symbol_from_browser_without_placing(monkeypatch, tmp_path)
     browser["_poll_workers"]()
     ui.error.assert_not_called()
     ui.edit_symbol.assert_called_once_with(plugin.LIBRARY_NICKNAME, args[7], str(catalog))
+    # A registered symbol opens without another confirmation or IPC request.
+    command("edit-facade")
+    assert ui.edit_symbol.call_count == 2
+    native.launch_worker.assert_called_once()
+    (tmp_path / "sym-lib-table").unlink()
     command("catalog-symbol")
     (args,) = native.launch_worker.call_args.args
     worker._write_worker_result(Path(args[-1]), {"ok": True, **result})
     sys.modules["kua"].current_editor.path = lambda: "different.kicad_sch"
     browser["_poll_workers"]()
     assert "project or sheet changed" in ui.error.call_args.args[0]
-    assert ui.edit_symbol.call_count == 1
+    assert ui.edit_symbol.call_count == 2
     browser["on_editor_reset"]()
 
 
@@ -1198,8 +1203,8 @@ def test_native_facade_geometry_edits_project_catalog_and_queues_reload(monkeypa
     ui.form.return_value = {"x": "1.27", "y": "2.54", "angle": "90", "length": "2.54"}
 
     commands = native.Editor.call_args.args[1]
-    assert any(item[0] == "edit-facade" for item in commands)
-    command("edit-facade")
+    assert any(item[0] == "edit-facade-pins" for item in commands)
+    command("edit-facade-pins")
 
     rows, _digest = plugin._facade_pin_geometry_rows(
         catalog, block.manifest["symbol_name"]
@@ -1233,7 +1238,7 @@ def test_native_facade_geometry_rejects_external_catalog_change(monkeypatch, tmp
     before_rows, _before_hash = plugin._facade_pin_geometry_rows(
         catalog, block.manifest["symbol_name"]
     )
-    command("edit-facade")
+    command("edit-facade-pins")
     after_rows, _after_hash = plugin._facade_pin_geometry_rows(
         catalog, block.manifest["symbol_name"]
     )
@@ -2046,5 +2051,70 @@ def test_editor_and_symbol_dialog_commands_recheck_the_active_occurrence(monkeyp
     command("symbol-properties", "review")
     assert ui.error.call_count == 2
     assert inspector.command.call_count == 3
+    native.launch_worker.assert_not_called()
+    browser["on_editor_reset"]()
+
+
+@pytest.mark.parametrize("outcome", ["edit", "generated", "sheet", "library", "catalog", "busy"])
+def test_create_dispatch_opens_only_the_reviewed_facade(monkeypatch, tmp_path, outcome):
+    from kicad_blocks.repository import build_project_symbol_catalog
+
+    other = _make_native_profile_block(tmp_path)
+    root = other.path.parent
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, other)
+    command("create-block")
+    review = {"roots": [str(root)], "name": "Amplifier",
+              "source": {"file": "sheet.kicad_sch", "kind": "sheet", "pins": other.manifest["pins"]}}
+    ui.form.return_value = {"root": str(root), "name": "Amplifier", "description": ""}
+    ui.choose.return_value = 1 if outcome == "generated" else 0
+    reply = Path(native.launch_worker.call_args.args[0][-1])
+    reply.write_text(json.dumps({"ok": True, "create_review": review}))
+    browser["_poll_workers"]()
+    choices = ui.choose.call_args.args[2]
+    assert choices[0] == "Create and edit facade in Symbol Editor"
+    args = native.launch_worker.call_args.args[0]
+    assert json.loads(Path(args[4]).read_text())["edit_facade"] == (outcome != "generated")
+    created = create_block(root, "Amplifier", parse_pins("IN:input, OUT:output"))
+    catalog = build_project_symbol_catalog(tmp_path, [root])
+    identity = str(created.path), created.manifest["block_id"], created.manifest["revision"]
+    result = {"ok": True, "created": identity[0], "block_id": identity[1], "revision": identity[2],
+              "catalog": str(catalog)}
+    if outcome == "sheet":
+        sys.modules["kua"].current_editor.sheet_path = lambda: "/other"
+    if outcome == "library":
+        result["revision"] = "stale"
+    if outcome == "catalog":
+        catalog.write_text(catalog.read_text().replace('(name "IN"', '(name "CHANGED"'))
+    ui.edit_symbol.return_value = outcome != "busy"
+    Path(args[-1]).write_text(json.dumps(result))
+    browser["_poll_workers"]()
+    if outcome in ("edit", "busy"):
+        ui.edit_symbol.assert_called_once_with("KBlocks", created.manifest["symbol_name"], str(catalog))
+    else:
+        ui.edit_symbol.assert_not_called()
+    if outcome in ("edit", "generated"):
+        ui.error.assert_not_called()
+    else:
+        ui.error.assert_called_once()
+    assert created.path.is_dir()
+    assert native.launch_worker.call_count == 2  # no placement or publication
+    browser["on_editor_reset"]()
+
+
+def test_saved_project_artwork_updates_preview_without_publishing(monkeypatch, tmp_path):
+    record = _make_native_profile_block(tmp_path)
+    _, catalog = _project_facade_catalog(tmp_path, record)
+    (tmp_path / "sym-lib-table").touch()
+    browser, native, ui, command = _native_profile_browser(monkeypatch, tmp_path, record)
+    command("edit-facade")
+    ui.edit_symbol.assert_called_once()
+    before = record.symbol_library.read_bytes()
+    catalog.write_text(catalog.read_text().replace('(property "Value" "', '(property "Value" "Local ', 1))
+    ui.symbol_editor_open.return_value = False
+    ui.confirm.return_value = False
+    browser["_poll_symbol_editor"]()
+    assert ui.previews.call_args.args[1] == (str(catalog), record.manifest["symbol_name"], "")
+    assert ui.previews.call_args.args[-1] is True
+    assert record.symbol_library.read_bytes() == before
     native.launch_worker.assert_not_called()
     browser["on_editor_reset"]()

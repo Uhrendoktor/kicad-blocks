@@ -11,6 +11,7 @@
 #include <wx/eventfilter.h>
 #include <wx/grid.h>
 #include <wx/notebook.h>
+#include <wx/modalhook.h>
 #include <wx/listctrl.h>
 #include <wx/dynlib.h>
 #include <kicad_unstable_api/schematic_tools.h>
@@ -153,10 +154,27 @@ class SymbolCapture final : public wxTimer
     }
 };
 
+// Do not publish from the running editor. The Python side checks the saved
+// file, then publishes to a disposable library after Eeschema has closed.
+class DeferPublication final : public wxModalDialogHook
+{
+  public:
+    int Enter(wxDialog* dialog) override
+    {
+        if (dialog->GetTitle() == "KiCad Blocks") {
+            std::fprintf(stderr, "[blocks-live] Blocks prompt: %s\n", dialog->GetLabel().ToUTF8().data());
+            return wxID_NO;
+        }
+        return wxID_NONE;
+    }
+};
+
 class Driver final : public wxTimer, public wxEventFilter
 {
     wxWeakRef<wxFrame> frame;
     wxWeakRef<wxWindow> symbolPlayer;
+    DeferPublication defer;
+    uint64_t symbolToken = 0;
     bool closing = false;
     kua::editor_client editor;
     int view = -4;
@@ -176,9 +194,10 @@ class Driver final : public wxTimer, public wxEventFilter
         if (menu && !menu->GetParent() && !menu->IsAttached() && menu->GetWindow() == frame.get()) {
             popup = menu->FindItem(wxString::FromUTF8("Configure Block…")) != wxNOT_FOUND &&
                     menu->FindItem("Edit Block Implementation") != wxNOT_FOUND &&
+                    menu->FindItem("Edit Block Facade in Symbol Editor") != wxNOT_FOUND &&
                     menu->FindItem(wxString::FromUTF8("Update Block from Project Library…")) != wxNOT_FOUND;
             if (popup)
-                log("Single-symbol popup contains Configure, Edit Implementation and Update");
+                log("Single-symbol popup contains Configure, Edit Facade, Edit Implementation and Update");
             else {
                 std::fprintf(stderr, "[blocks-live] Popup has %zu items, selection %d\n",
                              menu->GetMenuItemCount(), int(editor.selection_count().value_or(0)));
@@ -246,7 +265,7 @@ class Driver final : public wxTimer, public wxEventFilter
         bool commands = true;
         for (auto [title, label] : std::initializer_list<std::pair<const char*, const char*>>{
                 {"Place", "Functional Block…"}, {"View", "Functional Block Library"}, {"Edit", "Configure Block…"},
-                {"Tools", "Edit Block Implementation"}, {"Tools", "Update Block from Project Library…"},
+                {"Tools", "Edit Block Facade in Symbol Editor"}, {"Tools", "Edit Block Implementation"}, {"Tools", "Update Block from Project Library…"},
                 {"Tools", "Create Block from Selection or Sheet…"}, {"Tools", "Generate Block BOM…"},
                 {"Inspect", "Run Block ERC…"}}) {
             auto* item = command(title, label);
@@ -286,24 +305,80 @@ class Driver final : public wxTimer, public wxEventFilter
         }
         if (!placed)
             log("Interactive placement contract failed");
+        auto* panel = wxWindow::FindWindowByName("kicad.blocks.library");
+        auto* tabs = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.preview", panel), wxNotebook);
+        auto* button = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.edit-facade", panel), wxButton);
+        if (!tabs || !button)
+            return false;
+        tabs->SetSelection(0);
+        if (!button->IsShownOnScreen() || !button->IsEnabled())
+            return false;
+        defer.Register();
+        wxCommandEvent click(wxEVT_BUTTON, button->GetId());
+        click.SetEventObject(button);
+        button->ProcessWindowEvent(click);
+        // Verify the production command created a player before obtaining
+        // the handle to that same player for the exact-target test below.
+        for (auto* top : wxTopLevelWindows) {
+            auto* candidate = wxDynamicCast(top, wxFrame);
+            if (candidate && candidate != frame.get() && candidate->IsShown() && candidate->GetMenuBar()
+                    && candidate->GetMenuBar()->FindMenu("Blocks") != wxNOT_FOUND)
+                symbolPlayer = candidate;
+        }
+        if (!symbolPlayer) {
+            log("Edit facade did not open the native Symbol Editor");
+            return false;
+        }
         const auto player = editor.open_library_symbol(library, name, file);
         if (!player) {
             log("Could not open the project facade in Symbol Editor");
             return false;
         }
         auto* window = kua::borrowed_wx_window(host, player->value()).get();
+        if (window != symbolPlayer.get())
+            return false;
+        symbolToken = player->value();
+        window->SetSize(20, 20, 1500, 940);
+        window->Raise();
         auto action = [&](int op) { return tools->symbol_editor(player->value(), library, name, file, op); };
         const int before = action(KUA_SYMBOL_QUERY);
         const int edit = before == 1 ? step(window, 4) : -1;
         const int dirty = action(KUA_SYMBOL_QUERY);
         const int wrong = tools->symbol_editor(player->value(), library, "wrong", file, KUA_SYMBOL_SAVE_LIBRARY);
-        const int saved = dirty == 2 ? action(KUA_SYMBOL_SAVE_LIBRARY) : -1;
-        std::fprintf(stderr, "[blocks-live] Symbol Editor before=%d edit=%d dirty=%d wrong=%d saved=%d\n",
-                     before, edit, dirty, wrong, saved);
-        symbolPlayer = window;
-        const bool closed = window && action(KUA_SYMBOL_QUERY) == 1 && window->Close();
-        return closed && preferences && commands && capture.commands && capture.editors && page == 1 && capture.captured && picked && placed && before == 1 &&
-               edit == 1 && dirty == 2 && wrong == 0 && saved == 1;
+        std::fprintf(stderr, "[blocks-live] Symbol Editor before=%d edit=%d dirty=%d wrong=%d\n",
+                     before, edit, dirty, wrong);
+        return preferences && commands && capture.commands && capture.editors && page == 1 && capture.captured &&
+               picked && placed && before == 1 && edit == 1 && dirty == 2 && wrong == 0;
+    }
+
+    void capture_symbol_editor()
+    {
+        const auto prefix = wxString::FromUTF8(output) + "/symbol-editor";
+        if (!waiting && symbolPlayer) {
+            symbolPlayer->Raise();
+            wxFile request(prefix + ".tmp", wxFile::write);
+            if (!bounds(request, symbolPlayer.get(), "window"))
+                ok = false;
+            request.Close();
+            wxRenameFile(prefix + ".tmp", prefix + ".txt");
+            waiting = true;
+        }
+        if (!wxFileExists(prefix + ".done") && ++attempts < 80) {
+            StartOnce(100);
+            return;
+        }
+        auto action = [&](int op) {
+            return tools->symbol_editor(symbolToken, std::getenv("BLOCKS_LIVE_LIBRARY"),
+                                        std::getenv("BLOCKS_LIVE_NAME"), std::getenv("BLOCKS_LIVE_CATALOG"), op);
+        };
+        const int saved = action(KUA_SYMBOL_QUERY) == 2 ? action(KUA_SYMBOL_SAVE_LIBRARY) : -1;
+        std::fprintf(stderr, "[blocks-live] Symbol Editor saved=%d\n", saved);
+        if (!wxFileExists(prefix + ".done") || saved != 1 || action(KUA_SYMBOL_QUERY) != 1 ||
+            !symbolPlayer || !symbolPlayer->Close())
+            ok = false;
+        closing = true;
+        attempts = 0;
+        StartOnce(800);
     }
 
     bool select(wxWindow* panel, const char* name, int index)
@@ -344,6 +419,10 @@ class Driver final : public wxTimer, public wxEventFilter
             }
             log(ok ? "PASS" : "FAIL");
             frame->Close();
+            return;
+        }
+        if (symbolToken) {
+            capture_symbol_editor();
             return;
         }
         // The first-run wizard can run a nested event loop on new CI profiles.
@@ -554,9 +633,9 @@ class Driver final : public wxTimer, public wxEventFilter
         ++view;
         if (!panel || view == static_cast<int>(names.size())) {
             ok = panel && exercise_tools() && ok;
-            closing = true;
+            closing = !symbolToken;
             attempts = 0;
-            StartOnce(800);
+            StartOnce(1300);
             return;
         }
         if (book)
