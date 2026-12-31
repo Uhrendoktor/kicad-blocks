@@ -5,13 +5,17 @@ A configuration belongs to one facade symbol instance. Changing it does not edit
 ## Configure the selected instance
 
 1. Select exactly one placed facade symbol in Eeschema.
-2. Use the **Block** tab in Properties. **Blocks → Configure selected instance** brings it into focus.
+2. Use the **Block** tab in Properties. **Edit → Configure Block…** brings it into focus. You can also press **E** and choose **KiCad Blocks → Configure this instance…**.
 3. Choose a named profile or edit the variant, parameter values, and PCB layout.
 4. Choose **Apply** to save or **Revert** to discard the draft.
 
 An asterisk on **Block** marks a draft. **Source and pins** lists the implementation, revision and connections. **Actions** opens or updates the saved instance and offers local copy and reporting commands. Use **Actions → Refresh** to read the current source again.
 
 The configuration is stored in KiCad symbol fields on that instance. You can also inspect or edit the fields through KiCad's **Symbol Properties → Fields** page.
+
+## Update the embedded symbol
+
+Choose **Tools → Update Block from Project Library…** or press **E** and choose **KiCad Blocks → Update from Project Library…**. Compare the placed pins with the project library. **Update** saves the checked replacement. Cancel to leave the definition alone. If several placements share that definition, the single-instance update stops. See [change scope](../explanation/block-concept.md#which-change-reaches-which-object) before publishing or synchronizing.
 
 ## Understand the fields
 

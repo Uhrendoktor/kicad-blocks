@@ -6,6 +6,7 @@ KiCad Blocks separates a circuit's reusable implementation from the symbol that 
 
 The KUA native extension is the sole intended user-facing integration. It separates editor ownership, application logic and document operations:
 
+- `native/editor_menus.hpp` locates KiCad actions by registered ID and adds block commands next to them. See the [workflow audit](block-concept.md).
 - `native/browser.cpp` creates the **Blocks** menu and a floating, dockable AUI browser with a library tree and native notebook pages.
 - `native/instance_panel.hpp` implements the staged selected-instance form. `native/symbol_page.hpp` extends the native Symbol Properties dialog and library menus on the matching overlay.
 - `native/extension.py` runs in the editor-scoped Python subinterpreter. It owns the filtered library-record snapshot, business-layer references and command orchestration. The native binding owns controls and the GUI-thread event loop. Only copied values, choice models and stable identifiers cross the C++/Python boundary.
@@ -22,9 +23,9 @@ See the [native workflow and migration plan](native-workflows.md) for how the br
 
 The [preview client](../../native/preview.hpp) creates KUA child windows on demand. **Facade** addresses the block's catalog and symbol directly. **Schematic** follows the implementation selector, including its default. **PCB** follows the stored board selector. **Details** uses the same catalog record and copied selection context.
 
-KiCad owns drawing and input. Each child has its own document snapshot, viewport and Fit control. Switching views keeps loaded cameras. Changing an asset, refreshing the library, filtering the record away or resetting the editor releases obsolete views. A failed load hides the old drawing and leaves an inline diagnostic. No screenshot or CLI export supplies the preview image.
+KiCad owns drawing and input. Each child has its own document snapshot and viewport. KiCad handles mouse navigation. A drag or wheel gesture suspends automatic fitting for that drawing until double-click or Home. Switching tabs preserves the view. Changing an asset, refreshing the library, filtering the record away or resetting the editor releases obsolete views. A failed load hides the old drawing and leaves an inline diagnostic. No screenshot or CLI export supplies the preview image.
 
-[Build both KIFACEs with the overlay](../getting-started.md#enable-native-previews). The wx test host exercises preview requests, layout, camera commands and teardown with a substitute API. Real GAL drawing requires validation inside the matching KiCad build.
+[Build both KIFACEs with the overlay](../getting-started.md#enable-native-previews). The wx test host exercises preview requests, layout, gesture handling and teardown with a substitute API. Real GAL drawing requires validation inside the matching KiCad build.
 
 ## Facade and implementation
 

@@ -4,7 +4,7 @@ Use this guide to turn selected circuit items or a hierarchical sheet into a lib
 
 ## Create a block from a selection or sheet
 
-Open the source schematic in Eeschema and choose one of these modes before clicking **Create Block from Selection or Sheet**:
+Open the source schematic in Eeschema and choose one of these modes before clicking **Tools → Create Block from Selection or Sheet…**:
 
 - **Circuit selection:** Select the component symbols, wires/connections, and named net labels that make up the circuit you want to reuse. Select at least one component symbol and at least one named label. Selected local, global, and hierarchical labels become facade pins; local labels use the passive electrical type by default, while typed global/hierarchical labels retain their electrical shape. Only the selected circuit items are copied into the block.
 - **Hierarchical sheet:** In the parent schematic, select exactly one hierarchical sheet symbol by itself. KiCad Blocks copies that sheet and its child schematic files; hierarchical labels on the copied root sheet define the facade pins, while child-sheet labels remain internal.
@@ -20,7 +20,7 @@ The source project is left unchanged. Open the generated block in the browser an
 
 ## Register an existing library
 
-Open **Blocks → Browse and place blocks**, then choose **Manage → Libraries…**.
+Choose **Preferences → Manage KiCad Blocks Libraries…** or open **View → Functional Block Library** and choose **Manage → Libraries…**.
 
 - Choose **Add library** to register an existing folder.
 - Choose **Create library** to create an empty folder.

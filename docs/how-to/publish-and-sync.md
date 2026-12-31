@@ -8,7 +8,7 @@ Use a shared implementation when a change should be available to every project t
 2. Choose **Schematic** below the results. Select **Default** or the variant you need.
 3. Choose **Open schematic**, edit in Eeschema and save.
 
-For an already placed block, choose **Actions → Open implementation** in Properties to follow the instance's applied configuration.
+For an already placed block, choose **Tools → Edit Block Implementation** or **Actions → Open implementation** in Properties to follow the instance's applied configuration.
 
 Choose **Manage → Implementations…** in the browser to import another schematic, choose the default or edit a variant. **Add implementation…** asks for a unique selector and a source schematic. Choose an existing selector to rename it, replace its schematic or remove the variant.
 
@@ -39,7 +39,7 @@ Publishing a shared library update does not overwrite a project's independent lo
 ## Create a project-local copy
 
 1. Select exactly one placed, library-linked facade.
-2. Run **Make selected instance local** from the instance's KiCad Blocks action.
+2. Press **E** and choose **KiCad Blocks → Manage Local Copy…**. Confirm that you want an independent copy.
 3. Open the implementation for that instance and edit the local schematic.
 
 The local implementation is stored under the project's `.kicad_blocks/local/` directory. The facade, symbol KIID, reference, position, and wiring remain associated with the placed instance.
@@ -47,7 +47,7 @@ The local implementation is stored under the project's `.kicad_blocks/local/` di
 ## Synchronize a local copy
 
 1. Select the instance that is linked to a local copy.
-2. Run **Synchronize local copy** from the selected instance's KiCad Blocks action.
+2. Press **E** and choose **KiCad Blocks → Manage Local Copy…**.
 3. Review the direction for each file and setting. Choose **Synchronize** to apply this exact review or **Cancel** to keep both copies unchanged. If a file changed in the meantime, review again.
 
 Synchronization compares tracked assets with the common baseline:

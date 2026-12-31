@@ -1,6 +1,6 @@
 # Native Blocks workflow and migration plan
 
-The [native screen inventory](../ui-inventory.md) maps each task to its implementation. The [gallery](../visual-evidence.md) distinguishes standalone wxWidgets captures from live KiCad drawings.
+See [what a block means](block-concept.md) for the current command locations, data ownership and limitations. The [native screen inventory](../ui-inventory.md) maps each task to its implementation. The [gallery](../visual-evidence.md) distinguishes standalone wxWidgets captures from live KiCad drawings.
 
 ## Two places to work
 
@@ -10,7 +10,7 @@ The [native screen inventory](../ui-inventory.md) maps each task to its implemen
 
 With the matching Eeschema overlay, press **E** over the symbol and choose **KiCad Blocks** in Symbol Properties. Review the applied fields or choose an action for this occurrence. The action accepts pending edits through KiCad's validation before closing the dialog. Cancel leaves the symbol unchanged.
 
-Menu entries and canvas commands call the same actions. **Configure selected instance** reveals Properties and focuses the form. Ordinary selection respects pane visibility. Use **Shift+right-click** for the selected block's commands.
+Menu entries and canvas commands call the same actions. **Edit → Configure Block…** reveals Properties and focuses the form. Ordinary selection respects pane visibility. The single-symbol context menu offers block commands beside KiCad’s native actions. Use **Shift+right-click** for a compact list.
 
 ## Properties → Block
 
@@ -41,11 +41,11 @@ Use the [existing field semantics](../reference.md). A profile populates variant
 | Command | Scope and safety |
 | --- | --- |
 | Refresh | Re-read the live instance and its source. No design or library writes. |
-| Update this instance | Preview the selected reference, source revision, facade and field differences. Preserve identity, annotation, transform, pin IDs, wiring, local link and valid overrides. Block incompatible pin changes and unresolved overrides. Confirm and commit once, then verify the result after reopening. |
+| Update from Project Library | Compare placed and project pin names and electrical types side by side. Confirm before replacing the isolated embedded definition. Preserve identity, placement, pin IDs and custom fields. Reject incompatible geometry and stale reviews. |
 | Synchronize local copy | Compare local and shared files with their common baseline. Show direction and conflicts per file before writing. Never pull over divergent local work. |
 | Publish | From the browser, review shared library writes and the list of compatible placements to refresh or skip. Report publication and schematic refresh separately. KiCad undo cannot roll back library writes. |
 
-The current publication path scans all matching symbols. **Update this instance** must never call that path. If a shared embedded definition or repeated sheet would change additional occurrences, disable the single-instance write and list the affected occurrences for a separately confirmed project update. Prove isolation by saving and reopening a design containing two instances before enabling this command.
+**Tools → Update Block from Project Library…** also appears in Symbol Properties and the instance Actions menu. If multiple occurrences use the same project definition, Blocks lists the matching references and refuses the isolated replacement. Publishing has a separate path that scans matching symbols.
 
 ## Where each window goes
 
@@ -62,7 +62,7 @@ The [screen catalog](../../tests/ui_contract_catalog.json) and [dialog calls](..
 | PCB Layout Manager and Add PCB layout | **Manage → PCB layouts…** lists stored boards, their implementation links and file names. Double-click to open the selected PCB. Add from a blank or existing board, assign implementations, set the default or remove a layout. Every mutation uses the validated manifest transaction and revalidates the captured block identity/revision; a newly added board opens in PCB Editor. |
 | Profile manager | The browser's **Manage → Profiles…** action adds, edits and removes named profiles for blocks with parameters, variants or layouts. A single form collects the profile name, description, implementation variant, typed parameter overrides and PCB layout. Changes validate against the current block schema and reject stale block identity, asset revision or manifest version. Existing placed instances retain their current fields if a profile is later removed. |
 | Single and batch layout prompts | Map each instance’s ports, anchor and rotation. Review the combined table and output path before writing. Create a separate board copy. Continue placement in PCB Editor. |
-| Facade and pin geometry | Open the generated project symbol in KiCad with the matching KUA overlay. The searchable pin table displays and edits X/Y/angle/length in `KBlocks.kicad_sym` with a SHA-256 precondition. Save or revert in the Symbol Editor before editing the catalog elsewhere. When the editor closes, Blocks compares the saved project definition and offers the normal conflict-checked publish for an unchanged shared source. Programmatic Save and Revert remain open in [KUA #31](https://github.com/Uhrendoktor/kicad-unstable-api/issues/31). |
+| Facade and pin geometry | Open the generated project symbol in KiCad with the matching KUA overlay. The searchable pin table displays and edits X/Y/angle/length in `KBlocks.kicad_sym` with a SHA-256 precondition. Save or revert in the Symbol Editor before editing the catalog elsewhere. When the editor closes, Blocks compares the saved project definition and offers the normal conflict-checked publish for an unchanged shared source. On the matching overlay the Symbol Editor’s **Blocks** menu provides Save and Revert for the project facade. |
 | Errors, confirmations and reports | Inline field errors, editor-owned confirmations for destructive or wider changes, and a reusable results view with paths to reports. |
 | KiCad editors and file choosers | Activate the exact native document. Use parented system file and directory pickers. Cancel leaves the draft and files untouched. |
 

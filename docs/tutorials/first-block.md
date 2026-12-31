@@ -14,7 +14,7 @@ If you want a concrete reference circuit to inspect, see the [STUSB4500 example]
 
 ## 2. Create the block
 
-Choose one mode, then click **Create Block from Selection or Sheet**:
+Choose one mode, then choose **Tools → Create Block from Selection or Sheet…**:
 
 - **Selected circuit:** Select the component symbols, wires/connections, and named net labels that make up the circuit. Include at least one component and one named label. Selected labels become facade pins; local labels default to passive electrical type, while global and hierarchical labels retain their electrical shape. Only selected items are copied.
 - **Selected hierarchical sheet:** In the parent schematic, select exactly one sheet symbol by itself. The sheet and its child schematic files are copied; hierarchical labels on the copied root sheet become facade pins.
@@ -28,7 +28,7 @@ The source project remains unchanged by block creation. The copied schematic bec
 
 ## 3. Inspect the generated block
 
-Open **Blocks → Browse and place blocks**. Select the new entry and choose **Details**. On a [preview-enabled build](../getting-started.md#enable-native-previews), switch to **Facade**, **Schematic** or **PCB layout**. Select a variant or layout to view its stored file. Use **Fit** to recenter the drawing.
+Open **View → Functional Block Library**. Select the new entry and choose **Details**. On a [preview-enabled build](../getting-started.md#enable-native-previews), switch to **Facade**, **Schematic** or **PCB layout**. Select a variant or layout to view its stored file. Use the wheel to zoom, drag with the middle button to pan and double-click to fit the drawing.
 
 Review:
 
@@ -43,7 +43,7 @@ The default implementation is the schematic copied from the selected sheet. Open
 ## 4. Place the facade in a project
 
 1. Open the project that will consume the block.
-2. In Eeschema, choose **Blocks → Browse and place blocks**.
+2. In Eeschema, choose **Place → Functional Block…**.
 3. Search for the block name or one of its pin, parameter, or implementation names.
 4. Choose **Place block**. In the matching preview-enabled build, KiCad tracks the symbol at your cursor.
 5. Click to commit or press Escape to cancel. With stock IPC placement, use **Move** on the newly selected symbol at sheet center.
