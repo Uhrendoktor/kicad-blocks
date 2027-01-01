@@ -1730,6 +1730,10 @@ class Editor final : public wxEvtHandler
         body->Add(tree, 2, wxEXPAND | wxALL, gap);
         add_label("Local folders stay linked. Install uses locked commits. Update checks Git.");
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+        auto* link = new wxButton(&dialog, wxID_ADD, "Link folder…");
+        link->SetToolTip("Add a local library path to the manifest for review before saving.");
+        link->Bind(wxEVT_BUTTON, [&dialog](wxCommandEvent&) { dialog.EndModal(wxID_ADD); });
+        buttons->Add(link, 0, wxRIGHT, gap);
         buttons->AddStretchSpacer();
         auto* update = new wxButton(&dialog, wxID_APPLY, "Save and update");
         update->Bind(wxEVT_BUTTON, [&dialog](wxCommandEvent&) { dialog.EndModal(wxID_APPLY); });
@@ -1744,9 +1748,10 @@ class Editor final : public wxEvtHandler
         dialog.SetSize(dialog.FromDIP(wxSize(760, 550)));
         dialog.CentreOnParent();
         const int result = dialog.ShowModal();
-        if (result != wxID_OK && result != wxID_APPLY)
+        if (result != wxID_OK && result != wxID_APPLY && result != wxID_ADD)
             return {};
-        return {result == wxID_OK ? "install" : "update", edit->GetValue().ToStdString(wxConvUTF8)};
+        const auto* action = result == wxID_ADD ? "link" : (result == wxID_OK ? "install" : "update");
+        return {action, edit->GetValue().ToStdString(wxConvUTF8)};
     }
 
     /** @brief Display copied worker choices in an editor-owned native dialog. */

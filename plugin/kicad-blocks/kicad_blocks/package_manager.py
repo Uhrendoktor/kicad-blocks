@@ -29,6 +29,7 @@ from .packages import (
     read_lock,
     read_package,
     ref_for,
+    relative_path,
 )
 from .repository import LIBRARY_CATALOG_NAME, atomic_write, list_blocks
 
@@ -246,11 +247,7 @@ def install(root, *, update=False, locked=False, offline=False, allow_local=Fals
             dest = path_source(folder, spec["path"], boundary=boundary)
             if dest == root or dest in (locations.get(item) for item in visiting):
                 raise ValueError(f"Library dependency cycle through {dest}.")
-            try:
-                location = Path(os.path.relpath(dest, root)).as_posix()
-            except ValueError:  # Absolute paths on another Windows volume
-                location = dest.as_posix()
-            source = {"path": location, "manifest": manifest_id(dest)}
+            source = {"path": relative_path(root, dest), "manifest": manifest_id(dest)}
         else:
             url = check_source(spec["git"], allow_local=local_ok)
             ref = ref_for(spec)

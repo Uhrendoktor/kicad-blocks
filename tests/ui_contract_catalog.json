@@ -38,7 +38,7 @@
     "title": "Library dependencies",
     "source": "browser.cpp",
     "marker": "package_dialog(",
-    "task": "Edit the TOML manifest, install locked packages or update Git commits",
+    "task": "Link a local folder, edit the TOML manifest, install packages or update Git commits",
     "image": "dependencies"
   },
   {

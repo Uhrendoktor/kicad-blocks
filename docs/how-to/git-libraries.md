@@ -4,7 +4,7 @@ A library can declare the other block libraries it uses in `kicad-blocks.toml`. 
 
 ## Link a local folder
 
-Open **Manage → Libraries…** in the floating browser. Choose your library, open **Dependencies…** and add a line under `[dependencies]` in its `kicad-blocks.toml`. For example, if the folders `drive` and `power` sit next to each other, put this in `drive/kicad-blocks.toml`.
+Open **Manage → Libraries…** in the floating browser. Select your library and choose **Dependencies… → Link folder…**. Pick the other library’s root folder. Review the relative path in the draft or enter it directly in `kicad-blocks.toml`. For example, if the folders `drive` and `power` sit next to each other, put this in `drive/kicad-blocks.toml`.
 
 ```toml
 [dependencies]

@@ -24,6 +24,7 @@ from kicad_blocks.packages import (
     MANIFEST,
     describe,
     installed_roots,
+    link_folder,
     needs_install,
     package_owner,
     read_lock,
@@ -209,9 +210,13 @@ def test_native_add_and_edit_through_worker(tmp_path, monkeypatch):
     register.assert_called_once_with(folder)
     before = (folder / MANIFEST).read_text()
     block(tmp_path / "local", "Sensor")
-    edited = before.replace("1.0.0", "1.1.0") + 'sensor = { path = "../local" }\n'
-    ui.package_dialog.return_value = ("update", edited)
+    draft = before.replace("1.0.0", "1.1.0")
+    edited = draft.replace("[dependencies]", '[dependencies]\nlocal = { path = "../local" }')
+    ui.directory_dialog.side_effect = ["", str(tmp_path / "local")]
+    ui.package_dialog.side_effect = [("link", draft), ("link", draft), ("update", edited)]
     command("library-dependencies", str(folder))
+    assert [call.args[1] for call in ui.package_dialog.call_args_list] == [before, draft, edited]
+    assert (folder / MANIFEST).read_text() == before
     args = native.launch_worker.call_args.args[0]
     assert args[0] == "update-dependencies"
     assert ipc_worker.main(args) == 0
@@ -219,6 +224,7 @@ def test_native_add_and_edit_through_worker(tmp_path, monkeypatch):
     assert (folder / MANIFEST).read_text() == edited
     assert installed_roots(folder) == [folder, tmp_path / "local"]
     ui.error.assert_not_called()
+    ui.directory_dialog.side_effect = None
     ui.prompt.return_value = (True, "https://example.org/chips.git")
     command("library-git")
     args = native.launch_worker.call_args.args[0]
@@ -326,4 +332,24 @@ def test_mixed_git_local_graph_and_vendored_paths(tmp_path):
     with pytest.raises(ValueError, match="escapes"):
         clone(remote.as_uri(), tmp_path / "escaped", allow_local=True)
     assert not (tmp_path / "escaped").exists()
+
+
+
+def test_link_folder_preserves_draft_and_uses_declared_name(tmp_path):
+    app = tmp_path / "app"
+    app.mkdir()
+    folder = tmp_path / "Power stages"
+    folder.mkdir()
+    (folder / MANIFEST).write_text('[package]\nname = "dc-dc"')
+    before = '[dependencies] # blocks\n# retain this\n[package]\nname = "app"\n'
+    result = link_folder(app, before, folder)
+    assert result == before.replace("# retain", 'dc-dc = { path = "../Power stages" }\n# retain')
+    with pytest.raises(ValueError, match="already"):
+        link_folder(app, result, folder)
+    with pytest.raises(ValueError, match="different"):
+        link_folder(app, before, app)
+    assert not (app / MANIFEST).exists()
+    (folder / MANIFEST).unlink()
+    result = link_folder(app, '[package]\nname="app"', folder)
+    assert tomllib.loads(result)["dependencies"] == {"Power-stages": {"path": "../Power stages"}}
 

@@ -117,8 +117,8 @@ class DialogCapture final : public wxTimer
             check(text && text->IsEditable() && text->GetValue().Contains("[dependencies]") &&
                       text->GetValue().Contains("v1.2.0") &&
                       text->GetValue().Contains("../support") &&
-                      dialog->FindWindow(wxID_APPLY) && dialog->FindWindow(wxID_OK),
-                  "Missing Git dependency editor or install/update commands");
+                      dialog->FindWindow(wxID_ADD) && dialog->FindWindow(wxID_APPLY) && dialog->FindWindow(wxID_OK),
+                  "Missing path or Git dependency controls");
             capture_window(dialog, suffix);
             seen = true;
             dialog->EndModal(wxID_CANCEL);
@@ -909,10 +909,12 @@ void probe(const char* path)
               wxWindow::FindWindowByName("kicad.blocks.library-manager.unregister", library_dialog) &&
               wxWindow::FindWindowByName("kicad.blocks.library-manager.default", library_dialog),
           "Native library manager is missing a repository action");
-    library_rows->SetItemState(0, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
-    wxYield();
-    wxMilliSleep(100);
-    wxYield();
+    check(library_rows->GetItemState(0, wxLIST_STATE_SELECTED) == wxLIST_STATE_SELECTED,
+          "The default library should be selected on opening the manager");
+    for (int i = 0; i < 10; ++i) {
+        wxMilliSleep(30);
+        wxYield();
+    }
     auto* deps = wxWindow::FindWindowByName("kicad.blocks.library-manager.dependencies", library_dialog);
     check(deps && deps->IsEnabled(), "No dependency action for selected library");
     library_dialog->Update();

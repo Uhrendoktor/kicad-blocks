@@ -1349,7 +1349,7 @@ def _open_library_manager():
     if _ui is None:
         return
     _ui.show_library_manager()
-    _refresh_library_manager("")
+    _refresh_library_manager(plugin.default_library_root())
 
 
 _PACKAGE_ACTIONS = ("clone-library", "install-dependencies", "update-dependencies")
@@ -1401,7 +1401,17 @@ def _library_dependencies(value):
     if draft and draft[0] == previous:
         initial = draft[1]
         status = "Unsaved requirements from the previous attempt.\n" + status
-    action, content = _ui.package_dialog(path.name, initial, status)
+    while True:
+        action, content = _ui.package_dialog(path.name, initial, status)
+        if action != "link":
+            break
+        initial = content
+        selected = _ui.directory_dialog("Link a local block library", str(path.parent))
+        if selected:
+            try:
+                initial = packages.link_folder(path, content, selected)
+            except (OSError, ValueError) as error:
+                _ui.error(str(error))
     if action in ("install", "update"):
         _package_drafts[path] = (previous, content)
         _start_package(action + "-dependencies", path, manifest=content, original=previous)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import tomllib
@@ -175,6 +176,38 @@ def path_source(folder, raw, *, boundary=None):
     if not target.is_dir():
         raise FileNotFoundError(f"Missing path dependency {raw} declared in {folder / MANIFEST}.")
     return target
+
+
+def relative_path(root, destination):
+    try:
+        return Path(os.path.relpath(destination, root)).as_posix()
+    except ValueError:  # The folder is on another Windows volume.
+        return destination.as_posix()
+
+
+def link_folder(root, text, destination):
+    """Add a relative dependency to an unsaved draft, preserving comments and other tables."""
+    target = Path(destination).resolve(strict=True)
+    if target == root or not target.is_dir():
+        raise ValueError("Choose a different block library folder.")
+    require_editable(target)
+    meta, deps = read_package(root, text)
+    package, _ = read_package(target)
+    fallback = re.sub(r"[^A-Za-z0-9_-]+", "-", target.name).lstrip("-_")[:64]
+    name = check_name(package.get("name", fallback))
+    if name in deps or name == meta.get("name"):
+        raise ValueError(f"{name} already appears in this manifest. Edit its existing entry.")
+    path = relative_path(root, target)
+    entry = f"{name} = {{ path = {json.dumps(path, ensure_ascii=False)} }}\n"
+    section = re.search(r"(?m)^[ \t]*\[[ \t]*dependencies[ \t]*\][ \t]*(?:#.*)?$", text)
+    if section:
+        index = section.end()
+        draft = text[:index] + "\n" + entry + text[index:].removeprefix("\n")
+    else:
+        draft = text.rstrip() + "\n\n[dependencies]\n" + entry
+    if read_package(root, draft) != (meta, {**deps, name: {"path": path}}):
+        raise ValueError("Add the path manually under [dependencies].")
+    return draft
 
 
 def checkout_path(root, entry):
