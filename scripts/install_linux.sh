@@ -192,6 +192,9 @@ git -C "$KUA_SOURCE" checkout --detach FETCH_HEAD
 [[ "$(git -C "$KUA_SOURCE" rev-parse HEAD)" == "$KUA_COMMIT" ]] || die "KUA source checkout did not match the pinned revision."
 
 log "Building matching KUA editor proxies (this is the longest step)"
+# The KUA proxy builder deliberately requires an empty staging directory.
+rm -rf "$PROXY_DIR"
+mkdir -p "$PROXY_DIR"
 export CMAKE_BUILD_PARALLEL_LEVEL=2
 export CCACHE_DIR="$BUILD_ROOT/ccache"
 export CCACHE_MAXSIZE=2G
