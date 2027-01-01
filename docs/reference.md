@@ -33,7 +33,7 @@ This page describes exact action names, files, instance fields, parameter syntax
 
 ## Action map
 
-In the [KUA extension](getting-started.md#what-kicad-loads), **Place → Functional Block…** and **View → Functional Block Library** open the floating library browser. See the [editor action map](explanation/block-concept.md#workflow-audit) for the corresponding edit, update and report commands. The [KUA host](getting-started.md#enable-native-previews) displays the facade, schematic or PCB using KiCad's own renderer. Choose **Schematic** or **PCB** to see its selector and Open button. Use **Manage** for library and block maintenance. **Place block** inserts the facade. Select the placed instance to edit it in Properties.
+In the [KUA extension](development/native-build.md#what-kicad-loads), **Place → Functional Block…** and **View → Functional Block Library** open the floating library browser. See the [editor action map](explanation/block-concept.md#workflow-audit) for the corresponding edit, update and report commands. The [KUA host](getting-started.md#enable-native-previews) displays the facade, schematic or PCB using KiCad's own renderer. Choose **Schematic** or **PCB** to see its selector and Open button. Use **Manage** for library and block maintenance. **Place block** inserts the facade. Select the placed instance to edit it in Properties.
 
 Press **E** over a KBlocks symbol and open **KiCad Blocks** for configuration, implementation, PCB, source, update, local copy and facade actions. The matching KUA Eeschema proxy adds **Preferences → Manage KiCad Blocks Libraries** alongside KiCad’s library table commands in the schematic editor and its project manager while Eeschema is loaded.
 

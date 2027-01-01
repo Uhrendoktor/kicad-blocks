@@ -75,7 +75,7 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertNotIn(prefix + "scripts/install_plugin.py", names)
                 self.assertFalse(any(name.startswith(prefix + "plugin/") or name.endswith("/plugin.json")
                                      for name in names))
-                for path in ("scripts/install_native.py", "docs/getting-started.md",
+                for path in ("scripts/install_native.py", "scripts/install_linux.sh", "docs/getting-started.md",
                              "native/kua-plugin.toml", "native/pyproject.toml", "native/uv.lock",
                              "native/README.md", "native/CMakeLists.txt", "native/ui/editor.cpp",
                              "native/ui/common/dialogs.hpp", "native/ui/editor/symbol_page.hpp",

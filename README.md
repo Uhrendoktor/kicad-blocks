@@ -10,7 +10,7 @@ The ECC83 example shows the schematic preview beside the selected instance’s P
 
 ## Install
 
-Use the [KUA proxies and Blocks extension](docs/getting-started.md#build-the-kua-extension) compiled for your stock KiCad package and wxWidgets runtime. Installing them requires no KiCad rebuild. The full IPC tests use KiCad nightly on Linux x86_64 with CPython 3.12. [Check compatibility](docs/explanation/compatibility.md) before building.
+For **Ubuntu 26.04 x86_64**, install with one command: `curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh | bash`. KiCad must already be installed. The installer checks the exact supported KiCad build and all native/Python build prerequisites together, then builds and installs the extension. It does **not** install KiCad or any dependencies; missing requirements are listed for the user to install manually. See the [installation guide](docs/getting-started.md) for details.
 
 ## Work in KiCad
 

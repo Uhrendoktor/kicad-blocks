@@ -1,6 +1,6 @@
 # Native extension
 
-Build from the repository root with the [KUA build and installation instructions](../docs/getting-started.md#build-the-kua-extension). [CMakeLists.txt](CMakeLists.txt) pins the SDK. [kua-plugin.toml](kua-plugin.toml) registers a single module, `kicad_blocks_native`.
+Build from the repository root with the [KUA build and installation instructions](../docs/development/native-build.md#build-the-kua-extension). [CMakeLists.txt](CMakeLists.txt) pins the SDK. [kua-plugin.toml](kua-plugin.toml) registers a single module, `kicad_blocks_native`.
 
 ## Follow a command
 

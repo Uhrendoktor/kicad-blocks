@@ -1,6 +1,6 @@
 # Compatibility and test coverage
 
-Match the compiled Blocks extension, KUA proxies and wxWidgets runtime to the installed KiCad package. The KiCad nightly used for IPC testing can be newer than the build covered by the [live preview gallery](../visual-evidence.md#live-gal-preview-check).
+A one-command bootstrap installer is available for Ubuntu 26.04 x86_64. It assumes the supported KiCad Nightly package is already installed, checks all build prerequisites together, and builds the native extension and KUA proxies locally. It does not install KiCad, operating-system packages or Python packages. It is not a precompiled, cross-platform package. Any native installation must match the compiled Blocks extension, KUA proxies and wxWidgets runtime to the installed KiCad package.
 
 ## Current validated target
 

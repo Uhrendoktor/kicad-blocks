@@ -19,6 +19,7 @@ PACKAGE_RELATIVE = Path("native")
 TOP_LEVEL_FILES = ("README.md", "CHANGELOG.md", "VERSION", "LICENSE")
 NATIVE_FILES = (
     "scripts/install_native.py",
+    "scripts/install_linux.sh",
     "examples/stusb4500/generate_reference.py",
     "examples/stusb4500/kicad-symbols.lock",
     "native/README.md",
