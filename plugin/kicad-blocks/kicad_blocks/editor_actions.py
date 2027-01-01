@@ -36,6 +36,7 @@ from .operations import (
     validate_block_library,
     validate_block_tree,
 )
+from .packages import expand_roots
 from .pcb_layout import BlockLayoutPlacement, merge_block_layouts
 from .pcb_placement import placement_manifest_path, write_pcb_placement_manifest
 from .repository import (
@@ -286,7 +287,7 @@ def _library_roots_for(value=None) -> list[Path]:
 
 def _list_library_records(library_paths=None) -> list:
     records = []
-    for library_path in _library_roots_for(library_paths):
+    for library_path in expand_roots(_library_roots_for(library_paths), strict=False):
         records.extend(list_blocks(library_path))
     return sorted(
         records,

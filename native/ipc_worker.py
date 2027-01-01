@@ -112,6 +112,21 @@ def run(action, filename, sheet_path="", selection="", *choice):
     ordinary plugin action or resolving a revision-bound library operation.
     """
     path = Path(filename)
+    if action in ("install-dependencies", "update-dependencies", "clone-library"):
+        from kicad_blocks.package_manager import clone, install
+        from kicad_blocks.packages import describe
+
+        request = Path(sheet_path)
+        if (not path.is_absolute() or not request.is_absolute() or request.name != "request.json"
+                or not request.parent.name.startswith("kicad-blocks-worker-") or request.stat().st_size > 512_000):
+            raise ValueError("Invalid library package request.")
+        data = json.loads(request.read_text(encoding="utf-8"))
+        if action == "clone-library":
+            clone(data["url"], path)
+        else:
+            install(path, update=action == "update-dependencies",
+                    manifest_text=data.get("manifest"), original=data.get("original"))
+        return {"message": f"Library ready — {path}\n{describe(path)}"}
     if action == "validate-libraries":
         from kicad_blocks.native_workflows import validate_libraries
         return validate_libraries(path)

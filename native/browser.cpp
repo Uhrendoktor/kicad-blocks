@@ -696,6 +696,7 @@ struct LibraryManagerDialog final
     wxWeakRef<wxListCtrl> rows;
     wxWeakRef<wxButton> change;
     wxWeakRef<wxButton> unregister;
+    wxWeakRef<wxButton> dependencies;
     wxWeakRef<wxButton> make_default;
     std::shared_ptr<std::vector<std::tuple<bool, bool, bool>>> permissions =
         std::make_shared<std::vector<std::tuple<bool, bool, bool>>>();
@@ -741,6 +742,18 @@ struct LibraryManagerDialog final
                     [emit = send] { emit("library-add", ""); });
         make_button(add_actions, "Create library…", "kicad.blocks.library-manager.create",
                     [emit = send] { emit("library-create", ""); });
+        make_button(add_actions, "Add from Git…", "kicad.blocks.library-manager.git",
+                    [emit = send] { emit("library-git", ""); });
+        const wxWeakRef<wxListCtrl> library_rows = rows;
+        dependencies = make_button(add_actions, "Dependencies…", "kicad.blocks.library-manager.dependencies",
+                                   [emit = send, library_rows] {
+            auto* control = library_rows.get();
+            if (!control)
+                return;
+            const auto index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+            if (index != wxNOT_FOUND)
+                emit("library-dependencies", control->GetItemText(index, 3).ToStdString(wxConvUTF8));
+        });
         body->Add(add_actions, 0, wxEXPAND | wxALL, gap);
 
         auto* selected_actions = new wxBoxSizer(wxHORIZONTAL);
@@ -803,7 +816,8 @@ struct LibraryManagerDialog final
         const wxWeakRef<wxButton> unregister_for_actions = unregister;
         const wxWeakRef<wxButton> default_for_actions = make_default;
         const auto row_permissions = permissions;
-        refresh_action_states = [row_permissions, rows_for_actions, change_for_actions,
+        const auto deps_button = dependencies;
+        refresh_action_states = [row_permissions, rows_for_actions, change_for_actions, deps_button,
                                   unregister_for_actions, default_for_actions] {
             auto* control = rows_for_actions.get();
             const long index = control
@@ -813,6 +827,8 @@ struct LibraryManagerDialog final
                                static_cast<size_t>(index) < row_permissions->size();
             const auto flags = valid ? (*row_permissions)[static_cast<size_t>(index)]
                                      : std::tuple<bool, bool, bool>{false, false, false};
+            if (auto* button = deps_button.get())
+                button->Enable(valid);
             if (auto* button = change_for_actions.get())
                 button->Enable(std::get<0>(flags));
             if (auto* button = unregister_for_actions.get())
@@ -1688,6 +1704,51 @@ class Editor final : public wxEvtHandler
                    : std::string{};
     }
 
+    /** @brief Edit a library manifest and inspect pinned Git revisions before a worker fetches them. */
+    std::pair<std::string, std::string> package_dialog(
+        const std::string& library, const std::string& manifest, const std::string& summary)
+    {
+        if (!frame)
+            return {};
+        wxDialog dialog(frame.get(), wxID_ANY, "Library dependencies — " + wxString::FromUTF8(library),
+                        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+        dialog.SetName("kicad.blocks.library-dependencies");
+        const auto gap = dialog.FromDIP(10);
+        auto* body = new wxBoxSizer(wxVERTICAL);
+        auto add_label = [&](const wxString& title) {
+            body->Add(new wxStaticText(&dialog, wxID_ANY, title), 0, wxLEFT | wxRIGHT | wxTOP, gap);
+        };
+        add_label("kicad-blocks.toml");
+        auto* edit = new wxTextCtrl(&dialog, wxID_ANY, wxString::FromUTF8(manifest), wxDefaultPosition,
+                                    wxDefaultSize, wxTE_MULTILINE | wxTE_DONTWRAP);
+        edit->SetName("kicad.blocks.library-dependencies.manifest");
+        edit->SetFont(wxFontInfo(edit->GetFont().GetPointSize()).Family(wxFONTFAMILY_TELETYPE));
+        body->Add(edit, 3, wxEXPAND | wxALL, gap);
+        add_label("Installed packages and locked Git commits");
+        auto* tree = new wxTextCtrl(&dialog, wxID_ANY, wxString::FromUTF8(summary), wxDefaultPosition,
+                                    wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
+        body->Add(tree, 2, wxEXPAND | wxALL, gap);
+        add_label("Install reuses locked commits. Update checks all Git sources for new commits.");
+        auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+        buttons->AddStretchSpacer();
+        auto* update = new wxButton(&dialog, wxID_APPLY, "Save and update");
+        update->Bind(wxEVT_BUTTON, [&dialog](wxCommandEvent&) { dialog.EndModal(wxID_APPLY); });
+        buttons->Add(update, 0, wxRIGHT, gap);
+        auto* install = new wxButton(&dialog, wxID_OK, "Save and install");
+        install->SetDefault();
+        buttons->Add(install, 0, wxRIGHT, gap);
+        buttons->Add(new wxButton(&dialog, wxID_CANCEL, "Cancel"));
+        body->Add(buttons, 0, wxEXPAND | wxALL, gap);
+        dialog.SetSizer(body);
+        dialog.SetMinSize(dialog.FromDIP(wxSize(560, 400)));
+        dialog.SetSize(dialog.FromDIP(wxSize(760, 550)));
+        dialog.CentreOnParent();
+        const int result = dialog.ShowModal();
+        if (result != wxID_OK && result != wxID_APPLY)
+            return {};
+        return {result == wxID_OK ? "install" : "update", edit->GetValue().ToStdString(wxConvUTF8)};
+    }
+
     /** @brief Display copied worker choices in an editor-owned native dialog. */
     int choose(const std::string& title, const std::string& prompt, const Strings& choices)
     {
@@ -1735,6 +1796,7 @@ void kua_bind_plugin(py::module_& module)
         .def("layout_manager_implementation", &Editor::layout_manager_implementation)
         .def("close_layout_manager", &Editor::close_layout_manager)
         .def("show_library_manager", &Editor::show_library_manager)
+        .def("package_dialog", &Editor::package_dialog)
         .def("library_manager_rows", &Editor::library_manager_rows)
         .def("library_manager_selection", &Editor::library_manager_selection)
         .def("close_library_manager", &Editor::close_library_manager)

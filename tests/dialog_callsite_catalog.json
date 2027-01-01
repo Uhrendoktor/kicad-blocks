@@ -10,6 +10,7 @@
   "output": "Choose a report destination",
   "error": "Review an error",
   "report": "Read an operation result",
+  "package_dialog": "Edit and install library dependencies",
   "show_library_manager": "Manage library folders",
   "show_layout_manager": "Manage boards"
 }

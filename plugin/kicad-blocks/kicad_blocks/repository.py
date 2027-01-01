@@ -29,6 +29,8 @@ from .model import (
     sha256_file,
     slugify,
 )
+from .packages import MANIFEST as PACKAGE_MANIFEST
+from .packages import expand_roots, installed_roots, package_owner
 from .sexpr import _all, _direct, _dump, _head, _Quoted, append_child, parse_sexpr
 
 MANIFEST_NAME = "manifest.json"
@@ -2156,10 +2158,7 @@ def add_dependency(
             "pin_map": mapping,
             "block_id": child.manifest["block_id"],
             "name": child.manifest["name"],
-            "path": os.path.relpath(
-                child.path.resolve(),
-                _dependency_anchor(parent.path, parent.manifest),
-            ),
+            **_dependency_location(_dependency_anchor(parent.path, parent.manifest), child),
             "revision": child.manifest.get("revision"),
         }
     )
@@ -2261,7 +2260,7 @@ def synchronize_dependencies(
                 "pin_map": mapping,
                 "block_id": child.manifest["block_id"],
                 "name": child.manifest["name"],
-                "path": os.path.relpath(child.path.resolve(), anchor),
+                **_dependency_location(anchor, child),
                 "revision": child.manifest.get("revision"),
             }
         )
@@ -2269,12 +2268,28 @@ def synchronize_dependencies(
     dependencies.sort(key=lambda item: item["reference"].casefold())
     if dependencies != manifest.get("dependencies", []):
         manifest["dependencies"] = dependencies
+        # A cached Git package is an input. Reconciliation may be used for a
+        # report, but must never rewrite the locked checkout.
+        if package_owner(parent.path.parent) != parent.path.parent:
+            return BlockRecord(parent.path, manifest)
         manifest["version"] = int(manifest.get("version", 1)) + 1
         atomic_write(
             parent.path / MANIFEST_NAME,
             json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
         )
     return _record(parent.path)
+
+
+def _dependency_location(anchor, child):
+    owner = package_owner(anchor.parent)
+    if (owner / PACKAGE_MANIFEST).is_file():
+        roots = installed_roots(owner)
+        target = child.path.parent.resolve()
+        if target not in roots:
+            raise ValueError(f"Declare the library for {child.name} in {owner / PACKAGE_MANIFEST} first.")
+        if target != owner:
+            return {"package": target.name}
+    return {"path": os.path.relpath(child.path.resolve(), anchor)}
 
 
 def _dependency_anchor(block_path: Path, manifest: dict) -> Path:
@@ -2284,6 +2299,14 @@ def _dependency_anchor(block_path: Path, manifest: dict) -> Path:
 
 
 def _dependency_path(block_path: Path, manifest: dict, dependency: dict) -> Path | None:
+    root = _dependency_anchor(block_path, manifest).parent
+    if (package_owner(root) / PACKAGE_MANIFEST).is_file():
+        for library in installed_roots(root):
+            for record in list_blocks(library):
+                if record.manifest["block_id"] == dependency.get("block_id"):
+                    return record.path
+        # Never follow a machine-specific or untrusted fallback outside a package.
+        return None
     raw_path = dependency.get("path")
     if not raw_path:
         return None
@@ -2327,7 +2350,10 @@ def resolve_dependency_occurrences(
         else block.path.resolve()
     )
     root = Path(library_root).expanduser().resolve() if library_root else source_path.parent
-    records = {record.manifest["block_id"]: record for record in list_blocks(root)}
+    if (package_owner(source_path.parent) / PACKAGE_MANIFEST).is_file():
+        root = source_path.parent
+    records = {record.manifest["block_id"]: record
+               for folder in installed_roots(root) for record in list_blocks(folder)}
     records[block.manifest["block_id"]] = block
     ordered: list[BlockOccurrence] = []
     visiting: set[str] = set()
@@ -2348,6 +2374,8 @@ def resolve_dependency_occurrences(
                 child_path = _dependency_path(current.path, current.manifest, dependency)
                 if child_path is not None and child_path.is_dir():
                     child = _record(child_path)
+                    if child.manifest["block_id"] != child_id:
+                        raise ValueError(f"Dependency path for {child_id} resolves to another block.")
                     records[child_id] = child
             if child is None:
                 raise FileNotFoundError(
@@ -2544,7 +2572,7 @@ def build_project_symbol_catalog(project_dir: Path, roots: list[Path]) -> Path:
     symbols_by_name: dict[str, list] = {}
     header = None
 
-    for root in roots:
+    for root in expand_roots(roots):
         for record in list_blocks(root):
             source = record.symbol_library
             if not source.is_file():

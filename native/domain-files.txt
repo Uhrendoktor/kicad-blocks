@@ -7,6 +7,8 @@ instance.py
 model.py
 native_workflows.py
 operations.py
+package_manager.py
+packages.py
 pcb_action.py
 pcb_layout.py
 pcb_placement.py

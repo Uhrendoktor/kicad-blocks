@@ -17,7 +17,7 @@ from pathlib import Path
 
 import kua
 from kicad_blocks import editor_actions as plugin
-from kicad_blocks import properties
+from kicad_blocks import packages, properties
 from kicad_blocks.repository import (
     _project_symbol_state,
     _symbol_definition_digest_from_file,
@@ -1345,6 +1345,55 @@ def _open_library_manager():
     _refresh_library_manager("")
 
 
+_PACKAGE_ACTIONS = ("clone-library", "install-dependencies", "update-dependencies")
+
+
+def _start_package(action, path, **request):
+    if any(entry[3][0] in _PACKAGE_ACTIONS for entry in _workers):
+        raise ValueError("Wait for the current package operation to finish.")
+    _launch([action, str(path), request])
+
+
+def _add_git_library():
+    accepted, value = _ui.prompt("Add block library from Git", "HTTPS URL of a trusted Git repository", "")
+    if not accepted:
+        return
+    url = packages.check_source(value.strip())
+    name = url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
+    if not name or name in (".", "..") or ":" in name:
+        raise ValueError("Use a repository URL ending in a folder name.")
+    parent = _ui.directory_dialog(f"Create {name} and install its dependencies in…", "")
+    if parent:
+        _start_package("clone-library", Path(parent).expanduser().resolve() / name, url=url, register=True)
+
+
+def _library_dependencies(value):
+    path = Path(value).resolve()
+    if path not in plugin.configured_library_roots() or not path.is_dir():
+        raise ValueError("Choose an existing registered library.")
+    manifest = path / packages.MANIFEST
+    if manifest.is_symlink() or (manifest.exists() and manifest.stat().st_size > 200_000):
+        raise ValueError("Choose a local manifest smaller than 200 KB.")
+    previous = manifest.read_text(encoding="utf-8") if manifest.exists() else None
+    try:
+        status = packages.describe(path)
+    except ValueError as exc:
+        status = str(exc)
+    template = ('[dependencies]\n# power = { git = "https://github.com/owner/power.git", tag = "v1.0.0" }\n')
+    action, content = _ui.package_dialog(path.name, previous if previous is not None else template, status)
+    if action in ("install", "update"):
+        _start_package(action + "-dependencies", path, manifest=content, original=previous)
+
+
+def _finish_package(path, request):
+    if request.get("replace"):
+        _replace_library(Path(request["replace"]), path)
+        return
+    if request.get("register"):
+        add_library_root(path)
+    _refresh_library_catalog(path)
+
+
 def _manage_library_add():
     """Register an existing folder selected using an editor-owned native dialog."""
 
@@ -1352,6 +1401,9 @@ def _manage_library_add():
     if not selected:
         return
     path = Path(selected).expanduser().resolve()
+    if (path / packages.MANIFEST).is_file():
+        _start_package("install-dependencies", path, register=True)
+        return
     add_library_root(path)
     _refresh_library_catalog(path)
 
@@ -1423,6 +1475,18 @@ def _manage_library_change(old_value):
     if new_path == old_path:
         return
 
+    if (new_path / packages.MANIFEST).is_file():
+        _start_package("install-dependencies", new_path, replace=str(old_path))
+        return
+    _replace_library(old_path, new_path)
+
+
+def _replace_library(old_path, new_path):
+    roots = [Path(path).expanduser().resolve() for path in plugin.configured_library_roots()]
+    environment_value = os.environ.get("KICAD_BLOCKS_LIBRARY")
+    environment_root = Path(environment_value).expanduser().resolve() if environment_value else None
+    if old_path not in roots or old_path == environment_root:
+        raise ValueError("The library registration changed while resolving dependencies.")
     registered_before = set(roots)
     was_default = environment_root is None and old_path == Path(
         plugin.default_library_root()
@@ -1712,6 +1776,10 @@ def on_command(action, value=""):
             _search(_ui.show_browser(), reload=True)
         elif action == "libraries":
             _open_library_manager()
+        elif action == "library-git":
+            _add_git_library()
+        elif action == "library-dependencies":
+            _library_dependencies(value)
         elif action == "library-add":
             _manage_library_add()
         elif action == "library-create":
@@ -1871,6 +1939,10 @@ def _poll_workers():
                     _ui.error(str(message))
                 continue
 
+            if action in _PACKAGE_ACTIONS:
+                _finish_package(Path(args[1]), args[2])
+                _ui.report(result.get("message", "Library installed."), False)
+                continue
             if action in ("catalog-symbol", "prepare-placement"):
                 editor = kua.current_editor
                 if editor.path() != args[1] or editor.sheet_path() != args[2]:

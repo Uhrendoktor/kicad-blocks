@@ -209,11 +209,15 @@ def synchronize_block_dependencies(parent, library_roots: list[Path], kicad_cli:
     """Rebuild a block's dependency manifest from its saved default implementation."""
     from kipy import KiCad
 
+    from .packages import MANIFEST, expand_roots, installed_roots, package_owner
     from .repository import list_blocks, synchronize_dependencies
 
+    source = parent.manifest.get("source_path") if parent.manifest.get("local_copy") else None
+    root = package_owner((Path(source) if source else parent.path).parent)
+    folders = installed_roots(root) if (root / MANIFEST).is_file() else expand_roots(library_roots)
     records = [
         record
-        for library_root in library_roots
+        for library_root in folders
         for record in list_blocks(library_root)
     ]
     implementation = parent.implementation
