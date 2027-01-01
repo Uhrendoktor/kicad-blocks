@@ -51,13 +51,17 @@ class DependencyDialog final : public wxDialog
         }
         source->SetLabelText(detail);
         source->SetToolTip(detail);
+        auto diagnostic = [](Values& row) {
+            return row["error"].rfind(row["name"] + " ", 0) == 0 ? row["error"]
+                : row["name"] + " — " + row["error"];
+        };
         std::string error = problem;
         if (valid && !rows[index]["error"].empty())
-            error = rows[index]["name"] + " — " + rows[index]["error"];
+            error = diagnostic(rows[index]);
         if (error.empty())
             for (auto& row : rows)
                 if (!row["error"].empty()) {
-                    error = row["name"] + " — " + row["error"];
+                    error = diagnostic(row);
                     break;
                 }
         install->Enable(error.empty());
@@ -191,7 +195,7 @@ class DependencyDialog final : public wxDialog
         ok->SetLabel(original.empty() && !library ? "Add dependency" : "Apply");
         child.SetSizer(body);
         child.SetMinSize(FromDIP(wxSize(475, 355)));
-        child.SetSize(FromDIP(wxSize(550, library ? 355 : 465)));
+        child.SetSize(FromDIP(wxSize(550, library || input["kind"] == "Folder" ? 355 : 465)));
         auto adjust = [&] {
             bool remote = !library && kind->GetSelection() == 0;
             bool folder = !library && kind->GetSelection() == 1;
@@ -209,6 +213,8 @@ class DependencyDialog final : public wxDialog
                 (!remote && !folder ? "Sibling uses the folder named after the package beside this library." :
                 "Use 1.2 for compatible releases, =1.2.0 to pin one release, or leave blank for any version."));
             tip->Wrap(child.GetClientSize().x - 4 * gap);
+            if (remote && child.GetSize().y < FromDIP(460))
+                child.SetSize(child.GetSize().x, FromDIP(465));
             child.Layout();
         };
         kind->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { adjust(); });
@@ -277,6 +283,10 @@ class DependencyDialog final : public wxDialog
         table = new wxListCtrl(libraries, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES);
         table->SetName("kicad.blocks.library-dependencies.rows");
+        table->Bind(wxEVT_SIZE, [list = table](wxSizeEvent& event) {
+            fit_columns(*list, {"Library", "Source", "Requires", "Installed", "Status"});
+            event.Skip();
+        });
         for (auto column : {"Library", "Source", "Requires", "Installed", "Status"})
             table->AppendColumn(column);
         view->Add(table, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
@@ -297,7 +307,7 @@ class DependencyDialog final : public wxDialog
         git->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { fields(false, {}); });
         auto edit_row = [&] {
             auto index = selection();
-            if (index >= 0)
+            if (index >= 0 && static_cast<size_t>(index) < rows.size())
                 fields(false, rows.at(index));
         };
         edit->Bind(wxEVT_BUTTON, [edit_row](wxCommandEvent&) { edit_row(); });

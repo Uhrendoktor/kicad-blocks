@@ -81,15 +81,44 @@ void capture_window(wxWindow* window, const wxString& suffix)
     check(image.SaveFile(file, wxBITMAP_TYPE_PNG), "Screenshot failed");
 }
 
+// Exercise the real inline validation and accepted draft in the nested editor.
+class DependencyEditProbe final : public wxTimer
+{
+  public:
+    bool accepted = false;
+    void Notify() override
+    {
+        auto* modal = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.dependency.form"), wxDialog);
+        check(modal && modal->IsModal(), "No native dependency edit form");
+        auto* version = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.dependency.version", modal), wxComboBox);
+        auto* error = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.dependency.problem", modal), wxStaticText);
+        auto* ok = modal->FindWindow(wxID_OK);
+        check(version && version->GetValue() == "0.2.0" && error && ok, "Incomplete dependency edit form");
+        auto apply = [&](const char* value) {
+            version->SetValue(value);
+            wxCommandEvent click(wxEVT_BUTTON, wxID_OK);
+            click.SetEventObject(ok);
+            ok->ProcessWindowEvent(click);
+        };
+        capture_window(modal, "-dependency-form");
+        apply("2");
+        check(modal->IsModal() && error->GetLabelText().Contains("does not satisfy"), "Accepted incompatible version");
+        apply("~0.2.0");
+        accepted = modal->GetReturnCode() == wxID_OK;
+    }
+};
+
 // Inspect the actual modal dialog after GTK has laid out and painted it.
 // Close through its button without simulating keyboard or pointer input.
 class DialogCapture final : public wxTimer
 {
   public:
     wxString suffix;
+    bool resized = false;
     bool seen = false;
     void inspect(const wxString& name) {
         suffix = name;
+        resized = false;
         seen = false;
         check(StartOnce(300), "Could not schedule dialog inspection");
     }
@@ -106,6 +135,13 @@ class DialogCapture final : public wxTimer
         }
         auto* owner = suffix == "-details" ? wxGetTopLevelParent(browser_panel) : frame;
         check(dialog && owner && dialog->GetParent() == owner, "Dialog has the wrong owning window");
+        if (std::getenv("BLOCKS_NARROW") && !resized && dialog->GetSize().x > dialog->FromDIP(605)) {
+            resized = true;
+            dialog->SetSize(dialog->FromDIP(595), dialog->GetSize().y);
+            dialog->CentreOnParent();
+            StartOnce(230);
+            return;
+        }
         auto find = [dialog](const char* name) { return wxWindow::FindWindowByName(name, dialog); };
         if (suffix == "-details") {
             auto* text = wxDynamicCast(find("kicad.blocks.details.full"), wxTextCtrl);
@@ -140,6 +176,14 @@ class DialogCapture final : public wxTimer
                   rows->GetItemText(1, 4) == "Local", "Missing version or source in dependency table");
             capture_window(dialog, suffix);
             if (suffix == "-dependencies") {
+                auto* edit = find("kicad.blocks.library-dependencies.edit");
+                rows->SetItemState(1, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
+                check(edit && edit->IsEnabled(), "Missing Edit dependency action");
+                DependencyEditProbe probe;
+                probe.StartOnce(300);
+                wxCommandEvent click(wxEVT_BUTTON, edit->GetId());
+                edit->ProcessWindowEvent(click);
+                check(probe.accepted && text->GetValue().Contains("~0.2.0"), "Corrected draft did not reach TOML");
                 tabs->SetSelection(1);
                 inspect("-toml");
             } else {
@@ -945,6 +989,12 @@ void probe(const char* path)
     }
     auto* deps = wxWindow::FindWindowByName("kicad.blocks.library-manager.dependencies", library_dialog);
     check(deps && deps->IsEnabled(), "No dependency action for selected library");
+    if (std::getenv("BLOCKS_NARROW")) {
+        library_dialog->SetSize(library_dialog->FromDIP(690), library_dialog->GetSize().y);
+        library_dialog->CentreOnParent();
+        wxYield();
+        wxMilliSleep(100);
+    }
     library_dialog->Update();
     wxYield();
     capture_window(library_dialog, "-libraries");

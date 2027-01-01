@@ -15,12 +15,37 @@ using RowResult = std::pair<std::string, int>;
 
 void fit_columns(wxListCtrl& list, const Strings& columns)
 {
+    if (list.GetColumnCount() != static_cast<int>(columns.size()))
+        return;
     const int gap = list.FromDIP(10);
+    int available = list.GetClientSize().x - gap;
+    int total = 0;
+    std::vector<int> widths, minima;
     for (size_t i = 0; i < columns.size(); ++i) {
         list.SetColumnWidth(i, wxLIST_AUTOSIZE);
         int heading = list.GetTextExtent(wxString::FromUTF8(columns[i])).GetWidth() + 3 * gap;
-        list.SetColumnWidth(i, std::max(heading, list.GetColumnWidth(i) + gap));
+        minima.push_back(heading);
+        widths.push_back(std::max(heading, list.GetColumnWidth(i) + gap));
+        total += widths.back();
     }
+    // Fit long descriptions and paths without squeezing short columns. Use
+    // horizontal scrolling if even the headings cannot fit at this DPI.
+    if (available > 0) {
+        int flexible = 0;
+        for (size_t i = 0; i < widths.size(); ++i)
+            flexible += widths[i] - minima[i];
+        if (total > available && flexible > 0) {
+            double ratio = std::max(0.0, 1.0 - static_cast<double>(total - available) / flexible);
+            total = 0;
+            for (size_t i = 0; i < widths.size(); ++i) {
+                widths[i] = minima[i] + static_cast<int>((widths[i] - minima[i]) * ratio);
+                total += widths[i];
+            }
+        }
+        widths.back() += std::max(0, available - total);
+    }
+    for (size_t i = 0; i < widths.size(); ++i)
+        list.SetColumnWidth(i, widths[i]);
 }
 
 RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& columns,
@@ -36,9 +61,14 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
     auto* body = new wxBoxSizer(wxVERTICAL);
     auto* search = new wxSearchCtrl(&dialog, wxID_ANY);
     search->SetName("kicad.blocks.manager.search");
-    search->SetDescriptiveText("Filter all columns");
+    search->SetDescriptiveText("Search all columns");
+    search->SetToolTip("Ctrl+F to search. Press Down to browse matches.");
     search->ShowCancelButton(true);
-    body->Add(search, 0, wxEXPAND | wxTOP | wxLEFT | wxRIGHT, gap);
+    auto* filter = new wxBoxSizer(wxHORIZONTAL);
+    filter->Add(search, 1, wxALIGN_CENTER_VERTICAL);
+    auto* count = new wxStaticText(&dialog, wxID_ANY, "0 matches");
+    filter->Add(count, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+    body->Add(filter, 0, wxEXPAND | wxTOP | wxLEFT | wxRIGHT, gap);
     auto* list = new wxListCtrl(&dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                 wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES);
     list->SetName("kicad.blocks.manager.rows");
@@ -48,8 +78,17 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
         if (cells.size() != columns.size())
             throw std::invalid_argument("Invalid manager row");
     body->Add(list, 1, wxEXPAND | wxALL, gap);
+    dialog.Bind(wxEVT_CHAR_HOOK, [search, list](wxKeyEvent& event) {
+        if (event.GetModifiers() == wxMOD_CMD && event.GetKeyCode() == 'F') {
+            search->SetFocus();
+            search->SelectAll();
+        } else if (event.GetKeyCode() == WXK_DOWN && search->HasFocus() && list->GetItemCount())
+            list->SetFocus();
+        else
+            event.Skip();
+    });
     auto* detail = new wxTextCtrl(&dialog, wxID_ANY, {}, wxDefaultPosition,
-                                  dialog.FromDIP(wxSize(100, 100)), wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP);
+                                  dialog.FromDIP(wxSize(100, 76)), wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP | wxTE_RICH2);
     detail->SetName("kicad.blocks.manager.detail");
     detail->SetMargins(dialog.FromDIP(8), dialog.FromDIP(6));
     body->Add(detail, 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
@@ -93,14 +132,24 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
                 description = "No matching rows. Clear the filter to show all entries.";
             else
                 description = "Select a row to see its details.";
-        } else
-            for (size_t i = 0; i < columns.size(); ++i)
-                if (!rows[selected][i].empty()) {
-                    if (!description.empty())
-                        description += "\n";
-                    description += wxString::FromUTF8(columns[i] + ": " + rows[selected][i]);
-                }
+        } else {
+            description = wxString::FromUTF8(rows[selected].front());
+            for (size_t i = 1; i < columns.size(); ++i) {
+                const auto& cell = rows[selected][i];
+                if (cell.empty())
+                    continue;
+                if (columns[i] == "Folder" || columns[i] == "Description" || cell.size() > 60)
+                    description += "\n" + wxString::FromUTF8(cell);
+                else
+                    description += wxString::FromUTF8("   ·   " + columns[i] + " " + cell);
+            }
+        }
         detail->ChangeValue(description);
+        if (selected != wxNOT_FOUND) {
+            wxTextAttr style;
+            style.SetFontWeight(wxFONTWEIGHT_BOLD);
+            detail->SetStyle(0, wxString::FromUTF8(rows[selected].front()).size(), style);
+        }
         detail->ShowPosition(0);
     };
     list->Bind(wxEVT_LIST_ITEM_SELECTED, [&](wxListEvent&) { refresh(); });
@@ -116,7 +165,11 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
     });
     dialog.SetSizer(body);
     dialog.SetMinSize(dialog.FromDIP(wxSize(490, 390)));
-    dialog.SetSize(dialog.FromDIP(wxSize(780, 455)));
+    dialog.SetSize(dialog.FromDIP(wxSize(780, 410)));
+    list->Bind(wxEVT_SIZE, [list, columns](wxSizeEvent& event) {
+        fit_columns(*list, columns);
+        event.Skip();
+    });
     auto populate = [&](int preferred) {
         const auto query = search->GetValue().Strip(wxString::both).Lower();
         list->Freeze();
@@ -135,6 +188,8 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
             if (static_cast<int>(i) == preferred)
                 target = index;
         }
+        count->SetLabel(wxString::FromUTF8(std::to_string(list->GetItemCount()) + " of " + std::to_string(rows.size())));
+        dialog.Layout();
         fit_columns(*list, columns);
         if (list->GetItemCount()) {
             list->SetItemState(target, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED,
@@ -217,6 +272,14 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
     dialog.SetSizer(body);
     dialog.SetMinSize(dialog.FromDIP(wxSize(425, 235)));
     dialog.SetSize(dialog.FromDIP(wxSize(570, std::clamp(125 + static_cast<int>(fields.size()) * 50, 260, 530))));
+    if (!fields.empty()) {
+        auto* first = wxWindow::FindWindowByName(wxString::FromUTF8(std::get<0>(fields.front())), scroll);
+        if (first) {
+            first->SetFocus();
+            if (auto* entry = wxDynamicCast(first, wxTextCtrl))
+                entry->SelectAll();
+        }
+    }
     dialog.CentreOnParent();
     if (dialog.ShowModal() != wxID_OK)
         return {};
@@ -268,6 +331,7 @@ class Results final
     wxWeakRef<wxDialog> dialog;
     wxWeakRef<wxGauge> busy;
     wxWeakRef<wxTextCtrl> text;
+    wxWeakRef<wxStaticText> heading;
 
   public:
     void update(wxWindow* owner, const std::string& message, bool running)
@@ -284,7 +348,11 @@ class Results final
             text = new wxTextCtrl(window, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                                   wxTE_MULTILINE | wxTE_READONLY);
             const int gap = window->FromDIP(8);
-            body->Add(busy.get(), 0, wxEXPAND | wxALL, gap);
+            heading = new wxStaticText(window, wxID_ANY, "Block activity");
+            heading->SetFont(heading->GetFont().Bold().Larger());
+            body->Add(heading.get(), 0, wxEXPAND | wxALL, gap);
+            body->Add(busy.get(), 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
+            text->SetMargins(gap, gap);
             body->Add(text.get(), 1, wxEXPAND | wxALL, gap);
             auto* close = new wxButton(window, wxID_CLOSE);
             close->Bind(wxEVT_BUTTON, [window](wxCommandEvent&) { window->Hide(); });
@@ -292,6 +360,7 @@ class Results final
             window->SetSizer(body);
             window->CentreOnParent();
         }
+        heading->SetLabel(running ? "In progress" : "Operation results");
         busy->Show(running);
         if (running)
             busy->Pulse();

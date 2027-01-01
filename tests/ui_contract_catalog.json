@@ -42,6 +42,13 @@
     "image": "dependencies"
   },
   {
+    "title": "Dependency form",
+    "source": "dependency_dialog.hpp",
+    "marker": "void fields(",
+    "task": "Change a library source or required version without writing TOML",
+    "image": "dependency-form"
+  },
+  {
     "title": "Manifest editor",
     "source": "dependency_dialog.hpp",
     "marker": "void highlight()",

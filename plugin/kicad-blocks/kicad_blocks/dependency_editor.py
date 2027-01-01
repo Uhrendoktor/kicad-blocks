@@ -183,4 +183,3 @@ class ManifestEditor:
                        'power = { git = "https://github.com/owner/power.git", version = "1.2" }']
         matches = [option for option in options if option.startswith(prefix)]
         return len(prefix), matches
-

@@ -189,7 +189,8 @@ struct Browser final : public wxEvtHandler
 
         search = new wxSearchCtrl(parent, wxID_ANY);
         search->SetName("kicad.blocks.search");
-        search->SetDescriptiveText("Search blocks or pins");
+        search->SetDescriptiveText("Find blocks");
+        search->ShowCancelButton(true);
         search->SetToolTip("Find a block, pin or parameter (Ctrl+F). Down moves to the results.");
         search->SetHelpText("Search blocks by name, pin or parameter. Press Down to browse results.");
         search->Bind(wxEVT_TEXT, [send](wxCommandEvent& e) {
@@ -291,6 +292,11 @@ struct Browser final : public wxEvtHandler
         preview->bind(variants.get(), layouts.get(), facade, circuits, assets);
 
         auto* actions = row();
+        auto* libraries = button(actions, "Libraries…", "Manage folders, Git sources and dependencies", [send] {
+            send("libraries", "");
+        });
+        libraries->SetName("kicad.blocks.libraries");
+        actions->AddSpacer(gap);
         manage = new blocks_ui::ActionMenu(parent, "kicad.blocks.manage", "Manage", send);
         manage->SetToolTip("Library folders, implementations, PCB layouts, profiles and publishing");
         manage->add("libraries", "Libraries…");
@@ -470,13 +476,18 @@ struct LayoutManagerDialog final
         auto* body = new wxBoxSizer(wxVERTICAL);
         auto* heading = new wxStaticText(
             window, wxID_ANY,
-            "Manage the stored PCB boards and the implementations that can use them."
+            "Double-click a layout to open it in PCB Editor."
         );
         body->Add(heading, 0, wxEXPAND | wxALL, gap);
 
         rows = new wxListCtrl(window, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                               wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES | wxLC_VRULES);
         rows->SetName("kicad.blocks.layout-manager.rows");
+        rows->Bind(wxEVT_SIZE, [list = rows](wxSizeEvent& event) {
+            if (list)
+                fit_columns(*list.get(), {"Layout", "Available to", "PCB file"});
+            event.Skip();
+        });
         rows->InsertColumn(0, "Layout", wxLIST_FORMAT_LEFT, window->FromDIP(190));
         rows->InsertColumn(1, "Available to", wxLIST_FORMAT_LEFT, window->FromDIP(220));
         rows->InsertColumn(2, "PCB file", wxLIST_FORMAT_LEFT, window->FromDIP(330));
@@ -526,7 +537,7 @@ struct LayoutManagerDialog final
         body->Add(actions, 0, wxEXPAND | wxALL, gap);
 
         auto* assignment = new wxBoxSizer(wxHORIZONTAL);
-        assignment->Add(new wxStaticText(window, wxID_ANY, "Make selected layout available to"),
+        assignment->Add(new wxStaticText(window, wxID_ANY, "Assign to implementation"),
                         0, wxALIGN_CENTER_VERTICAL);
         implementation = new wxChoice(window, wxID_ANY);
         implementation->SetName("kicad.blocks.layout-manager.implementation");
@@ -717,13 +728,18 @@ struct LibraryManagerDialog final
         auto* body = new wxBoxSizer(wxVERTICAL);
         auto* heading = new wxStaticText(
             window, wxID_ANY,
-            "Register shared block folders. Unregistering a folder never deletes its files."
+            "Double-click a library to manage its dependencies."
         );
         body->Add(heading, 0, wxEXPAND | wxALL, gap);
 
         rows = new wxListCtrl(window, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                               wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES | wxLC_VRULES);
         rows->SetName("kicad.blocks.library-manager.rows");
+        rows->Bind(wxEVT_SIZE, [list = rows](wxSizeEvent& event) {
+            if (list)
+                fit_columns(*list.get(), {"Library", "Version", "Blocks", "Use", "Registered folder"});
+            event.Skip();
+        });
         rows->InsertColumn(0, "Library", wxLIST_FORMAT_LEFT, window->FromDIP(170));
         rows->InsertColumn(1, "Version", wxLIST_FORMAT_LEFT, window->FromDIP(90));
         rows->InsertColumn(2, "Blocks", wxLIST_FORMAT_RIGHT, window->FromDIP(70));
@@ -756,6 +772,7 @@ struct LibraryManagerDialog final
             if (index != wxNOT_FOUND)
                 emit("library-dependencies", control->GetItemText(index, 4).ToStdString(wxConvUTF8));
         });
+        dependencies->SetToolTip("Edit local and Git dependencies or check required versions");
         body->Add(add_actions, 0, wxEXPAND | wxALL, gap);
 
         auto* selected_actions = new wxBoxSizer(wxHORIZONTAL);
@@ -781,6 +798,7 @@ struct LibraryManagerDialog final
             if (index != wxNOT_FOUND)
                 emit("library-remove", control->GetItemText(index, 4).ToStdString(wxConvUTF8));
         });
+        unregister->SetToolTip("Remove the library from this list and keep its files");
         const wxWeakRef<wxListCtrl> rows_for_default = rows;
         make_default = make_button(selected_actions, "Set default",
                                    "kicad.blocks.library-manager.default",
@@ -803,7 +821,7 @@ struct LibraryManagerDialog final
         body->Add(selected_actions, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
 
         window->SetSizer(body);
-        window->SetSize(parent->FromDIP(wxSize(880, 500)));
+        window->SetSize(parent->FromDIP(wxSize(880, 425)));
         window->CentreOnParent();
         const wxWeakRef<wxDialog> dialog_for_window_close = window;
         window->Bind(wxEVT_CLOSE_WINDOW, [emit = send, dialog_for_window_close](wxCloseEvent& event) {
@@ -838,6 +856,10 @@ struct LibraryManagerDialog final
             if (auto* button = default_for_actions.get())
                 button->Enable(std::get<2>(flags));
         };
+        rows->Bind(wxEVT_LIST_ITEM_ACTIVATED, [emit = send, library_rows](wxListEvent& event) {
+            if (auto* control = library_rows.get())
+                emit("library-dependencies", control->GetItemText(event.GetIndex(), 4).ToStdString(wxConvUTF8));
+        });
         rows->Bind(wxEVT_LIST_ITEM_SELECTED, [refresh = refresh_action_states](wxListEvent&) {
             refresh();
         });

@@ -10,6 +10,7 @@ Generated from the screen catalog. See the [gallery](visual-evidence.md) for lig
 | Block picker | Choose a record from Library tools | [browser.cpp](../native/browser.cpp) | picker |
 | Registered libraries | Register folders or Git libraries, check versions, set the default and manage dependencies | [browser.cpp](../native/browser.cpp) | libraries |
 | Library dependencies | Edit library versions, Git sources and local dependencies in a table | [dependency_dialog.hpp](../native/dependency_dialog.hpp) | dependencies |
+| Dependency form | Change a library source or required version without writing TOML | [dependency_dialog.hpp](../native/dependency_dialog.hpp) | dependency-form |
 | Manifest editor | Edit highlighted TOML with suggestions and live checks | [dependency_dialog.hpp](../native/dependency_dialog.hpp) | toml |
 | Dependency errors | Locate version conflicts and missing libraries before saving | [dependency_dialog.hpp](../native/dependency_dialog.hpp) | diagnostic |
 | Instance settings | Configure fields and apply or revert the draft | [instance_panel.hpp](../native/instance_panel.hpp) | source |

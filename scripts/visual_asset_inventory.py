@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 VIEWS = ("", "-narrow", "-source", "-details", "-picker", "-implementations",
-         "-parameters", "-profiles", "-layouts", "-libraries", "-dependencies", "-toml", "-diagnostic")
+         "-parameters", "-profiles", "-layouts", "-libraries", "-dependencies", "-toml", "-diagnostic", "-dependency-form")
 ASSET_NAMES = frozenset(f"native-browser-{theme}{view}.png"
                         for theme in ("light", "dark") for view in VIEWS)
 
