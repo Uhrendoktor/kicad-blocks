@@ -1,31 +1,29 @@
 # KiCad Blocks documentation
 
-Start with [installation and loading](getting-started.md), then [create and place your first block](tutorials/first-block.md). The [screenshot gallery](visual-evidence.md) shows the integrations.
+[Install the extension](getting-started.md), then [create and place your first block](tutorials/first-block.md). For a worked example, open the [STUSB4500 circuit](../examples/stusb4500/README.md).
 
-| Task | Guide |
+## Work with blocks
+
+| I want to… | Guide |
 | --- | --- |
-| Understand block ownership, native commands and update scope | [Block concept and workflow audit](explanation/block-concept.md) |
-| Build the native extension or inspect Python entry points | [What KiCad loads](getting-started.md#what-kicad-loads) |
-| Link local folders, install Git libraries and lock revisions | [Library dependencies](how-to/git-libraries.md) |
-| Create, place, configure or publish a block | [How-to guides](workflows.md) |
-| Look up actions, fields, file formats or settings | [Feature reference](reference.md) |
-| Understand facades, implementations and dependencies | [Architecture](explanation/architecture.md) |
-| Check tested versions and limitations | [Compatibility](explanation/compatibility.md) |
-| Inspect the USB-C example | [STUSB4500 example](../examples/stusb4500/README.md) |
+| Understand what a placed symbol shares with its library | [Block ownership and native commands](explanation/block-concept.md) |
+| Install a Git library, link a folder or update pinned versions | [Library dependencies](how-to/git-libraries.md) |
+| Reuse a circuit selection or sheet, browse libraries and place symbols | [Create and place](how-to/create-and-place.md) |
+| Choose a variant, edit parameters or assign pins | [Configure an instance](how-to/configure.md) |
+| Draw a facade, publish changes or synchronize a project copy | [Edit, publish and synchronize](how-to/publish-and-sync.md) |
+| Connect nested blocks, validate a library or generate recursive reports | [Nesting, BOM and ERC](how-to/nesting-and-validation.md) |
+| Store a board or apply a layout to a project copy | [PCB layouts](how-to/pcb-layouts.md) |
 
-## Development and acceptance
+## Reference
 
-- [Contributing](contributing.md) and [changelog](../CHANGELOG.md)
-- [Native workflow and migration plan](explanation/native-workflows.md) for the floating library browser, Properties panel and Symbol Properties tab
-- [UI review](ui-review.md), [platform acceptance matrix](platform-acceptance-matrix.md), and [automated UI testing](explanation/ui-testing-architecture.md)
+- [Actions, fields and file formats](reference.md)
+- [Architecture and data model](explanation/architecture.md)
+- [Supported environments and limitations](explanation/compatibility.md)
+- [Screenshots and live KiCad previews](visual-evidence.md)
+- [Troubleshooting](getting-started.md#troubleshoot-plugin-startup) and [changelog](../CHANGELOG.md)
 
-The compatibility guide is the concise product-facing summary. The platform matrix is the detailed requirement-to-code-to-test record; consult it when changing or reporting platform acceptance.
+## Development
 
-## Generated inventories
-
-[UI inventory](ui-inventory.md) and [dialog inventory](dialog-inventory.md) are generated outputs, not source contracts. Do not load either full inventory for routine work; search only the relevant screen/action or inspect its source catalog:
-
-- `tests/ui_contract_catalog.json` → `docs/ui-inventory.md`
-- `tests/dialog_callsite_catalog.json` → `docs/dialog-inventory.md`
-
-Edit the catalogs, then regenerate/check with `python scripts/generate_ui_inventory.py --check` and `python scripts/dialog_callsite_inventory.py --check`. See [UI testing architecture](explanation/ui-testing-architecture.md) for the contract and generation model.
+- [Source map](../native/README.md) and [contribution checks](contributing.md)
+- [UI review](ui-review.md) and [platform acceptance](platform-acceptance-matrix.md)
+- Generated [screen inventory](ui-inventory.md) and [dialog call sites](dialog-inventory.md)

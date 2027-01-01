@@ -17,7 +17,7 @@
 #include <wx/modalhook.h>
 #include <wx/uiaction.h>
 #include <algorithm>
-#include "../action_menu.hpp"
+#include "../ui/common/action_menu.hpp"
 #include <cstdint>
 #include <iostream>
 #include <map>

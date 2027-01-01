@@ -79,7 +79,7 @@ def validate_file(path: Path) -> list[str]:
 
 
 def main() -> int:
-    files = [ROOT / "README.md", ROOT / "CHANGELOG.md"]
+    files = [ROOT / "README.md", ROOT / "CHANGELOG.md", ROOT / "native/README.md"]
     for folder in ("docs", "examples"):
         files.extend(sorted((ROOT / folder).rglob("*.md")))
     errors = [error for path in files for error in validate_file(path)]

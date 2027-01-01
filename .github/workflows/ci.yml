@@ -228,7 +228,14 @@ jobs:
 
       - name: Validate generated files with KiCad
         shell: bash
-        run: "${RUNNER_TEMP}/kicad-blocks-venv/bin/python tests/validate_kicad_cli.py"
+        run: |
+          "$RUNNER_TEMP/kicad-blocks-venv/bin/python" tests/validate_kicad_cli.py --example-output build/example
+          python3 scripts/visual_asset_inventory.py build/example "$GITHUB_SHA" --example
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kicad-blocks-example
+          path: build/example
+          if-no-files-found: error
 
       - name: Install virtual-display GUI test dependencies
         shell: bash
@@ -335,7 +342,7 @@ jobs:
       - name: Verify the native IPC worker dependencies on CPython 3.13
         shell: bash
         run: |
-          PYTHONPATH=native "${RUNNER_TEMP}/kicad-blocks-venv-cp313/bin/python" -c "from kipy import KiCad; from native import ipc_worker"
+          PYTHONPATH=native "${RUNNER_TEMP}/kicad-blocks-venv-cp313/bin/python" -c "from kipy import KiCad; from native.bridge import ipc_worker"
 
       - name: Set up CPython 3.14.4
         uses: actions/setup-python@v5
@@ -380,7 +387,7 @@ jobs:
       - name: Verify the native IPC worker dependencies on CPython 3.14
         shell: bash
         run: |
-          PYTHONPATH=native "${RUNNER_TEMP}/kicad-blocks-venv-cp314/bin/python" -c "from kipy import KiCad; from native import ipc_worker"
+          PYTHONPATH=native "${RUNNER_TEMP}/kicad-blocks-venv-cp314/bin/python" -c "from kipy import KiCad; from native.bridge import ipc_worker"
 
       # Release publication is deliberately after validation and best-effort:
       # a transient GitHub upload outage must not mask a green KiCad test suite.
@@ -446,6 +453,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: kicad-blocks-visual-docs
+          path: ${{ runner.temp }}/kicad-blocks-visual-docs
+      - uses: actions/download-artifact@v4
+        with:
+          name: kicad-blocks-example
           path: ${{ runner.temp }}/kicad-blocks-visual-docs
       - name: Publish verified visual documentation previews
         shell: bash

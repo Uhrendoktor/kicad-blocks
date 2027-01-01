@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "native"))
 from kicad_blocks import instance as instance_service
 from kicad_blocks.properties import Inspector
 
-from native import ipc_worker
+from native.bridge import ipc_worker
 
 
 def _model(revision: str, *, block_id: str = "stable-block-id") -> dict:

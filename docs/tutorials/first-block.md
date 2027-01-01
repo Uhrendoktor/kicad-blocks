@@ -70,4 +70,4 @@ For implementation-level results, select the block instance and run **Export rec
 
 The shared library contains a reusable `.kicad_block` folder with a facade symbol and an editable implementation schematic tree. The consuming project contains one ordinary symbol instance and its local KiCad Blocks metadata. No child implementation sheet is inserted into the parent project.
 
-Continue with the [how-to guides](../workflows.md) to publish updates, create local copies, compose blocks, and reuse PCB layouts.
+Continue with the [how-to guides](../README.md#work-with-blocks) to publish updates, create local copies, compose blocks, and reuse PCB layouts.

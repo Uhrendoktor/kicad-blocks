@@ -31,7 +31,9 @@ endforeach()
 # KUA loads one module. Only IPC calls need a separate process, because
 # Eeschema must be free to serve them on its main thread.
 kua_add_python_extension(kicad_blocks_native ${editor_wx}
-    ENTRY extension.py BINDINGS browser.cpp WORKER ipc_worker.py
+    ENTRY bridge/extension.py
+    BINDINGS ui/editor.cpp
+    WORKER bridge/ipc_worker.py
     PYPROJECT pyproject.toml PACKAGES "${domain_dir}")
 
 if(BLOCKS_TEST_HOST)

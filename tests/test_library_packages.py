@@ -39,7 +39,7 @@ from kicad_blocks.repository import (
     resolve_dependency_graph,
 )
 
-from native import ipc_worker
+from native.bridge import ipc_worker
 
 
 def git(root, *args):
@@ -234,7 +234,7 @@ def test_native_add_and_edit_through_worker(tmp_path, monkeypatch):
     editor.selection.return_value = []
     kinds = SimpleNamespace(schematic="sch", pcb="pcb")
     monkeypatch.setitem(sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds))
-    browser = runpy.run_path(str(ROOT / "native/extension.py"))
+    browser = runpy.run_path(str(ROOT / "native/bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     browser["initialize"](native)

@@ -11,9 +11,9 @@ CATALOG = ROOT / "tests/dialog_callsite_catalog.json"
 
 def load_catalog():
     kinds = json.loads(CATALOG.read_text(encoding="utf-8"))
-    bindings = (ROOT / "native/browser.cpp").read_text(encoding="utf-8")
+    bindings = (ROOT / "native/ui/editor.cpp").read_text(encoding="utf-8")
     rows = []
-    for path in [ROOT / "native/extension.py", ROOT / "native/kicad_blocks/properties.py"]:
+    for path in [ROOT / "native/bridge/extension.py", ROOT / "native/kicad_blocks/properties.py"]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for function in ast.walk(tree):
             if not isinstance(function, ast.FunctionDef):
@@ -26,7 +26,7 @@ def load_catalog():
                     continue
                 if f'.def("{method}",' not in bindings:
                     raise ValueError(f"Missing native binding for {method}")
-                rows.append((method, kinds[method], path.name, function.name, node.lineno))
+                rows.append((method, kinds[method], path.relative_to(ROOT / "native").as_posix(), function.name, node.lineno))
     missing = kinds.keys() - {row[0] for row in rows}
     if missing:
         raise ValueError(f"Unused dialog bindings {sorted(missing)}")
@@ -39,7 +39,7 @@ def render_inventory(rows):
              "identify requests. Desktop testing covers actual OS dialogs separately."), "",
              "| Native method | Task | Caller | Line |", "| --- | --- | --- | --- |"]
     for method, task, path, callback, line in rows:
-        lines.append(f"| {method} | {task} | {path} · {callback} | {line} |")
+        lines.append(f"| {method} | {task} | [{path}](../native/{path}) · {callback} | {line} |")
     return "\n".join(lines) + "\n"
 
 

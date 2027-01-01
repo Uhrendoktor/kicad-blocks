@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.publish_visual_docs import ASSET_NAMES, verify_bundle
+from scripts.publish_visual_docs import verify_bundle
+from scripts.visual_asset_inventory import ASSET_NAMES, EXAMPLE_NAMES, write_manifest
 
 
 class VerifyVisualBundleTests(unittest.TestCase):
@@ -43,6 +44,17 @@ class VerifyVisualBundleTests(unittest.TestCase):
         for name in ASSET_NAMES:
             with self.subTest(asset=name):
                 self.assertIn(f"/previews/{name}", text)
+
+    def test_example_links_and_provenance(self) -> None:
+        guide = (Path(__file__).resolve().parents[1] / "examples/stusb4500/README.md").read_text(encoding="utf-8")
+        for name in EXAMPLE_NAMES:
+            self.assertIn(f"/previews/{name}", guide)
+            (self.root / name).write_bytes(b"<svg/>" if name.endswith(".svg") else b"(kicad_sch)")
+        write_manifest(self.root, self.source_sha, example=True)
+        example = verify_bundle(self.root, self.source_sha, example=True)
+        self.assertEqual(set(example["assets"]), EXAMPLE_NAMES)
+        with self.assertRaisesRegex(ValueError, "not checked-out source"):
+            verify_bundle(self.root, "b" * 40, example=True)
 
     def test_rejects_stale_source_commit(self) -> None:
         with self.assertRaisesRegex(ValueError, "not checked-out source"):

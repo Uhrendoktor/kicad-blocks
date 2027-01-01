@@ -13,9 +13,9 @@ import tempfile
 from pathlib import Path
 
 try:  # Package import for tests; direct import when executed as a script.
-    from .visual_asset_inventory import ASSET_NAMES
+    from .visual_asset_inventory import ASSET_NAMES, EXAMPLE_NAMES
 except ImportError:  # pragma: no cover - exercised by the release CLI.
-    from visual_asset_inventory import ASSET_NAMES
+    from visual_asset_inventory import ASSET_NAMES, EXAMPLE_NAMES
 BRANCH = "docs/previews"
 
 
@@ -43,8 +43,9 @@ def git(
     return run(*command, check=check)
 
 
-def verify_bundle(source_dir: Path, source_sha: str) -> dict:
-    manifest_path = source_dir / "manifest.json"
+def verify_bundle(source_dir: Path, source_sha: str, *, example: bool = False) -> dict:
+    expected_names = EXAMPLE_NAMES if example else ASSET_NAMES
+    manifest_path = source_dir / ("example.json" if example else "manifest.json")
     if not manifest_path.is_file():
         raise FileNotFoundError(f"Visual documentation manifest is missing: {manifest_path}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -55,9 +56,9 @@ def verify_bundle(source_dir: Path, source_sha: str) -> dict:
             f"Visual assets represent {manifest.get('source_sha')!r}, not checked-out source {source_sha!r}."
         )
     assets = manifest.get("assets")
-    if not isinstance(assets, dict) or set(assets) != ASSET_NAMES:
+    if not isinstance(assets, dict) or set(assets) != expected_names:
         raise ValueError(
-            f"Visual asset inventory mismatch; expected={sorted(ASSET_NAMES)}, actual={sorted(assets or {})}."
+            f"Visual asset inventory mismatch; expected={sorted(expected_names)}, actual={sorted(assets or {})}."
         )
     for name, expected_hash in assets.items():
         path = source_dir / name
@@ -77,6 +78,8 @@ def publish(
     token: str,
 ) -> str:
     manifest = verify_bundle(source_dir, source_sha)
+    example = verify_bundle(source_dir, source_sha, example=True)
+    manifest["assets"].update(example["assets"])
     if not token:
         raise ValueError("A GitHub Actions token is required to publish visual previews.")
     with tempfile.TemporaryDirectory(prefix="kicad-blocks-visual-publish-") as temporary:
@@ -96,18 +99,23 @@ def publish(
         else:
             git(token, "checkout", "-b", BRANCH, cwd=worktree)
 
+        # Only generated assets belong on this branch. Older checkouts also
+        # carried an unrelated snapshot of the retired toolbar plugin.
+        run("git", "-C", str(worktree), "read-tree", "--empty")
         published = worktree / "previews"
         shutil.rmtree(published, ignore_errors=True)
         published.mkdir(parents=True, exist_ok=True)
-        for name in sorted(ASSET_NAMES):
+        for name in sorted(manifest["assets"]):
             shutil.copy2(source_dir / name, published / name)
-        shutil.copy2(source_dir / "manifest.json", published / "manifest.json")
+        (published / "manifest.json").write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
         provenance = {
             "source_commit": source_sha,
             "workflow_run_id": str(run_id),
             "workflow_run_number": str(run_number),
             "assets": manifest["assets"],
-            "example": manifest.get("example"),
+            "example": sorted(example["assets"]),
         }
         (published / "provenance.json").write_text(
             json.dumps(provenance, indent=2, sort_keys=True) + "\n",
@@ -135,7 +143,7 @@ def publish(
             raise RuntimeError(f"Published visual branch mismatch: remote={remote_sha} local={local_sha}")
         print(
             f"kicad-visual-publish=passed source_sha={source_sha} "
-            f"asset_count={len(ASSET_NAMES)} branch={BRANCH} commit={remote_sha}"
+            f"asset_count={len(manifest['assets'])} branch={BRANCH} commit={remote_sha}"
         )
         return remote_sha
 

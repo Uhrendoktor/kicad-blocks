@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -45,10 +46,12 @@ class ReleasePackageTests(unittest.TestCase):
                 names = archive.namelist()
                 prefix = "kicad-blocks-1.1.0-linux-x86_64/"
                 self.assertIn(prefix + "README.md", names)
-                readme = archive.read(prefix + "README.md").decode()
-                for target in re.findall(r"\]\(([^)]+)\)", readme):
-                    if "://" not in target and not target.startswith("#"):
-                        self.assertIn(prefix + target.partition("#")[0], names)
+                for page in (name for name in names if name.endswith(".md")):
+                    for target in re.findall(r"\]\(([^)]+)\)", archive.read(page).decode()):
+                        if "://" in target or target.startswith("#"):
+                            continue
+                        path = posixpath.join(posixpath.dirname(page), target.partition("#")[0])
+                        self.assertIn(posixpath.normpath(path), names, f"{page} links to {target}")
                 self.assertIn(prefix + "LICENSE", names)
                 self.assertIn(prefix + "docs/live-kicad/schematic-editor.png", names)
                 self.assertIn(prefix + "docs/live-kicad/symbol-properties.png", names)
@@ -74,8 +77,10 @@ class ReleasePackageTests(unittest.TestCase):
                                      for name in names))
                 for path in ("scripts/install_native.py", "docs/getting-started.md",
                              "native/kua-plugin.toml", "native/pyproject.toml", "native/uv.lock",
-                             "native/CMakeLists.txt", "native/browser.cpp", "native/preview.hpp",
-                             "native/extension.py", "native/ipc_worker.py",
+                             "native/README.md", "native/CMakeLists.txt", "native/ui/editor.cpp",
+                             "native/ui/common/dialogs.hpp", "native/ui/editor/symbol_page.hpp",
+                             "native/ui/library/browser.hpp", "native/ui/library/preview.hpp",
+                             "native/bridge/extension.py", "native/bridge/ipc_worker.py",
                              "native/kicad_blocks/native_workflows.py"):
                     self.assertIn(prefix + path, names)
                 self.assertIn(prefix + "native/requirements.txt", names)
