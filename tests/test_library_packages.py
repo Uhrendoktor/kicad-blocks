@@ -453,3 +453,43 @@ def test_invalid_version_requirements_rejected_before_fetch(tmp_path, monkeypatc
         install(tmp_path)
     assert not (tmp_path / LOCK).exists()
 
+
+def test_cargo_shorthand_links_a_sibling_and_checks_its_version(tmp_path):
+    root, child = tmp_path / "top", tmp_path / "power"
+    for folder in (root, child):
+        folder.mkdir()
+    (child / MANIFEST).write_text('[package]\nname = "power"\nversion = "1.5.0"\n')
+    manifest = root / MANIFEST
+    manifest.write_text('[dependencies]\npower = ">=1.2, <2"\n')
+    install(root, offline=True)
+    assert installed_roots(root) == [root, child]
+    assert read_lock(root)["package"][0]["path"] == "../power"
+    manifest.write_text('[dependencies.power]\nversion = ">=1.2, <2"\n')
+    install(root, offline=True, locked=True)
+    manifest.write_text('[dependencies]\npower = "2.*"\n')
+    with pytest.raises(ValueError, match="does not satisfy"):
+        install(root, offline=True)
+
+
+def test_dependency_editor_checks_only_local_data_and_suggests_remaining_keys(tmp_path, monkeypatch):
+    from kicad_blocks.dependency_editor import ManifestEditor
+
+    monkeypatch.setattr(subprocess, "run", Mock(side_effect=AssertionError))
+    editor = ManifestEditor(tmp_path)
+    text = ('[package]\nname = "drive"\nversion = "1.2.3"\n[dependencies]\n'
+            'filter = "1.2"\nusb = {git="https://example.org/usb.git", version="~1.0"}\n')
+    name, version, rows, error = editor.inspect(text)
+    assert (name, version, error) == ("drive", "1.2.3", "")
+    assert rows[0]["kind"] == "Sibling" and "Missing path" in rows[0]["error"]
+    assert rows[1]["state"] == "Check on install"
+    assert "line 2" in editor.inspect('[dependencies]\nfoo = }')[3]
+    assert editor.complete("[dep") == (3, ["dependencies]"])
+    assert editor.complete('foo = { path = "../foo", ver') == (3, ['version = ""'])
+    assert 'path = ""' not in editor.complete('foo = { path = "../foo", ')[1]
+    assert list(tmp_path.iterdir()) == []
+    assert editor.complete('foo = { path = "../foo", ') == (0, ['version = ""'])
+    assert editor.complete('[dependencies.usb]\ngit = "https://example.org/usb"\ntag = "v1"\n') == (0, ['version = ""'])
+    assert editor.complete('[dependencies]\nfilter')[1][0] == 'filter = "1.2"'
+    assert editor.problem_line(text, "", "filter") == 5
+    assert editor.problem_line(text, "Invalid version requirement for usb: 'bad'.", "") == 6
+    assert editor.problem_line(text, "Invalid value (at line 4, column 2)", "") == 4

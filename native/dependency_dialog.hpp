@@ -15,6 +15,8 @@ class DependencyDialog final : public wxDialog
     wxTextCtrl* code{};
     wxStaticText *package{}, *message{}, *source{};
     wxButton *edit{}, *remove{}, *identity{}, *link{}, *git{}, *install{}, *update{};
+    wxButton* locate{};
+    int errorLine = 0;
     wxTimer debounce;
     std::vector<Values> rows;
     std::string name, version, problem;
@@ -55,15 +57,19 @@ class DependencyDialog final : public wxDialog
             return row["error"].rfind(row["name"] + " ", 0) == 0 ? row["error"]
                 : row["name"] + " — " + row["error"];
         };
-        std::string error = problem;
-        if (valid && !rows[index]["error"].empty())
-            error = diagnostic(rows[index]);
-        if (error.empty())
+        Values* invalid = valid && !rows[index]["error"].empty() ? &rows[index] : nullptr;
+        if (!invalid && problem.empty())
             for (auto& row : rows)
                 if (!row["error"].empty()) {
-                    error = diagnostic(row);
+                    invalid = &row;
                     break;
                 }
+        const auto error = invalid ? diagnostic(*invalid) : problem;
+        errorLine = error.empty() ? 0 :
+            model.attr("problem_line")(draft(), problem, invalid ? invalid->at("name") : "").cast<int>();
+        locate->Show(errorLine > 0);
+        if (errorLine > 0)
+            locate->SetLabel(wxString::Format("Show line %d", errorLine));
         install->Enable(error.empty());
         update->Enable(error.empty());
         message->SetForegroundColour(error.empty() ? GetForegroundColour() : warning(this));
@@ -84,10 +90,19 @@ class DependencyDialog final : public wxDialog
         const bool dark = code->GetBackgroundColour().GetLuminance() < 0.45;
         const wxColour colors[] = {wxColour(dark ? "#c9abff" : "#6e389e"), wxColour(dark ? "#8acbff" : "#105f9e"),
                                    wxColour(dark ? "#9de1b5" : "#146646"), wxColour(dark ? "#b6b8bf" : "#606678")};
-        code->SetStyle(0, code->GetLastPosition(), wxTextAttr(code->GetForegroundColour()));
+        wxTextAttr plain(code->GetForegroundColour());
+        plain.SetFontUnderlined(false);
+        code->SetStyle(0, code->GetLastPosition(), plain);
         using Runs = std::vector<std::tuple<long, long, int>>;
         for (auto [start, end, style] : model.attr("styles")(draft()).cast<Runs>())
             code->SetStyle(start, end, wxTextAttr(colors[style]));
+        if (errorLine > 0 && errorLine <= code->GetNumberOfLines()) {
+            const auto start = code->XYToPosition(0, errorLine - 1);
+            wxTextAttr issue(warning(code));
+            issue.SetFontUnderlined(true);
+            if (start >= 0)
+                code->SetStyle(start, start + code->GetLineLength(errorLine - 1), issue);
+        }
         formatting = false;
     }
 
@@ -243,13 +258,19 @@ class DependencyDialog final : public wxDialog
         auto end = code->GetInsertionPoint();
         auto [count, options] = model.attr("complete")(utf(code->GetRange(0, end))).cast<std::pair<int, Strings>>();
         if (options.empty()) {
-            wxBell();
+            if (install->IsEnabled())
+                message->SetLabelText("No matching keys here. Try a new line in [dependencies] or type a package name.");
+            else
+                wxBell();
             return;
         }
         wxMenu menu;
         for (const auto& text : options)
             menu.Append(wxID_ANY, wxs(text));
-        auto chosen = code->GetPopupMenuSelectionFromUser(menu);
+        auto point = code->PositionToCoords(end);
+        if (point != wxDefaultPosition)
+            point.y += code->GetCharHeight();
+        auto chosen = code->GetPopupMenuSelectionFromUser(menu, point);
         if (chosen == wxID_NONE)
             return;
         auto text = menu.FindItem(chosen)->GetItemLabelText();
@@ -317,8 +338,11 @@ class DependencyDialog final : public wxDialog
                 return;
             auto key = rows.at(index)["name"];
             if (wxMessageBox(wxs("Remove " + key + " from this draft? Its files stay on disk."),
-                             "Remove dependency", wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) == wxYES)
-                change("remove", key, {});
+                             "Remove dependency", wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) == wxYES) {
+                auto error = change("remove", key, {});
+                if (!error.empty())
+                    wxMessageBox(wxs(error), "Could not remove dependency", wxOK | wxICON_ERROR, this);
+            }
         });
         table->Bind(wxEVT_LIST_ITEM_ACTIVATED, [edit_row](wxListEvent&) { edit_row(); });
         table->Bind(wxEVT_LIST_ITEM_SELECTED, [&](wxListEvent&) { show_selection(); });
@@ -349,6 +373,20 @@ class DependencyDialog final : public wxDialog
         message->SetMinSize(wxSize(-1, GetCharHeight() * 2 + gap));
         body->Add(message, 0, wxLEFT | wxRIGHT | wxEXPAND, gap * 2);
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+        locate = new wxButton(this, wxID_ANY, "Show error");
+        locate->SetName("kicad.blocks.library-dependencies.locate");
+        locate->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
+            book->SetSelection(1);
+            if (errorLine <= 0 || errorLine > code->GetNumberOfLines())
+                return;
+            auto at = code->XYToPosition(0, errorLine - 1);
+            if (at >= 0) {
+                code->SetFocus();
+                code->SetInsertionPoint(at);
+                code->ShowPosition(at);
+            }
+        });
+        buttons->Add(locate, 0, wxLEFT, gap);
         buttons->AddStretchSpacer();
         update = new wxButton(this, wxID_APPLY, "Save and update");
         update->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { EndModal(wxID_APPLY); });
@@ -366,11 +404,12 @@ class DependencyDialog final : public wxDialog
             if (!formatting) {
                 install->Disable();
                 update->Disable();
+                locate->Hide();
                 debounce.StartOnce(240);
             }
         });
         code->Bind(wxEVT_KEY_DOWN, [&](wxKeyEvent& event) {
-            if (event.GetKeyCode() == WXK_SPACE && event.ControlDown())
+            if (event.GetKeyCode() == WXK_SPACE && (event.ControlDown() || event.RawControlDown()))
                 complete();
             else
                 event.Skip();
@@ -382,6 +421,8 @@ class DependencyDialog final : public wxDialog
         refresh();
         if (!problem.empty())
             book->SetSelection(1);
+        else
+            table->SetFocus();
         CentreOnParent();
     }
 

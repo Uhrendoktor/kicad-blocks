@@ -23,6 +23,7 @@ with ZipFile(archive) as bundle:
         assert b"tkinter" not in bundle.read(f"kicad_blocks/{name}").lower(), name
 
 sys.path.insert(0, archive)
+from kicad_blocks.dependency_editor import ManifestEditor
 from kicad_blocks.instance import snapshot
 from kicad_blocks.model import parse_parameters, parse_pins
 from kicad_blocks.package_manager import install
@@ -54,6 +55,21 @@ with tempfile.TemporaryDirectory() as home:
         'support = { path = "../support", version = "0.2.0" }\n'
     )
     install(library, allow_local=True)
+
+    # Use the packaged TOML parser and lexer, including a non-ASCII comment.
+    editor = ManifestEditor(library)
+    original = '# Versorgung – µA\n[package]\nname = "power-stages"\nversion = "1.5.0"\n[dependencies]\n'
+    values = {"name": "logic", "kind": "Git", "source": "https://example.org/logic.git",
+              "selector": "tag", "ref": "v1.0", "version": "1"}
+    draft, problem = editor.change(original, "edit", "", values)
+    assert not problem and draft.startswith(original) and 'tag = "v1.0"' in draft
+    assert {style for _, _, style in editor.styles(draft)} == {0, 1, 2, 3}
+    edited, problem = editor.change(draft, "edit", "logic", dict(values, selector="branch", ref="main"))
+    assert not problem and 'branch = "main"' in edited and "tag =" not in edited
+    assert editor.change(edited, "edit", "", values)[0] == edited
+    assert editor.change(edited, "remove", "logic", {}) == (original, "")
+    updated, problem = editor.change(edited, "package", "", {"name": "power-stages", "version": "1.6.0"})
+    assert not problem and 'version = "1.6.0"' in updated and updated.startswith("# Versorgung")
 
     fields = {"KB_PARAM_OUTPUT_VOLTAGE": "3.3", "KB_PARAM_ENABLE": "true",
               "KB_PROFILE": "standard", "KB_LAYOUT": "compact"}

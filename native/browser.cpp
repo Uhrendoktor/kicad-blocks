@@ -747,6 +747,12 @@ struct LibraryManagerDialog final
         rows->InsertColumn(4, "Registered folder", wxLIST_FORMAT_LEFT, window->FromDIP(390));
         body->Add(rows.get(), 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
 
+        auto* path = new wxTextCtrl(window, wxID_ANY, wxEmptyString, wxDefaultPosition,
+                                    wxDefaultSize, wxTE_READONLY);
+        path->SetName("kicad.blocks.library-manager.path");
+        path->SetHint("Select a library to copy its folder path");
+        body->Add(path, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
+
         auto make_button = [&](wxSizer* target, const char* label, const char* name, auto click) {
             auto* control = new wxButton(window, wxID_ANY, wxString::FromUTF8(label));
             control->SetName(name);
@@ -838,7 +844,7 @@ struct LibraryManagerDialog final
         const auto row_permissions = permissions;
         const auto deps_button = dependencies;
         refresh_action_states = [row_permissions, rows_for_actions, change_for_actions, deps_button,
-                                  unregister_for_actions, default_for_actions] {
+                                  unregister_for_actions, default_for_actions, folder = wxWeakRef<wxTextCtrl>(path)] {
             auto* control = rows_for_actions.get();
             const long index = control
                 ? control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED)
@@ -847,6 +853,10 @@ struct LibraryManagerDialog final
                                static_cast<size_t>(index) < row_permissions->size();
             const auto flags = valid ? (*row_permissions)[static_cast<size_t>(index)]
                                      : std::tuple<bool, bool, bool>{false, false, false};
+            if (auto* value = folder.get()) {
+                value->ChangeValue(valid ? control->GetItemText(index, 4) : wxString{});
+                value->ShowPosition(0);
+            }
             if (auto* button = deps_button.get())
                 button->Enable(valid);
             if (auto* button = change_for_actions.get())

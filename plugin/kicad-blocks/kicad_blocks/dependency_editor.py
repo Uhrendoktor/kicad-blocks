@@ -166,20 +166,63 @@ class ManifestEditor:
         return result
 
     @staticmethod
+    def problem_line(text, message, dependency):
+        """Return a one-based location only when it belongs to this draft."""
+        if not dependency:
+            if packages.LOCK in message:
+                return 0
+            match = re.search(r"\(at line (\d+), column \d+\)", message)
+            if match:
+                return int(match[1])
+            if "(at end of document)" in message:
+                return max(1, len(text.splitlines()))
+            requirement = re.search(r"^Invalid version requirement for ([\w-]+)[.:]", message)
+            if not requirement:
+                return 0
+            dependency = requirement[1]
+        key = r"""["']?""" + re.escape(dependency) + r"""["']?"""
+        in_dependencies = False
+        for number, line in enumerate(text.splitlines(), 1):
+            if line.lstrip().startswith("["):
+                if re.match(r"\s*\[\s*dependencies\s*\.\s*" + key + r"\s*\]", line):
+                    return number
+                in_dependencies = bool(re.match(r"\s*\[\s*dependencies\s*\]", line))
+            elif in_dependencies and re.match(r"\s*" + key + r"\s*=", line):
+                return number
+        return 0
+
+    @staticmethod
     def complete(before):
-        """Offer manifest keys and dependency snippets at the cursor."""
-        line = before.rsplit("\n", 1)[-1]
+        """Suggest keys valid for this table, excluding conflicting source selectors."""
+        previous, _, line = before.rpartition("\n")
         prefix = re.search(r"[a-zA-Z0-9_-]*$", line)[0]
+        headers = list(re.finditer(r"(?m)^\s*\[\s*([\w.-]+)\s*\]", previous))
+        section = headers[-1][1] if headers else ""
+        existing = {match[1] for match in headers}
+        sections = [key for key in ("package", "dependencies") if key not in existing]
+        inline = line.count("{") > line.count("}")
         if line.lstrip().startswith("[") and "]" not in line:
-            options = ["package]", "dependencies]"]
-        elif line.count("{") > line.count("}"):
-            options = [f'{key} = ""' for key in ("path", "git", "version", "branch", "tag", "rev")
-                       if not re.search(rf"\b{key}\s*=", line)]
-        elif before.rfind("[package]") > before.rfind("[dependencies]"):
-            options = ['name = ""', 'version = "0.1.0"']
+            options = [key + "]" for key in sections]
+        elif inline or section.startswith("dependencies.") or section == "package":
+            fields = line.split("{", 1)[1] if inline else previous[headers[-1].end():]
+            keys = set(re.findall(r"(?:^|,)\s*([\w-]+)\s*=", fields, re.MULTILINE))
+            if section == "package" and not inline:
+                options = [item for item in ('name = ""', 'version = "0.1.0"') if item.split()[0] not in keys]
+                options.extend("[" + key + "]" for key in sections)
+            else:
+                refs = {"branch", "tag", "rev"}
+                candidates = ["version"]
+                if not keys.intersection({"path", "git"}):
+                    candidates.extend(["git"] if keys & refs else ["path", "git"])
+                if "path" not in keys and not keys & refs:
+                    candidates.extend(["branch", "tag", "rev"])
+                options = [f'{key} = ""' for key in candidates if key not in keys]
         else:
-            options = ['[package]', '[dependencies]', 'power = "1.2"',
-                       'power = { path = "../power", version = "1.2" }',
-                       'power = { git = "https://github.com/owner/power.git", version = "1.2" }']
-        matches = [option for option in options if option.startswith(prefix)]
-        return len(prefix), matches
+            options = ["[" + key + "]" for key in sections]
+            if section == "dependencies":
+                # Keep the user's own package name when expanding a dependency.
+                name = prefix or "power"
+                options.extend([f'{name} = "1.2"',
+                                f'{name} = {{ path = "../{name}", version = "1.2" }}',
+                                f'{name} = {{ git = "https://github.com/owner/{name}.git", version = "1.2" }}'])
+        return len(prefix), [option for option in options if option.startswith(prefix)]

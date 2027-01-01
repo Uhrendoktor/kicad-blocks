@@ -148,19 +148,31 @@ class DialogCapture final : public wxTimer
             check(text && !text->IsEditable() && text->GetValue().Contains("Block ID") &&
                       text->GetValue().Contains("OUTPUT_VOLTAGE") && text->GetValue().Contains("Current KiCad selection"),
                   "Missing full catalog values");
-        } else if (suffix == "-dependencies" || suffix == "-toml" || suffix == "-diagnostic") {
+        } else if (suffix == "-dependencies" || suffix == "-toml" || suffix == "-diagnostic" ||
+                   suffix == "-toml-error") {
             auto* tabs = wxDynamicCast(find("kicad.blocks.library-dependencies.tabs"), wxNotebook);
             auto* rows = wxDynamicCast(find("kicad.blocks.library-dependencies.rows"), wxListCtrl);
             auto* status = wxDynamicCast(find("kicad.blocks.library-dependencies.status"), wxStaticText);
             check(tabs && tabs->GetPageCount() == 3 && rows && status, "Missing dependency views");
             auto* text = wxDynamicCast(find("kicad.blocks.library-dependencies.manifest"), wxTextCtrl);
             auto* link = wxDynamicCast(find("kicad.blocks.library-dependencies.link"), wxButton);
+            if (suffix == "-toml-error") {
+                check(tabs->GetSelection() == 1 && text->GetInsertionPoint() == text->XYToPosition(0, 6),
+                      "Show line missed the invalid dependency");
+                capture_window(dialog, suffix);
+                seen = true;
+                dialog->EndModal(wxID_CANCEL);
+                return;
+            }
             if (suffix == "-diagnostic") {
                 check(!dialog->FindWindow(wxID_OK)->IsEnabled() && !dialog->FindWindow(wxID_APPLY)->IsEnabled() &&
                       status->GetLabelText().Contains("does not satisfy"), "No diagnostic for incompatible local version");
                 capture_window(dialog, suffix);
-                seen = true;
-                dialog->EndModal(wxID_CANCEL);
+                auto* locate = find("kicad.blocks.library-dependencies.locate");
+                check(locate && locate->IsShown() && locate->GetLabel().Contains("7"), "Missing dependency location");
+                wxCommandEvent click(wxEVT_BUTTON, locate->GetId());
+                locate->ProcessWindowEvent(click);
+                inspect("-toml-error");
                 return;
             }
             check(link && link->IsEnabled() && link->GetLabel() == wxString::FromUTF8("Link folder…"),
