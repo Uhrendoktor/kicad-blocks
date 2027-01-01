@@ -1,35 +1,27 @@
 # KiCad Blocks
 
-Turn selected schematic circuit items or a hierarchical sheet into a reusable circuit. Place a standard KiCad symbol in each project and keep the editable schematic, variants and PCB layouts together in a shared library.
+Turn a circuit selection or a hierarchical sheet into a reusable block. Place it as a symbol, wire its pins in KiCad and open the schematic behind it to edit the circuit. Each placement can have its own parameters, implementation and PCB layout.
 
-Choose **Libraries… → Add from Git…** to install an external library and its dependencies. Double-click a registered library to link folders, add Git sources and check versions. The [dependency editor](docs/how-to/git-libraries.md) also offers highlighted TOML, **Ctrl+Space** suggestions and error locations. Commit the manifest and lockfile together.
+[Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Documentation](docs/README.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md)
 
-[What a block means](docs/explanation/block-concept.md) · [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
+The ECC83 example shows the schematic preview beside the selected instance’s Properties panel. Switch tabs to inspect the [facade](docs/live-kicad/facade-dock.png) or [routed board](docs/live-kicad/pcb-dock.png).
 
-Choose **Place → Functional Block…** to place a circuit or **View → Functional Block Library** to search across libraries in a floating window. The [KUA host](docs/getting-started.md#enable-native-previews) shows **Facade**, **Schematic**, **PCB** and **Details** tabs. Manage folders in **Preferences → Manage KiCad Blocks Libraries** in Eeschema or its project manager while Eeschema is open.
-
-Press **E** over a placed block and choose **KiCad Blocks** to configure the instance, review an update, manage a local copy, edit its facade, find its source or open its schematic and PCB. The **Pin Functions** and **Pin Map** tabs let you [pick pins on the symbol](docs/how-to/configure.md#edit-pin-assignments-on-the-symbol). Select the block on the sheet to keep its editable parameters visible in Eeschema’s **Properties** panel.
-
-Choose **Create and edit facade in Symbol Editor** when making a block, or **Edit facade** under the library preview. [Draw lines and arcs, move pins and save](docs/how-to/publish-and-sync.md#draw-a-facade-in-symbol-editor) in [KiCad’s Symbol Editor](docs/live-kicad/symbol-editor-window.png). Publish when you want to share the drawing.
-
-The ECC83 example shows the [Push-pull schematic](docs/live-kicad/schematic-dock.png) in the browser while X1 has a draft BIAS value in Properties. Switch views to inspect the [facade](docs/live-kicad/facade-dock.png) or [routed PCB layout](docs/live-kicad/pcb-dock.png).
-
-[![KiCad displaying the ECC83 schematic preview beside the native Block form](docs/live-kicad/schematic-editor.png)](docs/visual-evidence.md#live-gal-preview-check)
+[![KiCad displaying the ECC83 push-pull schematic and the settings for X1](docs/live-kicad/schematic-editor.png)](docs/visual-evidence.md#live-gal-preview-check)
 
 ## Install
 
-Use the [KUA proxies](docs/getting-started.md#enable-native-previews) and **Blocks extension** compiled for the installed stock KiCad package and wxWidgets runtime. You can use the packaged editor binaries without rebuilding KiCad. Leave the legacy IPC toolbar plugin disabled.
+Use the [KUA proxies and Blocks extension](docs/getting-started.md#build-the-kua-extension) compiled for your stock KiCad package and wxWidgets runtime. Installing them requires no KiCad rebuild. The full IPC tests target KiCad 10.99 nightly on Linux x86_64 with CPython 3.12. [Check compatibility](docs/explanation/compatibility.md) before building.
 
-The [loading guide](docs/getting-started.md#what-kicad-loads) explains the native extension, embedded Python and the private headless document-operation worker.
+## Work in KiCad
 
-The full IPC integration tests target **KiCad 10.99 nightly on Linux x86_64 with CPython 3.12**. See [compatibility and test coverage](docs/explanation/compatibility.md) for other environments and the limits of schematic placement.
+| Task | Where to start |
+| --- | --- |
+| [Add a library](docs/how-to/git-libraries.md) | **Preferences → Manage KiCad Blocks Libraries**. Link a folder or install a Git repository and its dependencies. |
+| [Create a block](docs/how-to/create-and-place.md) | **Tools → Create Block from Selection or Sheet…**. Select a circuit with named labels, select one sheet or clear the selection to use the open sheet. |
+| [Draw its symbol](docs/how-to/publish-and-sync.md#draw-a-facade-in-symbol-editor) | Choose **Edit facade** in the library preview. Draw lines and arcs and move pins in Symbol Editor. Save to the project and publish to share. |
+| [Browse and place](docs/how-to/create-and-place.md) | **View → Functional Block Library** or **Place → Functional Block…**. Search across libraries and double-click a block. |
+| [Configure an instance](docs/how-to/configure.md) | Select it in **Properties → Block** or press **E** over the symbol. **KiCad Blocks** opens instance actions. **Pin Functions** and **Pin Map** let you pick pins on the drawing. |
 
-## Use a block
+KiCad’s ordinary ERC and BOM see the [facade and its pins](docs/explanation/block-concept.md). Use [recursive reports](docs/how-to/nesting-and-validation.md) to include the internal circuit. [Applying a PCB layout](docs/how-to/pcb-layouts.md) writes a separate board copy.
 
-1. Select circuit items (including a component and named net labels), select one hierarchical sheet, or clear the selection to use the open sheet. Choose **Tools → Create Block from Selection or Sheet…**.
-2. Expand a library in the floating browser and choose **Place block**. With the matching KUA Eeschema proxy, click to place the facade or press Escape to cancel. Hosts with only IPC placement insert at sheet center and select the symbol for **Move**.
-3. [Configure the instance](docs/how-to/configure.md) to choose a variant, profile, parameters or stored layout. [Publish revisions](docs/how-to/publish-and-sync.md) to share changes.
-
-KiCad’s project ERC and BOM see the facade and its pins. Use [recursive checks and BOM](docs/how-to/nesting-and-validation.md) to include the stored implementation. [Applying a PCB layout](docs/how-to/pcb-layouts.md) writes a separate board copy.
-
-[Contribute](docs/contributing.md) · [Report an issue](https://github.com/Uhrendoktor/kicad-blocks/issues) · [CI](https://github.com/Uhrendoktor/kicad-blocks/actions/workflows/ci.yml) · [MIT license](LICENSE)
+[Contribute](docs/contributing.md) · [Source map](native/README.md) · [Report an issue](https://github.com/Uhrendoktor/kicad-blocks/issues) · [CI](https://github.com/Uhrendoktor/kicad-blocks/actions/workflows/ci.yml) · [MIT license](LICENSE)

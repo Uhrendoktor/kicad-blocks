@@ -1,38 +1,8 @@
 # Install and enable KiCad Blocks
 
-The supported architecture is the **KUA native extension**. It owns every production visual surface inside KiCad through C++/wxWidgets and keeps Python for the Blocks domain/application layer.
+KiCad Blocks uses one KUA extension and a matching pair of editor proxies. You can keep the stock KiCad executables and original editor modules. Remove any older standalone IPC toolbar installation before enabling KUA.
 
-Enable the KiCad API in **Preferences → Plugins** in each editor you use. Save the active document before running a command.
-
-## What KiCad loads
-
-| Component | Who starts it | Purpose |
-| --- | --- | --- |
-| [KUA manifest](../native/kua-plugin.toml) and [browser.cpp](../native/browser.cpp) | KUA loads one Blocks shared library into the editor | Owns the **Blocks** menu, dockable wxWidgets browser, native dialogs, file choosers and the editor-owned Properties child panel. |
-| [extension.py](../native/extension.py) | KUA imports this single Python entry for the editor | Handles editor lifecycle, selection snapshots, catalog/domain operations and commands inside the plugin's managed Python subinterpreter. |
-| [ipc_worker.py](../native/ipc_worker.py) | KUA starts a private one-shot worker only for document operations that must run outside the editor GUI thread | Reopens the supported KiCad IPC client, revalidates copied document/sheet/selection identity and returns bounded structured results. It owns **no UI**, and is not a second plugin or socket bridge. |
-| [Python domain package](../native/kicad_blocks/__init__.py) | Imported by the native extension and worker | Keeps block repositories, manifests, variants, profiles, typed parameters, revisions, publishing, synchronization, validation and PCB policy in Python. |
-
-Choose **Place → Functional Block…** or **View → Functional Block Library**. If the editor lacks these commands, choose **Blocks → Browse and place blocks**. A floating browser opens with registered libraries on the left. Expand a folder and select a block. Switch between **Facade**, **Schematic**, **PCB** and **Details** on the right. The schematic and PCB tabs have their own source selectors. Use **Ctrl+F** to filter by name, pin or parameter. Double-click a block or press Enter to place it. The browser can also dock to the editor.
-
-Use KiCad’s mouse settings over each drawing. By default, the wheel zooms and a middle-button drag pans. Double-click or press **Home** on the canvas to fit the drawing. The **Schematic** and **PCB** tabs each offer a button to open the corresponding stored file. The refresh button beside search reloads the catalog.
-
-See the [workflow audit](explanation/block-concept.md) for all editor entry points and the scope of each operation. The **Blocks** menu keeps Browse, Create, Open and Configure at the top level. **Library tools** lets you choose a block and open an editor directly. In the browser, **Manage** uses the highlighted library block. The title of each manager identifies the block it will change. Filter the chooser or a table by any column, including filenames and descriptions. See the [native editor gallery](visual-evidence.md#current-kua-native-evidence).
-
-| To do this | Choose |
-| --- | --- |
-| Draw a facade or move its pins | **Facade → Edit facade** in the block library or **E → KiCad Blocks → Edit facade in Symbol Editor…** on the sheet |
-| Open a stored schematic | **Implementations** and double-click its row. The default comes first. The base file remains available when a named variant is the default. |
-| Add a circuit | **Implementations → Add** and choose a blank schematic, a copy of any implementation or an existing file. Blank and copied schematics open after saving. |
-| Edit a board or its implementation links | **PCB layouts**. Double-click a row to open the board. Select the implementation and choose **Assign** to associate it. |
-| Edit typed declarations or presets | **Parameters** or **Profiles**. Double-click to edit. The lower pane shows the selected row in full. |
-| Read or copy the complete block and current KiCad selection | **Details → Full details** |
-
-Find publishing and validation in **Library tools**, project synchronization in **Local copy**, BOM and ERC in **Reports**, and board import commands in **PCB layouts**.
-
-Select a placed facade to edit it in **Properties → Block**. The asterisk indicates unsaved changes. Choose **Apply** or **Revert** before switching to an action that uses saved values. **Actions → Reset parameters to defaults** stages a custom configuration while keeping the implementation and PCB layout. Use **Source and pins** for copyable applied values, pins, paths and revision information. **Actions → Open implementation** resolves the selected instance's local copy, variant and project variables. **Shift+right-click** on the canvas opens commands for the current selection. The ordinary KiCad symbol menu can also offer configuration, editing and update commands for a block.
-
-With the [matching KUA host](#enable-native-previews), choose **Create and edit facade in Symbol Editor** when creating a block. For an existing library block, click **Edit facade** on the **Facade** tab. Confirm registration if requested. No placement is required. [Draw and move pins](how-to/publish-and-sync.md#draw-a-facade-in-symbol-editor) using the normal Symbol Editor tools. Save or revert before switching symbols. Saving changes the project library. Review publication separately to share the drawing. For numeric edits, close Symbol Editor and use **Manage → Facade pin table…**.
+[Check compatibility](#check-the-supported-environment) · [Build and install](#build-the-kua-extension) · [Register a library](#register-a-shared-library-folder) · [Troubleshoot](#troubleshoot-plugin-startup)
 
 ## Check the supported environment
 
@@ -72,7 +42,7 @@ python "$KUA_SOURCE/tools/export_wx_build_config.py" \
 
 ### Build and load Blocks
 
-Use a C++17 compiler, CMake, CPython development files and the matching wxWidgets StyledTextCtrl (STC) library. Set `KUA_WX_BUILD_CONFIG` to the wxWidgets metadata JSON for the **matching KiCad package**. The build fetches the [pinned KUA SDK](../native/CMakeLists.txt). The canonical `native/kua-plugin.toml` manifest declares `python-entry = "extension"`, which must match the CMake `ENTRY extension.py` module name; the pinned KUA revision validates this link during native-header generation, archive packaging and plugin loading.
+Use a C++17 compiler, CMake, CPython development files and the matching wxWidgets StyledTextCtrl (STC) library. Set `KUA_WX_BUILD_CONFIG` to the wxWidgets metadata JSON for the **matching KiCad package**. The build fetches the [pinned KUA SDK](../native/CMakeLists.txt). See the [source map](../native/README.md) for the manifest, module names and worker dependencies.
 
 ~~~bash
 python3.12 -m venv .venv
@@ -98,13 +68,19 @@ Keep the build interpreter and its base Python installation available. Launch Ki
 
 For a standalone GUI test, configure a separate build directory with `-DBLOCKS_TEST_HOST=ON` in place of the wxWidgets metadata argument. This requires CMake 3.27 or newer and wxWidgets development libraries. Use that build only for the [native browser tests and image export](visual-evidence.md#regenerate-the-visual-evidence-locally).
 
+## What KiCad loads
+
+KUA loads the [compiled module](../native/ui/editor.cpp) specified by the [manifest](../native/kua-plugin.toml). The [Python entry point](../native/bridge/extension.py) runs in the editor. A private [worker](../native/bridge/ipc_worker.py) handles document operations over IPC. All windows belong to the native extension.
+
 ## Use the editor integration
+
+Enable the KiCad API in **Preferences → Plugins** in each editor you use. Save the document, choose **View → Functional Block Library** and expand a library. Check that the **Facade**, **Schematic** and **PCB** tabs show the selected block's drawings where available. [Navigate the previews](explanation/block-concept.md#navigate-the-drawings) with KiCad's mouse controls.
 
 With the matching KUA proxies, press **E** over a KBlocks symbol and select **KiCad Blocks**. The tab shows the applied settings for that exact occurrence. Its actions accept the dialog edits before continuing. Choose **Update from Project Library…** to compare the placed pins with the catalog or **Manage Local Copy…** to create or synchronize a project copy. Use Cancel to discard edits. Shift+right-click invokes Eeschema’s symbol picker, including its ambiguity menu.
 
 In **Symbol Editor → Blocks**, choose **Save project library and review facade** or **Revert project facade**. Saving covers every pending edit in the project KBlocks library. A separate confirmation controls shared publication. Ordinary saves are also detected on the clean active tab or on close.
 
-The [native package list](../native/domain-files.txt) contains the Python service modules. Remove any older standalone IPC toolbar installation before enabling KUA.
+See [native commands](explanation/block-concept.md#workflow-audit) and the [gallery](visual-evidence.md) for the library tools and instance actions.
 
 ## Register a shared library folder
 

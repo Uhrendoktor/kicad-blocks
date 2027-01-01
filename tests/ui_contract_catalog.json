@@ -1,182 +1,182 @@
 [
   {
     "title": "Library browser",
-    "source": "browser.cpp",
+    "source": "ui/library/browser.hpp",
     "marker": "Browser final",
     "task": "Search libraries, expand folders and place a block",
     "image": "native-browser"
   },
   {
     "title": "Preview tabs",
-    "source": "preview.hpp",
+    "source": "ui/library/preview.hpp",
     "marker": "Preview final",
     "task": "Inspect a facade, circuit or board and open its native editor",
     "image": null
   },
   {
     "title": "Block details",
-    "source": "catalog_details.hpp",
+    "source": "ui/library/catalog_details.hpp",
     "marker": "CatalogDetails final",
     "task": "Read declarations, pins, profiles, paths and selection",
     "image": "details"
   },
   {
     "title": "Block picker",
-    "source": "browser.cpp",
+    "source": "ui/editor.cpp",
     "marker": "Editor final",
     "task": "Choose a record from Library tools",
     "image": "picker"
   },
   {
     "title": "Registered libraries",
-    "source": "browser.cpp",
+    "source": "ui/library/library_manager.hpp",
     "marker": "LibraryManagerDialog final",
     "task": "Register folders or Git libraries, check versions, set the default and manage dependencies",
     "image": "libraries"
   },
   {
     "title": "Library dependencies",
-    "source": "dependency_dialog.hpp",
+    "source": "ui/library/dependency_dialog.hpp",
     "marker": "class DependencyDialog final",
     "task": "Edit library versions, Git sources and local dependencies in a table",
     "image": "dependencies"
   },
   {
     "title": "Dependency form",
-    "source": "dependency_dialog.hpp",
+    "source": "ui/library/dependency_dialog.hpp",
     "marker": "void fields(",
     "task": "Change a library source or required version without writing TOML",
     "image": "dependency-form"
   },
   {
     "title": "Manifest editor",
-    "source": "dependency_dialog.hpp",
+    "source": "ui/library/dependency_dialog.hpp",
     "marker": "void highlight()",
     "task": "Edit highlighted TOML with suggestions and live checks",
     "image": "toml"
   },
   {
     "title": "Dependency errors",
-    "source": "dependency_dialog.hpp",
+    "source": "ui/library/dependency_dialog.hpp",
     "marker": "void show_selection()",
     "task": "Locate version conflicts and missing libraries before saving",
     "image": "diagnostic"
   },
   {
     "title": "Instance settings",
-    "source": "instance_panel.hpp",
+    "source": "ui/editor/instance_panel.hpp",
     "marker": "InstancePanel final",
     "task": "Configure fields and apply or revert the draft",
     "image": "source"
   },
   {
     "title": "Symbol Properties",
-    "source": "symbol_page.hpp",
+    "source": "ui/editor/symbol_page.hpp",
     "marker": "SymbolIntegration final",
     "task": "Open the selected occurrence’s tools using E",
     "image": null
   },
   {
     "title": "Symbol Editor",
-    "source": "browser.cpp",
+    "source": "ui/editor.cpp",
     "marker": "ensure_symbol_menu",
     "task": "Save or revert a project facade and review publication",
     "image": null
   },
   {
     "title": "Implementations",
-    "source": "extension.py",
+    "source": "bridge/extension.py",
     "marker": "def _manage_implementations",
     "task": "Open, add, copy, rename or replace implementation schematics",
     "image": "implementations"
   },
   {
     "title": "Parameters",
-    "source": "extension.py",
+    "source": "bridge/extension.py",
     "marker": "def _manage_parameters",
     "task": "Edit typed defaults and declarations",
     "image": "parameters"
   },
   {
     "title": "Profiles",
-    "source": "extension.py",
+    "source": "bridge/extension.py",
     "marker": "def _manage_profiles",
     "task": "Bind parameter, implementation and layout overrides",
     "image": "profiles"
   },
   {
     "title": "PCB layouts",
-    "source": "browser.cpp",
+    "source": "ui/library/layout_manager.hpp",
     "marker": "LayoutManagerDialog final",
     "task": "Create, import, assign or open boards",
     "image": "layouts"
   },
   {
     "title": "Create Block",
-    "source": "extension.py",
+    "source": "bridge/extension.py",
     "marker": "def _creation_form",
     "task": "Review the circuit and open the new facade in Symbol Editor",
     "image": "create"
   },
   {
     "title": "Facade pin table",
-    "source": "extension.py",
+    "source": "bridge/extension.py",
     "marker": "def _manage_facade_geometry",
     "task": "Adjust pin location, length and angle",
     "image": "pins"
   },
   {
     "title": "PCB import",
-    "source": "extension.py",
+    "source": "bridge/extension.py",
     "marker": "def _board_form",
     "task": "Review board copy, ports and transforms",
     "image": "board-form"
   },
   {
     "title": "PCB Editor",
-    "source": "extension.py",
+    "source": "bridge/extension.py",
     "marker": "place-imported-layout",
     "task": "Move an imported group with native placement",
     "image": null
   },
   {
     "title": "Operation results",
-    "source": "dialogs.hpp",
+    "source": "ui/common/dialogs.hpp",
     "marker": "Results final",
     "task": "Inspect reports and errors",
     "image": "activity"
   },
   {
     "title": "Parameter form",
-    "source": "extension.py",
+    "source": "bridge/extension.py",
     "marker": "def _parameter_details",
     "task": "Edit a parameter name, type, default and description",
     "image": "parameter-form"
   },
   {
     "title": "Profile form",
-    "source": "extension.py",
+    "source": "bridge/extension.py",
     "marker": "def _profile_details",
     "task": "Set overrides for a named configuration",
     "image": "profile-form"
   },
   {
     "title": "Pin geometry",
-    "source": "extension.py",
+    "source": "bridge/extension.py",
     "marker": "Pin geometry —",
     "task": "Edit the location, angle and length of one facade pin",
     "image": "pin-form"
   },
   {
     "title": "PCB review",
-    "source": "dialogs.hpp",
+    "source": "ui/common/dialogs.hpp",
     "marker": "bool review_changes(",
     "task": "Check board nets and layout coordinates before creating a copy",
     "image": "board-review"
   },
   {
     "title": "Manifest error location",
-    "source": "dependency_dialog.hpp",
+    "source": "ui/library/dependency_dialog.hpp",
     "marker": "problem_line",
     "task": "Jump to a marked declaration",
     "image": "toml-error"

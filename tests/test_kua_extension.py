@@ -18,7 +18,7 @@ from kicad_blocks import editor_actions as plugin
 from kicad_blocks.model import parse_parameters, parse_pins
 from kicad_blocks.repository import create_block
 
-from native import ipc_worker as worker
+from native.bridge import ipc_worker as worker
 
 
 def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkeypatch, tmp_path):
@@ -32,7 +32,7 @@ def test_browser_hands_off_exact_catalog_choice_and_rejects_stale_records(monkey
     editor.selection.return_value = []
     kinds = SimpleNamespace(schematic="sch", pcb="pcb")
     monkeypatch.setitem(sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds))
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     ui.show_browser.return_value = ""
@@ -94,7 +94,7 @@ def test_native_selection_context_updates_with_live_selection(monkeypatch):
     kinds = SimpleNamespace(schematic="sch", pcb="pcb")
     monkeypatch.setitem(sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds))
 
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     browser["initialize"](native)
@@ -201,7 +201,7 @@ def test_native_worker_delivers_choices_without_worker_ui(monkeypatch, tmp_path)
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     ui.choose.return_value = 1
@@ -369,9 +369,9 @@ def test_pcb_native_placement_returns_choice_model_without_tk(monkeypatch, tmp_p
 
 
 def test_kua_production_worker_path_has_no_tk_or_legacy_dispatch():
-    worker_source = (ROOT / "native" / "ipc_worker.py").read_text(encoding="utf-8")
+    worker_source = (ROOT / "native" / "bridge/ipc_worker.py").read_text(encoding="utf-8")
     pcb_source = (ROOT / "native" / "kicad_blocks" / "pcb_action.py").read_text(encoding="utf-8")
-    extension_source = (ROOT / "native" / "extension.py").read_text(encoding="utf-8")
+    extension_source = (ROOT / "native" / "bridge/extension.py").read_text(encoding="utf-8")
 
     assert "import tkinter" not in worker_source
     assert "from tkinter" not in worker_source
@@ -394,7 +394,7 @@ def test_native_implementation_manager_adds_variant_with_native_dialogs(monkeypa
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     ui.manage.side_effect = [("add", 0), ("", -1)]
@@ -448,7 +448,7 @@ def test_native_pcb_layout_manager_adds_board_to_captured_block(monkeypatch, tmp
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     ui.form.return_value = {"name": "Controller", "source": "file", "implementation": "Default"}
@@ -542,7 +542,7 @@ def test_native_pcb_layout_manager_assigns_defaults_and_removes_safely(monkeypat
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     ui.confirm.return_value = True
@@ -617,7 +617,7 @@ def test_native_pcb_layout_manager_first_variant_layout_is_also_default(monkeypa
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     ui.form.return_value = {"name": "Boost", "source": "blank", "implementation": "boost"}
@@ -663,7 +663,7 @@ def test_native_pcb_layout_manager_rejects_external_revision_during_add(monkeypa
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
 
@@ -728,7 +728,7 @@ def _native_profile_browser(monkeypatch, tmp_path, block):
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     browser["initialize"](native)
@@ -1272,7 +1272,7 @@ def test_facade_library_reload_worker_checks_active_schematic_identity(monkeypat
             return Client()
 
     monkeypatch.setitem(sys.modules, "kipy", SimpleNamespace(KiCad=KiCadFactory))
-    worker = runpy.run_path(str(ROOT / "native" / "ipc_worker.py"))
+    worker = runpy.run_path(str(ROOT / "native" / "bridge/ipc_worker.py"))
     monkeypatch.setattr(plugin, "_active_sheet_source", lambda *_args: (project_file, None))
     monkeypatch.setattr(plugin, "project_directory", lambda _schematic: tmp_path)
     reloads = []
@@ -1313,7 +1313,7 @@ def test_native_library_manager_renders_registered_roots_and_permissions(monkeyp
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
 
@@ -1389,7 +1389,7 @@ def test_native_library_manager_add_create_change_default_and_unregister(monkeyp
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     extension_globals = browser["on_command"].__globals__
     extension_globals["add_library_root"] = add_root
     extension_globals["remove_library_root"] = remove_root
@@ -1454,7 +1454,7 @@ def test_native_library_manager_rejects_last_root_and_environment_override(monke
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     browser["initialize"](native)
@@ -1490,7 +1490,7 @@ def test_native_library_manager_create_validation_and_registration_rollback(monk
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     extension_globals = browser["on_command"].__globals__
 
     def fail_after_gitignore(target):
@@ -1564,7 +1564,7 @@ def test_native_library_manager_change_folder_rolls_back_partial_default_update(
     monkeypatch.setitem(
         sys.modules, "kua", SimpleNamespace(current_editor=editor, EditorKind=kinds)
     )
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     extension_globals = browser["on_command"].__globals__
     extension_globals["add_library_root"] = add_root
     extension_globals["remove_library_root"] = remove_root
@@ -1601,7 +1601,7 @@ def test_schematic_canvas_right_click_opens_native_context_menu(monkeypatch, tmp
         SimpleNamespace(current_editor=editor, EditorKind=kinds, CanvasEventKind=canvas_kinds),
     )
 
-    browser = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    browser = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     ui = native.Editor.return_value
     ui.show_browser.return_value = ""

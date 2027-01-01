@@ -36,7 +36,7 @@ from kipy.errors import ApiError
 from kipy.geometry import Vector2
 from pynng.exceptions import NNGException
 
-from native.ipc_worker import run as run_extension_action
+from native.bridge.ipc_worker import run as run_extension_action
 
 
 def _find_cli() -> str:

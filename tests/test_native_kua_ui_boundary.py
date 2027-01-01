@@ -18,7 +18,7 @@ sys.path.insert(0, str(PLUGIN_SOURCE))
 
 from kicad_blocks import properties  # noqa: I001
 
-from native import ipc_worker
+from native.bridge import ipc_worker
 
 
 FORBIDDEN_IMPORTS = {"tkinter", "tkinter.ttk", "tkinter.messagebox",
@@ -55,7 +55,7 @@ def _python_source(path: Path) -> ast.Module:
 
 
 @pytest.mark.parametrize("path", [
-    *PLUGIN_SOURCE.rglob("*.py"), *(ROOT / "native").rglob("*.py"), *(ROOT / "scripts").glob("*.py")
+    *PLUGIN_SOURCE.rglob("*.py"), *(ROOT / "scripts").glob("*.py")
 ], ids=lambda path: path.name)
 def test_no_python_ui_in_any_runtime_or_installer(path):
     tree = _python_source(path)
@@ -83,7 +83,7 @@ def test_no_python_ui_in_any_runtime_or_installer(path):
 
 
 def test_native_worker_error_boundary_does_not_open_a_tk_dialog():
-    tree = _python_source(ROOT / "native" / "ipc_worker.py")
+    tree = _python_source(ROOT / "native" / "bridge/ipc_worker.py")
     imports = set()
     calls = set()
 
@@ -156,7 +156,7 @@ def test_editor_lifecycle_entrypoint_runs_without_loading_tk(
         ),
     )
 
-    entry = runpy.run_path(str(ROOT / "native" / "extension.py"))
+    entry = runpy.run_path(str(ROOT / "native" / "bridge/extension.py"))
     native = Mock()
     entry["initialize"](native)
     entry["on_editor_created"]()

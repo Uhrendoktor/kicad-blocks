@@ -1,5 +1,6 @@
 """Generate a block fixture and validate it with KiCad's own command-line parser."""
 
+import argparse
 import copy
 import json
 import os
@@ -17,6 +18,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from generate_reference import ROOT_UUID, generate_reference_schematic
 from kicad_blocks.editor_actions import _new_blank_pcb_source
+from kicad_blocks.extraction import extract_hierarchical_pins
 from kicad_blocks.model import parse_pins
 from kicad_blocks.operations import export_block_bom, validate_block_tree
 from kicad_blocks.repository import add_dependency, create_block
@@ -442,7 +444,34 @@ def _validate_stusb4500_netlist(cli: str, output_dir: Path) -> None:
     )
 
 
+def _export_example(cli: str, schematic: Path, destination: Path) -> None:
+    """Render the checked circuit and its facade using the production sheet importer."""
+    guide = (ROOT / "examples/stusb4500/README.md").read_text(encoding="utf-8")
+    interface = guide.split("## External interface", 1)[1].split("## ", 1)[0]
+    rows = [line.split("|") for line in interface.splitlines() if line.startswith("| ")]
+    documented = {row[1].strip(): row[2].strip().lower() for row in rows[2:]}
+    pins = extract_hierarchical_pins(parse_sexpr(schematic.read_text(encoding="utf-8")))
+    actual = {pin.name: pin.electrical_type for pin in pins}
+    if documented != actual:
+        raise RuntimeError(f"STUSB4500 pin table mismatch: {documented} vs {actual}")
+    block = create_block(schematic.parent / "example", "STUSB4500", source_schematic=schematic)
+    destination.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(schematic, destination / "functional-block-implementation.kicad_sch")
+    for kind, source, name in (
+        ("sch", schematic, "implementation"),
+        ("sym", block.symbol_library, "facade"),
+    ):
+        folder = schematic.parent / f"example-{name}"
+        folder.mkdir()
+        subprocess.run([cli, kind, "export", "svg", "--output", str(folder), str(source)], check=True)
+        drawing, = folder.glob("*.svg")
+        shutil.copyfile(drawing, destination / f"functional-block-{name}.svg")
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--example-output", type=Path)
+    args = parser.parse_args()
     cli = _find_kicad_cli()
     with tempfile.TemporaryDirectory(prefix="kicad-blocks-cli-") as temp:
         record = create_block(
@@ -533,6 +562,8 @@ def main() -> None:
             blank_board.unlink(missing_ok=True)
 
         _validate_stusb4500_netlist(cli, Path(temp))
+        if args.example_output:
+            _export_example(cli, Path(temp) / "stusb4500.kicad_sch", args.example_output)
         print(
             f"KiCad CLI validated symbol ({symbol_svgs[0].name}), "
             f"implementation ({schematic_svgs[0].name}), recursive BOM, ERC, "

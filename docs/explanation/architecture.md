@@ -4,24 +4,25 @@ KiCad Blocks separates a circuit's reusable implementation from the symbol that 
 
 ## Native UI and Python service boundary
 
-The KUA native extension is the sole intended user-facing integration. It separates editor ownership, application logic and document operations:
+The [native extension](../../native/README.md) runs inside the active editor. C++ owns wxWidgets windows, menu actions and the event loop. Python handles library records, revisions and validation. Only copied values, choice models and stable identifiers cross the language boundary.
 
-- `native/editor_menus.hpp` locates KiCad actions by registered ID and adds block commands next to them. See the [workflow audit](block-concept.md).
-- `native/browser.cpp` creates the **Blocks** menu and a floating, dockable AUI browser with a library tree and native notebook pages.
-- `native/instance_panel.hpp` implements the staged selected-instance form. `native/symbol_page.hpp` extends the native Symbol Properties dialog and library menus on the matching KUA host. For block occurrences it reveals the optional native GAL panels on the existing Pin Functions and Pin Map pages. The [assignment workflow](../how-to/configure.md#edit-pin-assignments-on-the-symbol) uses KiCad’s own cell editors.
-- `native/extension.py` runs in the editor-scoped Python subinterpreter. It owns the filtered library-record snapshot, business-layer references and command orchestration. The native binding owns controls and the GUI-thread event loop. Only copied values, choice models and stable identifiers cross the C++/Python boundary.
-- `native/ipc_worker.py` is a private, one-shot document-operation adapter for calls that must execute outside the editor GUI thread because KiCad must service its IPC request on that same thread. It rechecks active document path, hierarchy sheet instance, selected item UUIDs, block ID and library revision before side effects. Results/errors and native choice models return as bounded structured data for the owning editor to display; the worker creates no windows and calls no visual dispatcher.
+[Document operations](../../native/bridge/ipc_worker.py) run in a separate process because KiCad serves IPC on its GUI thread. Creation and board imports first return a review model. Before writing, the worker checks the document, sheet path, selection and source identity again. Cancelling leaves the inputs untouched.
 
-The Python package handles block formats, validation, variants, profiles, publishing, synchronization and PCB policy. For creation and board imports the first request returns a review model. The second request checks the active sheet, selected UUIDs and source identity again. Cancelling the review leaves the inputs untouched. The worker receives only data and file paths.
+### Browser and instance selection
 
-The native extension is the only visual entry point. The worker runs without any GUI toolkit.
+The [library browser](../../native/ui/library/browser.hpp) keeps its own search and selection. Choosing a folder clears the last block. **Show in library** explicitly locates a placement's source. Selecting a block in the browser never retargets the [Properties panel](../../native/ui/editor/instance_panel.hpp).
 
-See the [native workflow and migration plan](native-workflows.md) for how the browser and Properties panel divide library and instance operations.
+**E → KiCad Blocks** uses the UUID bound to [Symbol Properties](../../native/ui/editor/symbol_page.hpp). An action first passes KiCad's normal OK validation, then rechecks the active sheet and selects that occurrence. **Shift+right-click** uses Eeschema's symbol picker. Overlapping symbols open KiCad's chooser and a miss cannot target an earlier selection.
 
+### Instance drafts
+
+A draft belongs to one editor, document, sheet and symbol. Changes of target invalidate pending reads. The panel compares the fields and reference with its snapshot to catch changes from Undo, Redo and direct symbol edits. Use **Refresh** to reread externally changed library files.
+
+**Apply** rechecks the target and original fields, validates the complete draft and commits changed fields together. Conflicting edits require **Revert**. A failed save after a successful commit is reported separately. See [update scopes](block-concept.md#which-change-reaches-which-object) for operations that also affect other files.
 
 ## Native preview boundary
 
-The [preview client](../../native/preview.hpp) creates KUA child windows on demand. **Facade** addresses the block's catalog and symbol directly. **Schematic** follows the implementation selector, including its default. **PCB** follows the stored board selector. **Details** uses the same catalog record and copied selection context.
+The [preview client](../../native/ui/library/preview.hpp) creates KUA child windows on demand. **Facade** addresses the block's catalog and symbol directly. **Schematic** follows the implementation selector, including its default. **PCB** follows the stored board selector. **Details** uses the same catalog record and copied selection context.
 
 KiCad owns drawing and input. Each child has its own document snapshot and viewport. KiCad handles mouse navigation. A drag or wheel gesture suspends automatic fitting for that drawing until double-click or Home. Switching tabs preserves the view. Changing an asset, refreshing the library, filtering the record away or resetting the editor releases obsolete views. A failed load hides the old drawing and leaves an inline diagnostic. No screenshot or CLI export supplies the preview image.
 

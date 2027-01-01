@@ -6,58 +6,27 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 
 ### Added
 
-- Double-click a library to edit its package version and local or Git requirements in a native table. Check local conflicts immediately and jump to a marked line in the highlighted TOML editor. Press **Ctrl+Space** for keys and examples.
-- Link a sibling library by name with the short form `power = "1.2"`. Check dependency requirements against Cargo’s own offline resolver in CI.
-
-- Set a library version and Cargo-style dependency requirements in `kicad-blocks.toml`. The library manager displays versions and includes the linked library’s declared version in new path entries.
-- Link local folders and install Git libraries from the native library manager. Declare nested `path` and `git` dependencies in `kicad-blocks.toml`, lock Git commits and restore them on another machine.
-- Draw facades and move pins in KiCad’s Symbol Editor directly from block creation, the library preview, Tools or the symbol context menu. Keep the optional numeric pin table in Manage.
-- Preview saved project artwork and preserve unpublished drawings when rebuilding the catalog for other blocks.
-- Open the floating browser from Place and View. Find creation, configuration, updates, recursive reports and layout placement beside the corresponding KiCad actions.
-- Review placed and project pins side by side before updating a single block. Start an update or manage a local copy directly from Symbol Properties.
-- Select a pin on the drawing in Pin Functions and Pin Map. Double-click the pin to use KiCad’s assignment editor on supported cells.
-- Use KiCad mouse controls for zoom and pan on the three preview tabs. Double-click the drawing to fit it.
-- Create reusable blocks from selected schematic circuit items. Selected net labels become facade pins; hierarchical-sheet and open-sheet creation remain available.
+- Create a block from selected circuit items, a hierarchical sheet or the open sheet. Named labels define the external pins.
+- Browse multiple libraries in a floating window. Inspect the facade, schematic, PCB and details on separate tabs. Use KiCad mouse controls to zoom and pan.
+- Draw and edit facades in Symbol Editor. Preview saved project artwork and review changes before publishing.
+- Configure placements in Properties, use block actions in Symbol Properties and pick pins directly on Pin Functions and Pin Map.
+- Compare placed pins and project definitions before updating an isolated symbol. Manage project-local copies from the selected occurrence.
+- Install Git libraries and link local folders. Declare package versions and Cargo-style requirements in `kicad-blocks.toml` and record resolved revisions in `kicad-blocks.lock`.
+- Edit dependencies in a native table or use the TOML editor with suggestions, hover help and inline errors.
 
 ### Changed
 
-- Consolidate the extension and its worker under `native/`. Install the Python worker requirements from `native/requirements.txt`. Existing projects and block libraries need no migration.
-
-- Keep the block description and counts visible across preview tabs. Search full details by section, field or value.
-- Use the Scintilla editor for automatic TOML suggestions, key help and errors under the affected lines.
-- Rotate imported layouts in quarter turns. Expand **Exact coordinates** for a custom anchor or angle.
-
-- Open Libraries directly from the floating browser. Search manager tables with **Ctrl+F**, see the number of matches and copy full paths and applied field values.
-
-- Use the original KiCad package with matching compiled KUA proxies for native previews, interactive pin assignments and the Symbol Editor. All KUA extensions share one proxy installation.
-- Place hidden fields below the body of newly generated symbols so block metadata stays clear of the drawing when KiCad displays hidden fields.
-- Replace the standalone Python UI and installer with the KUA extension. The floating library browser groups blocks by library and uses separate preview tabs.
-
-
-### Added
-- Create blocks from either a selected hierarchical sheet symbol in its parent schematic or the currently open hierarchical sheet when no sheet symbol is selected.
-- Use one name-and-description form when creating a block.
-- Add browser actions for opening implementations, editing the facade in KiCad Symbol Editor, and managing default and named implementations.
-- Show a designer-oriented block overview with the purpose, external interface, configurable settings, implementations, PCB layouts, and profiles.
-- Extend the generated UI evidence with the PCB layout manager and both Add PCB layout starting modes.
-
-### Changed
-- Detect child-block dependencies from placed facade symbols and KiCad schematic connectivity instead of requiring a manual Nest a block action, pin map, or rotation prompt.
-- Register the shared facade catalog when opening an implementation so child blocks can be placed through Eeschema's normal Add Symbol command.
-- Reconcile dependency metadata automatically on block creation, publishing, local-copy creation/synchronization, library validation, and recursive BOM/ERC export.
-- Reorganize the documentation around a first-use tutorial, task-focused how-to guides, conceptual explanations, and technical reference.
-- Update the compatibility guide to distinguish the full CPython 3.12 KiCad integration run from CPython 3.13/3.14 plugin-discovery smoke tests.
-- Refresh the action map and procedures for the current library browser, implementation editor, and PCB layout manager.
+- Install the compiled KUA extension and matching proxies on stock KiCad. The former standalone plugin and installer have been removed.
+- Keep the CMake entry point and worker requirements under `native/`. Group the C++ controls under `native/ui/` and the Python entry points under `native/bridge/`.
+- Detect child blocks from placed facades and reconcile dependencies on creation, publication, synchronization, validation and recursive reports.
+- Keep descriptions and counts visible across previews. Search details and manager tables with **Ctrl+F**.
+- Rotate imported boards in quarter turns and expand **Exact coordinates** for a custom anchor or angle.
 
 ### Fixed
-- Size and center the library browser and Manage Libraries window within the usable display area; keep action buttons visible and prevent the first table row from being clipped.
-- Add library management in Preferences and block actions to native Symbol Properties on the matching overlay.
-- Hide the generated facade Value field by default and remove it from native SVG previews so the symbol artwork remains the focus.
-- Avoid GUI-only calls to KiCad's headless `LoadAllLibraries` API; report reload warnings only when GUI reload fails after the block has been saved.
-- Keep visual-capture and publishing inventories in one shared module so new screenshots remain included in provenance-checked publishing.
-- Document the current toolbar action name, **Create Block from Selection or Sheet**, and the working **Edit default** implementation action.
-- Correct installation guidance so a source checkout is not presented as a published plugin release package.
-- Add automated checks for broken local Markdown/HTML links, heading anchors, and missing image descriptions.
+
+- Preserve unpublished facade drawings during catalog rebuilds and keep hidden metadata clear of the symbol body.
+- Keep primary actions visible at constrained window sizes.
+- Publish the editable STUSB4500 schematic and the KiCad-rendered facade and schematic alongside the native gallery. Check the documented pin table against the generated sheet.
 
 ## 1.1.0 — 2026-11-12
 

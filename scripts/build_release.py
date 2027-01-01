@@ -18,26 +18,18 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_RELATIVE = Path("native")
 TOP_LEVEL_FILES = ("README.md", "CHANGELOG.md", "VERSION", "LICENSE")
 NATIVE_FILES = (
-    "docs/getting-started.md",
-    "docs/explanation/compatibility.md",
     "scripts/install_native.py",
+    "examples/stusb4500/generate_reference.py",
+    "examples/stusb4500/kicad-symbols.lock",
+    "native/README.md",
     "native/CMakeLists.txt",
     "native/domain-files.txt",
-    "docs/visual-evidence.md",
-    "docs/live-kicad/schematic-editor.png",
-    "docs/live-kicad/symbol-properties.png",
-    "docs/live-kicad/symbol-editor-window.png",
-    "docs/live-kicad/context-editor.png",
-    *(f"docs/live-kicad/{page}{suffix}.png"
-      for page in ("pin-functions", "pin-map") for suffix in ("", "-editing")),
-    *(f"docs/live-kicad/{view}-{area}.png"
-      for view in ("facade", "schematic", "pcb") for area in ("canvas", "dock")),
     "native/kua-plugin.toml",
     "native/pyproject.toml",
     "native/uv.lock",
-    "native/extension.py",
-    "native/ipc_worker.py",
-    "native/browser.cpp",
+    "native/bridge/extension.py",
+    "native/bridge/ipc_worker.py",
+    "native/ui/editor.cpp",
     "native/tests/CMakeLists.txt",
     "native/tests/smoke.cpp",
     "native/tests/smoke.py",
@@ -46,7 +38,6 @@ NATIVE_FILES = (
     "native/tests/live_capture.sh",
     "native/kicad-python.lock",
     "native/requirements.txt",
-    "native/kicad_blocks/__init__.py",
 )
 
 
@@ -70,7 +61,8 @@ def _iter_package_files(root: Path) -> list[Path]:
     candidates = [root / item for item in TOP_LEVEL_FILES + NATIVE_FILES]
     candidates.extend((root / "docs").rglob("*.md"))
     candidates.extend((root / "examples/stusb4500").glob("*.md"))
-    candidates.extend((root / "native").glob("*.hpp"))
+    candidates.extend((root / "docs/live-kicad").glob("*.png"))
+    candidates.extend((root / "native/ui").rglob("*.hpp"))
     modules = (root / "native/domain-files.txt").read_text(encoding="utf-8").splitlines()
     for module in modules:
         if not re.fullmatch(r"[a-z_]+[.]py", module):

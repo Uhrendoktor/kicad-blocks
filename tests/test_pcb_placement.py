@@ -85,7 +85,7 @@ class PcbPlacementManifestTests(unittest.TestCase):
 
         kipy = ModuleType("kipy")
         kipy.KiCad = FakeKiCad
-        from native.ipc_worker import run
+        from native.bridge.ipc_worker import run
 
         with patch.dict(sys.modules, {"kipy": kipy}):
             run("place-imported-layout", str(self.board_path))

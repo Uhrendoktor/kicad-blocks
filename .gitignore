@@ -4,3 +4,8 @@ __pycache__/
 .ruff_cache/
 
 /build/
+/dist/
+/.venv/
+/native/build/
+/native/CMakeUserPresets.json
+/examples/stusb4500/implementation.kicad_sch
