@@ -34,11 +34,13 @@ Stable KiCad 10.x does not provide the required schematic IPC plugin surface. Ot
 
 ## After the extension has been installed
 
-These steps apply only after a developer has built and installed the matching native extension and KUA proxies:
+After the installer reports success:
 
-1. Launch KiCad with `KICAD_BLOCKS_PYTHON` set to the Python environment containing the pinned KiCad IPC bindings. The [developer build guide](development/native-build.md) explains this setting.
+1. Launch **KiCad Nightly**.
 2. In each editor you use, open **Preferences → Plugins** and enable the KiCad API.
 3. Restart the editor, then choose **View → Functional Block Library**.
+
+The installer manages the separate Python worker environment automatically. No environment-variable setup is required. The manual [developer build guide](development/native-build.md) explains the worker interpreter setting used for source builds.
 
 ## Enable native previews
 
@@ -61,4 +63,4 @@ To change the default destination, set `KICAD_BLOCKS_LIBRARY` before launching K
 | Empty library | Check that the library folder is registered and contains `.kicad_block` directories. |
 | PCB actions unavailable | Enable the PCB Editor API and check the block's stored layouts and the destination board's layers. |
 
-For a normal user installation, a complete prebuilt bundle is still needed. Follow the [installation status](#installation-status) before attempting a source build.
+The one-command installer currently supports only the exact Ubuntu 26.04/KiCad Nightly combination listed above. For other environments, see the [manual developer build guide](development/native-build.md).
