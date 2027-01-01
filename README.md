@@ -2,7 +2,7 @@
 
 Turn selected schematic circuit items or a hierarchical sheet into a reusable circuit. Place a standard KiCad symbol in each project and keep the editable schematic, variants and PCB layouts together in a shared library.
 
-Choose **Manage → Libraries… → Add from Git…** to install an external library and its dependencies. Library authors can [declare Git sources in `kicad-blocks.toml`](docs/how-to/git-libraries.md) and commit the generated lockfile.
+Choose **Manage → Libraries… → Add from Git…** to install an external library and its dependencies. Library authors can [declare local folders and Git sources in `kicad-blocks.toml`](docs/how-to/git-libraries.md) and commit the generated lockfile. To link a sibling folder, add `power = { path = "../power" }` under `[dependencies]`.
 
 [What a block means](docs/explanation/block-concept.md) · [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
 

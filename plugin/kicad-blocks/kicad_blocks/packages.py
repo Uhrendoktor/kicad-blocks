@@ -67,7 +67,7 @@ def ref_for(spec):
 
 
 def check_version(name, version, requirement):
-    """Check a Git checkout's declared stable version, without guessing Git tags."""
+    """Check a package's declared stable version, without guessing Git tags."""
     if not isinstance(requirement, str) or not re.fullmatch(r"[=~^]?\d+(\.\d+){0,2}", requirement, re.ASCII):
         raise ValueError(f"Invalid version requirement for {name}. Use e.g. 1.2, ^1.2.3, ~1.2 or =1.2.3.")
     if not version:
@@ -82,7 +82,7 @@ def check_version(name, version, requirement):
     else:
         keep = next((i + 1 for i, n in enumerate(components) if n), len(components))
     if current < minimum or current[:keep] != minimum[:keep]:
-        raise ValueError(f"{name} {version} does not satisfy {requirement}. Select a compatible Git ref.")
+        raise ValueError(f"{name} {version} does not satisfy {requirement}. Select a compatible library version.")
 
 
 def read_package(root: Path, text=None) -> tuple[dict, dict]:
@@ -101,10 +101,17 @@ def read_package(root: Path, text=None) -> tuple[dict, dict]:
             raise ValueError(f"Expected a stable version such as 1.0.0 in {path}.")
     for name, spec in deps.items():
         check_name(name)
-        if (not isinstance(spec, dict) or not isinstance(spec.get("git"), str)
-                or set(spec) - {"git", "tag", "branch", "rev", "version"}):
-            raise ValueError(f"Invalid dependency {name} in {path}. Supply git and optionally a ref and version.")
-        ref_for(spec)
+        if not isinstance(spec, dict) or ("git" in spec) == ("path" in spec):
+            raise ValueError(f"{name} in {path} needs exactly one source, git or path.")
+        if "path" in spec:
+            raw = spec["path"]
+            if (not isinstance(raw, str) or not raw.strip() or any(ord(c) < 32 for c in raw)
+                    or set(spec) - {"path", "version"}):
+                raise ValueError(f"{name} needs a nonempty directory path and optionally a version.")
+        elif not isinstance(spec["git"], str) or set(spec) - {"git", "tag", "branch", "rev", "version"}:
+            raise ValueError(f"Invalid Git dependency {name} in {path}.")
+        else:
+            ref_for(spec)
     return package, deps
 
 
@@ -124,24 +131,50 @@ def read_lock(root):
     seen = set()
     for entry in entries:
         if (not isinstance(entry, dict)
-                or not all(isinstance(entry.get(k), str) for k in ("name", "commit", "git", "ref", "version", "digest"))
-                or not _COMMIT.fullmatch(entry["commit"]) or not re.fullmatch("[0-9a-f]{64}", entry["digest"])
-                or check_name(entry["name"]).casefold() in seen
+                or not isinstance(entry.get("version"), str)
+                or check_name(entry.get("name")).casefold() in seen
                 or not isinstance(entry.get("dependencies"), list)
                 or not all(isinstance(n, str) for n in entry["dependencies"])):
             raise ValueError(f"Malformed or duplicate package in {path}.")
+        if "path" in entry:
+            if ("git" in entry or not isinstance(entry["path"], str)
+                    or not isinstance(entry.get("manifest"), str)):
+                raise ValueError(f"Malformed path lock in {path}.")
+        elif (not all(isinstance(entry.get(k), str) for k in ("commit", "git", "ref", "digest"))
+              or not _COMMIT.fullmatch(entry["commit"]) or not re.fullmatch("[0-9a-f]{64}", entry["digest"])):
+            raise ValueError(f"Malformed Git lock in {path}.")
         seen.add(entry["name"].casefold())
     data.setdefault("package", [])
     return data
 
 
+def _git_checkout(root):
+    for folder in (root, *root.parents):
+        if (folder.parent.parent.name == "kicad-blocks" and folder.parent.parent.parent.name == ".cache"
+                and _COMMIT.fullmatch(folder.parent.name)):
+            return folder
+    return None
+
+
 def package_owner(root):
-    """Map a dependency checkout back to the root whose lock controls it."""
+    """Return the editable library that owns this Git snapshot, including vendored subfolders."""
     root = Path(root).resolve()
-    if (root.parent.parent.name == "kicad-blocks" and root.parent.parent.parent.name == ".cache"
-            and _COMMIT.fullmatch(root.parent.name)):
-        return root.parents[3]
-    return root
+    checkout = _git_checkout(root)
+    return checkout.parents[3] if checkout else root
+
+
+def path_source(folder, raw, *, boundary=None):
+    """Resolve from the declaring manifest, never the process working directory or a lockfile."""
+    boundary = _git_checkout(folder) or boundary
+    target = Path(raw)
+    if boundary and target.is_absolute():
+        raise ValueError(f"Downloaded library paths must stay inside their Git repository: {raw}")
+    target = (folder / target).resolve()
+    if boundary and (not target.is_relative_to(boundary) or target.is_relative_to(boundary / CACHE)):
+        raise ValueError(f"Downloaded library path escapes its repository: {raw}")
+    if not target.is_dir():
+        raise FileNotFoundError(f"Missing path dependency {raw} declared in {folder / MANIFEST}.")
+    return target
 
 
 def checkout_path(root, entry):
@@ -151,24 +184,49 @@ def checkout_path(root, entry):
     return target
 
 
+def installed_packages(root):
+    """Map dependency keys to folders using the owning library's lock."""
+    if not (root / MANIFEST).is_file():
+        return {}
+    data = read_lock(root)
+    if not data and not read_package(root)[1]:
+        return {}
+    if data.get("manifest") != manifest_id(root):
+        raise ValueError(f"{root.name} needs dependency installation. Use Manage → Libraries → Dependencies.")
+    by_name = {row["name"]: row for row in data.get("package", [])}
+    found = {}
+    # Follow paths only from declarations. A lockfile alone must never
+    # cause an arbitrary directory to be loaded as a library.
+    def visit(folder, requirements):
+        for name, spec in requirements.items():
+            entry = by_name.get(name)
+            if not entry or ("path" in spec) != ("path" in entry):
+                raise ValueError(f"Install dependencies for {root.name} to resolve {name}.")
+            if "path" in spec:
+                path = path_source(folder, spec["path"])
+                if entry["manifest"] != manifest_id(path):
+                    raise ValueError(f"Requirements changed for {name}. Install dependencies for {root.name}.")
+            else:
+                path = checkout_path(root, entry)
+                if not path.is_dir():
+                    raise FileNotFoundError(f"Missing package {name}. Install dependencies for {root.name}.")
+            if name in found:
+                if found[name] != path:
+                    raise ValueError(f"Conflicting installed paths for {name}.")
+                continue
+            found[name] = path
+            visit(path, read_package(path)[1])
+
+    visit(root, read_package(root)[1])
+    return found
+
+
 def installed_roots(root, *, strict=True):
     """Return one locked family. Browser discovery must still allow repairing a broken root."""
     root = package_owner(root)
-    if not (root / MANIFEST).is_file():
-        return [root]
     try:
-        data = read_lock(root)
-        if not data and not read_package(root)[1]:
-            return [root]
-        if data.get("manifest") != manifest_id(root):
-            raise ValueError(f"{root.name} needs dependency installation. Use Manage → Libraries → Dependencies.")
-        roots = [root]
-        for entry in data.get("package", []):
-            path = checkout_path(root, entry)
-            if not path.is_dir():
-                raise FileNotFoundError(f"Missing package {path.name}. Install dependencies for {root.name}.")
-            roots.append(path)
-        return roots
+        found = installed_packages(root)
+        return [root, *(found[key] for key in sorted(found))]
     except (OSError, ValueError):
         if strict:
             raise
@@ -216,8 +274,14 @@ def describe(root):
     if (deps or data) and data.get("manifest") != manifest_id(root):
         lines.append("The manifest has changed or needs installation.")
     for entry in data.get("package", []):
-        state = "" if checkout_path(root, entry).is_dir() else " (missing)"
         children = ", ".join(entry["dependencies"])
-        lines.append(f"{entry['name']} {entry['version']}  {entry['commit'][:12]}{state}"
-                     + (f" → {children}" if children else "") + f"\n    {entry['git']}  {entry['ref']}")
+        label = f"{entry['name']} {entry['version']}".strip()
+        if "path" in entry:
+            source = f"Local folder · {entry['path']}"
+        else:
+            label += f"  {entry['commit'][:12]}"
+            if not checkout_path(root, entry).is_dir():
+                label += " (missing)"
+            source = f"{entry['git']}  {entry['ref']}"
+        lines.append(label + (f" → {children}" if children else "") + f"\n    {source}")
     return "\n".join(lines)

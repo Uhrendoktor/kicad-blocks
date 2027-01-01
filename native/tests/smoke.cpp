@@ -116,6 +116,7 @@ class DialogCapture final : public wxTimer
             auto* text = wxDynamicCast(find("kicad.blocks.library-dependencies.manifest"), wxTextCtrl);
             check(text && text->IsEditable() && text->GetValue().Contains("[dependencies]") &&
                       text->GetValue().Contains("v1.2.0") &&
+                      text->GetValue().Contains("../support") &&
                       dialog->FindWindow(wxID_APPLY) && dialog->FindWindow(wxID_OK),
                   "Missing Git dependency editor or install/update commands");
             capture_window(dialog, suffix);

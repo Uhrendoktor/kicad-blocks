@@ -901,7 +901,28 @@ def verify_installed_libraries(work, cli, parent, child, leaf):
                             "-c", "commit.gpgSign=false", *args], cwd=repo, check=True)
         dependency = repo
     dest = clone((sources / "drive").as_uri(), work / "installation", allow_local=True)
-    shutil.rmtree(sources)
+    # Resolve the same live design from plain sibling folders, with only
+    # one root lock and no access to the authoring repositories.
+    for name, child_name in (("drive", "power"), ("power", "filter"), ("filter", None)):
+        folder = sources / name
+        shutil.rmtree(folder / ".git")
+        text = f'[package]\nname = "{name}"\nversion = "1.0.0"\n[dependencies]\n'
+        if child_name:
+            text += f'{child_name} = {{ path = "../{child_name}", version = "1" }}\n'
+        (folder / "kicad-blocks.toml").write_text(text, encoding="utf-8")
+    install(sources / "drive", offline=True)
+    workspace = sources.rename(work / "local workspace")
+    drive = workspace / "drive"
+    install(drive, offline=True, locked=True)
+    for name, count in (("power", 1), ("drive", 2)):
+        record = list_blocks(workspace / name)[0]
+        result = synchronize_block_dependencies(record, [drive], cli)
+        assert result["count"] == count
+        assert all("package" in item for item in result["block"].manifest["dependencies"])
+        assert len(resolve_dependency_occurrences(result["block"], drive)) == (5 if name == "drive" else 2)
+    install(drive, offline=True, locked=True)
+    print("Local path libraries passed offline KiCad dependency discovery after relocation.")
+    shutil.rmtree(workspace)
     dest = dest.rename(work / "relocated")
     install(dest, locked=True, offline=True, allow_local=True)
     roots = installed_roots(dest)

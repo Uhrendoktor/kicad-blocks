@@ -1728,7 +1728,7 @@ class Editor final : public wxEvtHandler
         auto* tree = new wxTextCtrl(&dialog, wxID_ANY, wxString::FromUTF8(summary), wxDefaultPosition,
                                     wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
         body->Add(tree, 2, wxEXPAND | wxALL, gap);
-        add_label("Install reuses locked commits. Update checks all Git sources for new commits.");
+        add_label("Local folders stay linked. Install uses locked commits. Update checks Git.");
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
         buttons->AddStretchSpacer();
         auto* update = new wxButton(&dialog, wxID_APPLY, "Save and update");

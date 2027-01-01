@@ -1,4 +1,4 @@
-"""Git package installation, native worker dispatch and offline graph traversal."""
+"""Git and local package installation, native worker dispatch and offline graph traversal."""
 
 import json
 import runpy
@@ -24,6 +24,8 @@ from kicad_blocks.packages import (
     MANIFEST,
     describe,
     installed_roots,
+    needs_install,
+    package_owner,
     read_lock,
 )
 from kicad_blocks.repository import (
@@ -160,6 +162,10 @@ def test_reject_tampered_checkout_and_local_sources_by_default(tmp_path):
 
 
 @pytest.mark.parametrize("value", [
+    'bad = { path = "../vendor", git = "https://example.org/lib" }',
+    'bad = { path = "" }',
+    'bad = { path = 3 }',
+    'bad = { path = "../vendor", tag = "v1" }',
     'bad = { git = "ext::command" }',
     'bad = { git = "https://u:pw@example.org/library" }',
     'bad = { git = "https://example.org/library", rev = "HEAD" }',
@@ -202,13 +208,16 @@ def test_native_add_and_edit_through_worker(tmp_path, monkeypatch):
     browser["_poll_workers"]()
     register.assert_called_once_with(folder)
     before = (folder / MANIFEST).read_text()
-    ui.package_dialog.return_value = ("update", before.replace("1.0.0", "1.1.0"))
+    block(tmp_path / "local", "Sensor")
+    edited = before.replace("1.0.0", "1.1.0") + 'sensor = { path = "../local" }\n'
+    ui.package_dialog.return_value = ("update", edited)
     command("library-dependencies", str(folder))
     args = native.launch_worker.call_args.args[0]
     assert args[0] == "update-dependencies"
     assert ipc_worker.main(args) == 0
     browser["_poll_workers"]()
-    assert "1.1.0" in (folder / MANIFEST).read_text()
+    assert (folder / MANIFEST).read_text() == edited
+    assert installed_roots(folder) == [folder, tmp_path / "local"]
     ui.error.assert_not_called()
     ui.prompt.return_value = (True, "https://example.org/chips.git")
     command("library-git")
@@ -230,4 +239,91 @@ def test_failed_manifest_edit_keeps_previous_files(tmp_path):
     assert (app / LOCK).read_bytes() == original_lock
     with pytest.raises(ValueError, match="changed"):
         install(app, original="stale", manifest_text=before)
+
+
+
+def test_local_libraries_follow_each_manifest_without_git(tmp_path, monkeypatch):
+    base = tmp_path / "work space"
+    root, middle, leaf = (base / n for n in ("drive", "parts/power v1", "parts/filter"))
+    part = block(leaf, "Filter")
+    stage = add_dependency(block(middle, "Power Stage"), part)
+    add_dependency(block(root, "Drive"), stage)
+    (root / MANIFEST).write_text('[dependencies]\npower = { path = "../parts/power v1", version = "1" }\n')
+    (middle / MANIFEST).write_text('[package]\nname="power"\nversion="1.0.0"\n'
+                                   '[dependencies]\nfilter = { path = "../filter" }\n')
+    monkeypatch.setattr(subprocess, "run", Mock(side_effect=AssertionError))
+    monkeypatch.chdir(tmp_path)
+    assert needs_install(root)
+    install(root, offline=True)
+    assert not needs_install(root)
+    assert not (root / CACHE).exists() and not (middle / LOCK).exists()
+    lock = (root / LOCK).read_bytes()
+    assert str(base).encode() not in lock
+    assert [row["path"] for row in read_lock(root)["package"]] == ["../parts/filter", "../parts/power v1"]
+    assert installed_roots(root) == [root, leaf, middle]
+    assert "Local folder · ../parts/power v1" in describe(root)
+    moved = base.rename(tmp_path / "elsewhere")
+    root, middle, leaf = (moved / n for n in ("drive", "parts/power v1", "parts/filter"))
+    install(root, locked=True, offline=True)
+    stage, drive = list_blocks(middle)[0], list_blocks(root)[0]
+    assert [r.name for r in resolve_dependency_graph(drive)] == ["Filter", "Power Stage"]
+    assert [r.name for r in resolve_dependency_graph(stage, root)] == ["Filter"]
+    monkeypatch.setenv("KICAD_BLOCKS_LIBRARY", str(root))
+    assert [r.name for r in resolve_dependency_graph(stage)] == ["Filter"]
+    added = block(leaf, "Extra")
+    assert added.path in {item.path for item in editor_actions._list_library_records([root])}
+    assert added.manifest["symbol_name"] in build_project_symbol_catalog(tmp_path / "Project", [root]).read_text()
+    parent = add_dependency(block(root, "Device"), stage)
+    assert parent.manifest["dependencies"][0]["package"] == "power"
+    install(root, locked=True, offline=True)
+    assert lock == (root / LOCK).read_bytes()
+    (middle / MANIFEST).write_text((middle / MANIFEST).read_text().replace("../filter", "../missing"))
+    assert needs_install(root)
+    with pytest.raises(FileNotFoundError, match="missing"):
+        install(root)
+    assert lock == (root / LOCK).read_bytes()
+
+
+def test_path_constraints_and_cycles(tmp_path):
+    root, other = tmp_path / "top", tmp_path / "other"
+    root.mkdir()
+    other.mkdir()
+    manifest = root / MANIFEST
+    manifest.write_text('[dependencies]\nother = {path="../other"}')
+    with pytest.raises(ValueError, match="contains no block library"):
+        install(root)
+    (other / MANIFEST).write_text('[dependencies]\nloop = {path="../top"}')
+    with pytest.raises(ValueError, match="cycle"):
+        install(root)
+    (other / MANIFEST).write_text('[package]\nname="other"\nversion="2.0.0"')
+    manifest.write_text('[dependencies]\nother = {path="../other", version="1"}')
+    with pytest.raises(ValueError, match="does not satisfy"):
+        install(root)
+    manifest.write_text(f'[dependencies]\nother = {{path="{other.as_posix()}", version="2"}}')
+    install(root)
+    assert installed_roots(root) == [root, other]
+
+
+def test_mixed_git_local_graph_and_vendored_paths(tmp_path):
+    top, local, remote = (tmp_path / n for n in ("top", "local", "remote"))
+    block(remote / "vendor/adc", "ADC")
+    package(remote, 'adc = {path="vendor/adc"}')
+    local.mkdir()
+    (local / MANIFEST).write_text("[dependencies]\n" + dep(remote))
+    top.mkdir()
+    (top / MANIFEST).write_text('[dependencies]\nlocal = {path="../local"}\n' + dep(remote))
+    install(top, allow_local=True)
+    roots = installed_roots(top)
+    assert len(roots) == 4 and roots[2] == local
+    assert package_owner(roots[1]) == top
+    assert list_blocks(roots[1])[0].name == "ADC"
+    install(top, allow_local=True, locked=True, offline=True)
+    cloned = clone(remote.as_uri(), tmp_path / "clone", allow_local=True)
+    assert installed_roots(cloned) == [cloned, cloned / "vendor/adc"]
+    package(remote, 'escape = {path="../local"}')
+    with pytest.raises(ValueError, match="escapes"):
+        install(top, allow_local=True, update=True)
+    with pytest.raises(ValueError, match="escapes"):
+        clone(remote.as_uri(), tmp_path / "escaped", allow_local=True)
+    assert not (tmp_path / "escaped").exists()
 

@@ -1394,7 +1394,8 @@ def _library_dependencies(value):
         status = packages.describe(path)
     except ValueError as exc:
         status = str(exc)
-    template = ('[dependencies]\n# power = { git = "https://github.com/owner/power.git", tag = "v1.0.0" }\n')
+    template = ('[dependencies]\n# control = { path = "../control" }\n'
+                '# power = { git = "https://github.com/owner/power.git", tag = "v1.0.0" }\n')
     initial = previous if previous is not None else template
     draft = _package_drafts.pop(path, None)
     if draft and draft[0] == previous:

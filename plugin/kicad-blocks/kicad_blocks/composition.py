@@ -24,6 +24,7 @@ from .repository import (
     _dependency_path,
     _record,
     atomic_write,
+    dependency_family,
     list_blocks,
     read_manifest,
     refresh_library_block,
@@ -272,7 +273,7 @@ def compose_block_implementation(
     kicad_cli: str | Path,
 ) -> dict[str, Any]:
     """Recursively compose dependency facade instances into parent implementations."""
-    root = Path(library_root).expanduser().resolve()
+    root = dependency_family(Path(library_root).expanduser().resolve())
     cli = str(kicad_cli)
     records = {item.manifest["block_id"]: item for folder in installed_roots(root) for item in list_blocks(folder)}
     records[block.manifest["block_id"]] = block

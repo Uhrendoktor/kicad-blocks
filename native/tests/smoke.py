@@ -45,8 +45,12 @@ with tempfile.TemporaryDirectory() as home:
     for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "Signal library"], ["tag", "v1.2.0"]):
         subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=tests@example.invalid",
                         "-c", "commit.gpgSign=false", *args], cwd=signals, check=True)
+    support = Path(home) / "support"
+    support.mkdir()
+    (support / "kicad-blocks.toml").write_text('[package]\nname = "support"\nversion = "0.2.0"\n')
     (library / "kicad-blocks.toml").write_text(
         f'[dependencies]\nsignals = {{ git = "{signals.as_uri()}", tag = "v1.2.0" }}\n'
+        'support = { path = "../support" }\n'
     )
     install(library, allow_local=True)
 

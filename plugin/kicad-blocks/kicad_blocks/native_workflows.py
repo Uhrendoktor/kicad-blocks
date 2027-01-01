@@ -6,7 +6,7 @@ from pathlib import Path
 from . import editor_actions as plugin
 from . import instance
 from .model import sha256_file
-from .packages import installed_roots, package_owner
+from .packages import installed_roots
 
 
 def validate_libraries(output):
@@ -22,7 +22,7 @@ def validate_libraries(output):
             lines.append(f"{root} — {exc}")
     for index, root in enumerate(dict.fromkeys(folders), 1):
         try:
-            for record in plugin.list_blocks(root) if root == package_owner(root) else ():
+            for record in plugin.list_blocks(root) if root in roots else ():
                 plugin.synchronize_block_dependencies(record, roots, cli)
         except (ValueError, RuntimeError, OSError) as exc:
             lines.append(f"{root} — dependency sync failed. {exc}")

@@ -1,4 +1,4 @@
-"""Install Git-backed block libraries. Run as python -m kicad_blocks.package_manager."""
+"""Install local and Git block libraries. Run as python -m kicad_blocks.package_manager."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from .packages import (
     describe,
     manifest_id,
     package_owner,
+    path_source,
     read_lock,
     read_package,
     ref_for,
@@ -99,7 +100,8 @@ def _lock_text(data):
              "format = 1", f'manifest = "{data["manifest"]}"']
     for entry in data["package"]:
         lines += ["", "[[package]]"]
-        for key in ("name", "version", "git", "ref", "commit", "digest", "dependencies"):
+        keys = ("path", "manifest") if "path" in entry else ("git", "ref", "commit", "digest")
+        for key in ("name", "version", *keys, "dependencies"):
             lines.append(f"{key} = {json.dumps(entry[key], ensure_ascii=False)}")
     return "\n".join(lines) + "\n"
 
@@ -132,7 +134,7 @@ def _verify_blocks(roots):
     by_id, symbols = {}, {}
     for root in roots:
         records = list_blocks(root)
-        if root != roots[0] and not records and not (root / MANIFEST).is_file():
+        if root != roots[0] and not records and not (root / MANIFEST).is_file() and not (root / LIBRARY_CATALOG_NAME).is_file():
             raise ValueError(f"{root.name} contains no block library or {MANIFEST}.")
         if len(records) != len(list(root.glob("*.kicad_block"))):
             raise ValueError(f"Invalid or project-local block in {root}.")
@@ -143,7 +145,7 @@ def _verify_blocks(roots):
                 raise ValueError(f"Missing block identity in {record.path}.")
             if ident in by_id or name in symbols:
                 raise ValueError(f"Conflicting block identity or facade {name} in {root}.")
-            _verify_assets(record, check_hashes=root != roots[0])
+            _verify_assets(record, check_hashes=package_owner(root) != root)
             by_id[ident] = record
             symbols[name] = ident
 
@@ -162,7 +164,7 @@ def _verify_blocks(roots):
                                  f"Declare its library in {MANIFEST}.")
             if dep.get("revision") and dep["revision"] != child.manifest["revision"]:
                 raise ValueError(f"{record.name} requires another revision of {child.name}. "
-                                 "Select the original Git commit or review and republish the parent.")
+                                 "Restore the original library revision or review and republish the parent.")
             check(child, ancestry | {ident})
         done.add(ident)
 
@@ -171,7 +173,7 @@ def _verify_blocks(roots):
 
 
 def install(root, *, update=False, locked=False, offline=False, allow_local=False, deadline=None,
-            manifest_text=None, original=None):
+            manifest_text=None, original=None, boundary=None):
     """Resolve the full graph before atomically activating it. Never reset a checkout."""
     root = Path(root).expanduser().resolve(strict=True)
     if root != package_owner(root):
@@ -200,24 +202,11 @@ def install(root, *, update=False, locked=False, offline=False, allow_local=Fals
     seen = {meta["name"].casefold(): meta["name"]} if meta else {}
     visiting = [meta.get("name", root.name)] if meta else []
 
-    def resolve(name, spec, local_ok):
-        if name in visiting:
-            raise ValueError("Library dependency cycle: " + " → ".join([*visiting, name]))
-        if seen.setdefault(name.casefold(), name) != name:
-            raise ValueError(f"Conflicting package name spelling for {name}.")
-        url = check_source(spec["git"], allow_local=local_ok)
-        ref = ref_for(spec)
-        if name in resolved:
-            entry = resolved[name]
-            if (entry["git"], entry["ref"]) != (url, ref):
-                raise ValueError(f"Conflicting Git sources for {name}. All parents must use the same URL and ref.")
-            if "version" in spec:
-                check_version(name, entry["version"], spec["version"])
-            return
-        if len(resolved) + len(visiting) >= MAX_PACKAGES:
-            raise ValueError(f"Too many packages. Limit is {MAX_PACKAGES}.")
+    locations = {}
+
+    def fetch_git(name, spec, url, ref):
         old = prior.get(name)
-        reuse = old and (old["git"], old["ref"]) == (url, ref) and not update
+        reuse = old and (old.get("git"), old.get("ref")) == (url, ref) and not update
         if reuse and "rev" in spec and old["commit"] != ref:
             raise ValueError(f"Locked commit for {name} differs from its explicit rev.")
         if locked and not reuse:
@@ -244,23 +233,60 @@ def install(root, *, update=False, locked=False, offline=False, allow_local=Fals
                     stage.rename(dest)
         if reuse and digest != old["digest"]:
             raise ValueError(f"Modified dependency {name} at {dest}. Check the cached files before reinstalling.")
+        return dest, {"git": url, "ref": ref, "commit": commit, "digest": digest}
+
+    def resolve(folder, name, spec, local_ok):
+        if name in visiting:
+            raise ValueError("Library dependency cycle: " + " → ".join([*visiting, name]))
+        if seen.setdefault(name.casefold(), name) != name:
+            raise ValueError(f"Conflicting package name spelling for {name}.")
+        if len(resolved) + len(visiting) >= MAX_PACKAGES:
+            raise ValueError(f"Too many packages. Limit is {MAX_PACKAGES}.")
+        if "path" in spec:
+            dest = path_source(folder, spec["path"], boundary=boundary)
+            if dest == root or dest in (locations.get(item) for item in visiting):
+                raise ValueError(f"Library dependency cycle through {dest}.")
+            try:
+                location = Path(os.path.relpath(dest, root)).as_posix()
+            except ValueError:  # Absolute paths on another Windows volume
+                location = dest.as_posix()
+            source = {"path": location, "manifest": manifest_id(dest)}
+        else:
+            url = check_source(spec["git"], allow_local=local_ok)
+            ref = ref_for(spec)
+            if name in resolved:
+                existing = resolved[name]
+                if (existing.get("git"), existing.get("ref")) != (url, ref):
+                    raise ValueError(f"Conflicting Git sources for {name}. All parents must use the same URL and ref.")
+                dest = locations[name]
+            else:
+                dest, source = fetch_git(name, spec, url, ref)
+            local_ok = local_ok and url.startswith("file://")
+        if name in resolved:
+            if locations[name] != dest or ("path" in spec) != ("path" in resolved[name]):
+                raise ValueError(f"Conflicting locations for {name}.")
+            if "version" in spec:
+                check_version(name, resolved[name]["version"], spec["version"])
+            return
+        if dest in locations.values():
+            raise ValueError(f"Package folder {dest} is declared under multiple names.")
+        locations[name] = dest
         package, dependencies = read_package(dest)
         if package and package["name"] != name:
-            raise ValueError(f"Expected package {name}, got {package['name']} from {url}.")
+            raise ValueError(f"Expected package {name}, got {package['name']} from {dest}.")
         version = package.get("version", "")
         if "version" in spec:
             check_version(name, version, spec["version"])
         visiting.append(name)
         for child, requirement in sorted(dependencies.items()):
-            resolve(child, requirement, local_ok and url.startswith("file://"))
+            resolve(dest, child, requirement, local_ok)
         visiting.pop()
-        resolved[name] = {"name": name, "git": url, "ref": ref, "commit": commit, "version": version,
-                              "digest": digest, "dependencies": sorted(dependencies)}
+        resolved[name] = {"name": name, "version": version, **source, "dependencies": sorted(dependencies)}
 
     for name, spec in sorted(direct.items()):
-        resolve(name, spec, allow_local)
+        resolve(root, name, spec, allow_local)
     data = {"format": 1, "manifest": fingerprint, "package": [resolved[k] for k in sorted(resolved)]}
-    _verify_blocks([root, *(checkout_path(root, row) for row in data["package"])])
+    _verify_blocks([root, *locations.values()])
     text = _lock_text(data)
     changed = previous != data
     if locked and changed:
@@ -298,7 +324,7 @@ def clone(url, destination, *, allow_local=False):
         stage = Path(tmp) / "library"
         _fetch(stage, url, "HEAD", deadline, dependency=False)
         if (stage / MANIFEST).exists():
-            install(stage, allow_local=allow_local and url.startswith("file://"), deadline=deadline)
+            install(stage, allow_local=allow_local and url.startswith("file://"), deadline=deadline, boundary=stage)
         else:
             if not list_blocks(stage):
                 raise ValueError(f"{url} contains no block library or {MANIFEST}.")

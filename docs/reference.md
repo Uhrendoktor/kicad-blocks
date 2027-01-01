@@ -65,7 +65,7 @@ The **Add PCB layout** dialog supports two starting modes: **Create a new empty 
 
 ## Block and project files
 
-An optional [Git library manifest](how-to/git-libraries.md) named `kicad-blocks.toml` and the generated `kicad-blocks.lock` live at the root beside the symbol catalog. The lockfile records exact Git commits and package relationships. Nested blocks resolve by block ID within that installed graph. A dependency on another installed package records its package name in place of a local cache path.
+An optional [library manifest](how-to/git-libraries.md) named `kicad-blocks.toml` and the generated `kicad-blocks.lock` live at the root beside the symbol catalog. The lockfile records local paths, exact Git commits and package relationships. Nested blocks resolve by block ID within that installed graph. A dependency on another installed package records its package name in place of a local cache path.
 
 A shared library root contains one facade catalog and one directory per block. A typical library looks like this:
 

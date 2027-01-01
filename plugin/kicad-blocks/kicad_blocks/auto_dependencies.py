@@ -214,12 +214,11 @@ def synchronize_block_dependencies(parent, library_roots: list[Path], kicad_cli:
         expand_roots,
         implementation_input,
         installed_roots,
-        package_owner,
     )
-    from .repository import list_blocks, synchronize_dependencies
+    from .repository import dependency_family, list_blocks, synchronize_dependencies
 
     source = parent.manifest.get("source_path") if parent.manifest.get("local_copy") else None
-    root = package_owner((Path(source) if source else parent.path).parent)
+    root = dependency_family((Path(source) if source else parent.path).parent, library_roots)
     folders = installed_roots(root) if (root / MANIFEST).is_file() else expand_roots(library_roots)
     records = [
         record
@@ -282,7 +281,7 @@ def synchronize_block_dependencies(parent, library_roots: list[Path], kicad_cli:
             kicad.close()
 
     previous = parent.manifest.get("dependencies", [])
-    updated = synchronize_dependencies(parent, occurrences)
+    updated = synchronize_dependencies(parent, occurrences, root)
     current = updated.manifest.get("dependencies", [])
     return {
         "block": updated,
