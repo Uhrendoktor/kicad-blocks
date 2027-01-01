@@ -163,7 +163,30 @@ class ManifestEditor:
                 result[-1] = (result[-1][0], end, style)
             else:
                 result.append((start, end, style))
-        return result
+        # Scintilla positions count UTF-8 bytes, including text before each token.
+        if text.isascii():
+            return result
+        offsets = [0]
+        for char in text:
+            offsets.append(offsets[-1] + len(char.encode("utf-8")))
+        return [(offsets[start], offsets[end], style) for start, end, style in result]
+
+    @staticmethod
+    def help_for(key, before):
+        if key == "version":
+            if before.rfind("[package]") > before.rfind("[dependencies"):
+                return "Package version, e.g. 1.4.0"
+            return "Version requirement\n1.2    compatible releases\n~1.2   patch releases\n=1.2.0 exact release"
+        return {
+            "package": "Name and version of this library",
+            "dependencies": "Libraries used by this package",
+            "name": "Package name used by other libraries",
+            "path": "Library folder relative to this manifest",
+            "git": "Public HTTPS repository URL",
+            "branch": "Git branch to follow on update",
+            "tag": "Git release tag, e.g. v1.2.0",
+            "rev": "Exact 40-character Git commit ID",
+        }.get(key, "")
 
     @staticmethod
     def problem_line(text, message, dependency):

@@ -12,7 +12,7 @@ class DependencyDialog final : public wxDialog
     const int gap;
     wxNotebook* book{};
     wxListCtrl* table{};
-    wxTextCtrl* code{};
+    wxStyledTextCtrl* code{};
     wxStaticText *package{}, *message{}, *source{};
     wxButton *edit{}, *remove{}, *identity{}, *link{}, *git{}, *install{}, *update{};
     wxButton* locate{};
@@ -24,7 +24,7 @@ class DependencyDialog final : public wxDialog
 
     static wxString wxs(const std::string& value) { return wxString::FromUTF8(value); }
     static std::string utf(const wxString& value) { return value.ToStdString(wxConvUTF8); }
-    std::string draft() const { return utf(code->GetValue()); }
+    std::string draft() const { return utf(code->GetText()); }
 
     static wxColour warning(wxWindow* owner)
     {
@@ -73,9 +73,8 @@ class DependencyDialog final : public wxDialog
         install->Enable(error.empty());
         update->Enable(error.empty());
         message->SetForegroundColour(error.empty() ? GetForegroundColour() : warning(this));
-        message->SetLabelText(error.empty()
-            ? wxString("Install keeps compatible versions. Update checks all Git sources.")
-            : wxs(error));
+        message->SetLabelText(wxs(error));
+        message->Show(!error.empty() && (book->GetSelection() != 1 || errorLine == 0));
         message->SetToolTip(message->GetLabelText());
         message->Wrap(std::max(FromDIP(450), GetClientSize().x - gap * 4));
         Layout();
@@ -83,26 +82,48 @@ class DependencyDialog final : public wxDialog
 
     void highlight()
     {
-        if (book->GetSelection() != 1 || formatting || code->GetLastPosition() > 50000)
+        if (book->GetSelection() != 1 || formatting)
             return;
         formatting = true;
-        wxWindowUpdateLocker lock(code);
-        const bool dark = code->GetBackgroundColour().GetLuminance() < 0.45;
-        const wxColour colors[] = {wxColour(dark ? "#c9abff" : "#6e389e"), wxColour(dark ? "#8acbff" : "#105f9e"),
-                                   wxColour(dark ? "#9de1b5" : "#146646"), wxColour(dark ? "#b6b8bf" : "#606678")};
-        wxTextAttr plain(code->GetForegroundColour());
-        plain.SetFontUnderlined(false);
-        code->SetStyle(0, code->GetLastPosition(), plain);
-        using Runs = std::vector<std::tuple<long, long, int>>;
-        for (auto [start, end, style] : model.attr("styles")(draft()).cast<Runs>())
-            code->SetStyle(start, end, wxTextAttr(colors[style]));
-        if (errorLine > 0 && errorLine <= code->GetNumberOfLines()) {
-            const auto start = code->XYToPosition(0, errorLine - 1);
-            wxTextAttr issue(warning(code));
-            issue.SetFontUnderlined(true);
-            if (start >= 0)
-                code->SetStyle(start, start + code->GetLineLength(errorLine - 1), issue);
+        const int length = code->GetTextLength();
+        const auto text = draft();
+        using Runs = std::vector<std::tuple<int, int, int>>;
+        code->StartStyling(0);
+        int last = 0;
+        for (auto [start, end, style] : model.attr("styles")(text).cast<Runs>()) {
+            code->SetStyling(start - last, 0);
+            code->SetStyling(end - start, style + 1);
+            last = end;
         }
+        code->SetStyling(length - last, 0);
+        code->AnnotationClearAll();
+        code->SetIndicatorCurrent(8);
+        code->IndicatorClearRange(0, length);
+        auto annotate = [&](int number, const std::string& error) {
+            if (number < 1 || number > code->GetLineCount())
+                return;
+            int line = number - 1;
+            int start = code->PositionFromLine(line);
+            code->IndicatorFillRange(start, code->GetLineEndPosition(line) - start);
+            auto annotation = wxs(error);
+            const int limit = std::max(28, (code->GetClientSize().x - FromDIP(75)) /
+                std::max(1, code->TextWidth(5, "M")));
+            for (size_t pos = limit; pos < annotation.size(); pos += limit + 1) {
+                auto split = annotation.rfind(' ', pos);
+                if (split != wxString::npos && pos - split < static_cast<size_t>(limit / 2)) {
+                    annotation[split] = '\n';
+                    pos = split;
+                } else
+                    annotation.insert(pos, "\n");
+            }
+            code->AnnotationSetText(line, annotation);
+            code->AnnotationSetStyle(line, 5);
+        };
+        if (!problem.empty())
+            annotate(errorLine, problem);
+        for (auto& row : rows)
+            if (!row["error"].empty())
+                annotate(model.attr("problem_line")(text, "", row["name"]).cast<int>(), row["error"]);
         formatting = false;
     }
 
@@ -142,7 +163,7 @@ class DependencyDialog final : public wxDialog
         auto [text, error] = model.attr("change")(draft(), action, original, values)
             .cast<std::pair<std::string, std::string>>();
         if (error.empty()) {
-            code->ChangeValue(wxs(text));
+            code->SetText(wxs(text));
             refresh();
         }
         return error;
@@ -255,29 +276,85 @@ class DependencyDialog final : public wxDialog
 
     void complete()
     {
-        auto end = code->GetInsertionPoint();
-        auto [count, options] = model.attr("complete")(utf(code->GetRange(0, end))).cast<std::pair<int, Strings>>();
-        if (options.empty()) {
-            if (install->IsEnabled())
-                message->SetLabelText("No matching keys here. Try a new line in [dependencies] or type a package name.");
-            else
-                wxBell();
+        const auto before = code->GetTextRange(0, code->GetCurrentPos());
+        auto [count, options] = model.attr("complete")(utf(before)).cast<std::pair<int, Strings>>();
+        if (options.empty())
             return;
+        wxString choices;
+        for (const auto& text : options) {
+            if (!choices.empty())
+                choices += "\n";
+            choices += wxs(text);
         }
-        wxMenu menu;
-        for (const auto& text : options)
-            menu.Append(wxID_ANY, wxs(text));
-        auto point = code->PositionToCoords(end);
-        if (point != wxDefaultPosition)
-            point.y += code->GetCharHeight();
-        auto chosen = code->GetPopupMenuSelectionFromUser(menu, point);
-        if (chosen == wxID_NONE)
-            return;
-        auto text = menu.FindItem(chosen)->GetItemLabelText();
-        code->Replace(end - count, end, text);
-        auto pos = text.find("\"\"");
-        code->SetInsertionPoint(end - count + (pos == wxString::npos ? text.size() : pos + 1));
+        code->CallTipCancel();
         code->SetFocus();
+        code->AutoCompShow(count, choices);
+    }
+
+    void setup_editor(wxPanel* parent, const std::string& manifest)
+    {
+        code = new wxStyledTextCtrl(parent);
+        code->SetName("kicad.blocks.library-dependencies.manifest");
+        const auto bg = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
+        const auto fg = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
+        const bool dark = bg.GetLuminance() < 0.45;
+        code->StyleSetFont(wxSTC_STYLE_DEFAULT, wxFontInfo(GetFont().GetPointSize()).Family(wxFONTFAMILY_TELETYPE));
+        code->StyleSetForeground(wxSTC_STYLE_DEFAULT, fg);
+        code->StyleSetBackground(wxSTC_STYLE_DEFAULT, bg);
+        code->StyleClearAll();
+        code->SetCaretForeground(fg);
+        code->SetSelBackground(true, wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHT));
+        code->SetSelForeground(true, wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHTTEXT));
+        code->StyleSetForeground(1, wxColour(dark ? "#c9abff" : "#6e389e"));
+        code->StyleSetForeground(2, wxColour(dark ? "#8acbff" : "#105f9e"));
+        code->StyleSetForeground(3, wxColour(dark ? "#9de1b5" : "#146646"));
+        code->StyleSetForeground(4, wxColour(dark ? "#b6b8bf" : "#606678"));
+        code->StyleSetForeground(5, warning(parent));
+        code->StyleSetBackground(5, wxColour(dark ? "#482e2b" : "#ffece6"));
+        code->StyleSetBackground(wxSTC_STYLE_LINENUMBER, bg);
+        code->StyleSetForeground(wxSTC_STYLE_LINENUMBER, wxColour(dark ? "#aaaaaa" : "#666666"));
+        code->SetMarginType(0, wxSTC_MARGIN_NUMBER);
+        code->SetMarginWidth(0, code->TextWidth(wxSTC_STYLE_LINENUMBER, "9999 "));
+        code->SetMarginWidth(1, 0);
+        code->SetMarginLeft(gap);
+        code->SetUseTabs(false);
+        code->SetEOLMode(wxSTC_EOL_LF);
+        code->SetScrollWidth(1);
+        code->SetScrollWidthTracking(true);
+        code->IndicatorSetStyle(8, wxSTC_INDIC_SQUIGGLE);
+        code->IndicatorSetForeground(8, warning(parent));
+        code->AnnotationSetVisible(wxSTC_ANNOTATION_STANDARD);
+        code->AutoCompSetSeparator('\n');
+        code->AutoCompSetOrder(wxSTC_ORDER_PERFORMSORT);
+        code->AutoCompSetMaxHeight(7);
+        code->AutoCompSetMaxWidth(64);
+        code->SetMouseDwellTime(420);
+        code->Bind(wxEVT_STC_DWELLSTART, [&](wxStyledTextEvent& e) {
+            int pos = e.GetPosition();
+            if (pos < 0 || code->AutoCompActive())
+                return;
+            auto key = code->GetTextRange(code->WordStartPosition(pos, true), code->WordEndPosition(pos, true));
+            const auto context = code->GetTextRange(0, pos);
+            auto help = model.attr("help_for")(utf(key), utf(context)).cast<std::string>();
+            if (!help.empty())
+                code->CallTipShow(pos, wxs(help));
+        });
+        code->Bind(wxEVT_STC_DWELLEND, [&](wxStyledTextEvent&) { code->CallTipCancel(); });
+        code->Bind(wxEVT_STC_CHARADDED, [&](wxStyledTextEvent& e) {
+            auto line = code->GetTextRange(code->PositionFromLine(code->GetCurrentLine()), code->GetCurrentPos());
+            if (line.Contains("#") || line.Freq('"') % 2 || line.Freq(39) % 2)
+                return;
+            auto key = e.GetKey();
+            if (key == '[' || key == '{' || key == ',' ||
+                (key >= 'a' && key <= 'z' && !code->AutoCompActive()))
+                complete();
+        });
+        code->Bind(wxEVT_STC_AUTOCOMP_COMPLETED, [&](wxStyledTextEvent& e) {
+            if (e.GetText().EndsWith("\"\""))
+                code->CharLeft();
+        });
+        code->SetText(wxs(manifest));
+        code->EmptyUndoBuffer();
     }
 
   public:
@@ -352,13 +429,9 @@ class DependencyDialog final : public wxDialog
         book->AddPage(libraries, "Dependencies");
         auto* advanced = new wxPanel(book);
         auto* editor_body = new wxBoxSizer(wxVERTICAL);
-        code = new wxTextCtrl(advanced, wxID_ANY, wxs(manifest), wxDefaultPosition, wxDefaultSize,
-                              wxTE_MULTILINE | wxTE_DONTWRAP | wxTE_RICH2);
-        code->SetName("kicad.blocks.library-dependencies.manifest");
-        code->SetFont(wxFontInfo(GetFont().GetPointSize()).Family(wxFONTFAMILY_TELETYPE));
-        code->SetMargins(gap, gap);
+        setup_editor(advanced, manifest);
         editor_body->Add(code, 1, wxALL | wxEXPAND, gap);
-        auto* suggest = new wxButton(advanced, wxID_ANY, "Suggest keys and examples  (Ctrl+Space)");
+        auto* suggest = new wxButton(advanced, wxID_ANY, "Complete  (Ctrl+Space)");
         suggest->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { complete(); });
         editor_body->Add(suggest, 0, wxLEFT | wxBOTTOM, gap);
         advanced->SetSizer(editor_body);
@@ -377,13 +450,12 @@ class DependencyDialog final : public wxDialog
         locate->SetName("kicad.blocks.library-dependencies.locate");
         locate->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
             book->SetSelection(1);
-            if (errorLine <= 0 || errorLine > code->GetNumberOfLines())
+            if (errorLine <= 0 || errorLine > code->GetLineCount())
                 return;
-            auto at = code->XYToPosition(0, errorLine - 1);
+            auto at = code->PositionFromLine(errorLine - 1);
             if (at >= 0) {
                 code->SetFocus();
-                code->SetInsertionPoint(at);
-                code->ShowPosition(at);
+                code->GotoPos(at);
             }
         });
         buttons->Add(locate, 0, wxLEFT, gap);
@@ -400,7 +472,7 @@ class DependencyDialog final : public wxDialog
         SetMinSize(FromDIP(wxSize(560, 405)));
         SetSize(FromDIP(wxSize(780, 510)));
         Bind(wxEVT_TIMER, [&](wxTimerEvent&) { refresh(); }, debounce.GetId());
-        code->Bind(wxEVT_TEXT, [&](wxCommandEvent&) {
+        code->Bind(wxEVT_STC_CHANGE, [&](wxStyledTextEvent&) {
             if (!formatting) {
                 install->Disable();
                 update->Disable();

@@ -37,6 +37,19 @@ kua_add_python_extension(kicad_blocks_native ${editor_wx}
 if(BLOCKS_TEST_HOST)
     enable_testing()
     add_subdirectory(tests)
+else()
+    # Use the same wx port, ABI, build type and library search path as KiCad.
+    # Older KUA manifests export only core, base and aui.
+    get_target_property(blocks_wx_libs kicad_blocks_native LINK_LIBRARIES)
+    if(NOT "${blocks_wx_libs}" MATCHES "_stc")
+        foreach(lib IN LISTS blocks_wx_libs)
+            if(lib MATCHES "wx.*_core")
+                string(REPLACE "_core" "_stc" stc_lib "${lib}")
+                target_link_libraries(kicad_blocks_native PRIVATE "${stc_lib}")
+                break()
+            endif()
+        endforeach()
+    endif()
 endif()
 
 # Separate test module, never shipped with the Blocks extension.

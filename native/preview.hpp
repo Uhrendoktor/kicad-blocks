@@ -48,7 +48,7 @@ class Preview final : public wxEvtHandler
     wxWeakRef<wxStaticText> title;
     std::array<wxWeakRef<wxPanel>, 3> holders;
     std::array<wxWeakRef<wxStaticText>, 3> notices;
-    wxWeakRef<wxStaticText> navigation;
+    wxWeakRef<wxStaticText> navigation, description;
     wxBoxSizer* facadeRow = nullptr;
     wxBoxSizer* circuitRow = nullptr;
     wxBoxSizer* boardRow = nullptr;
@@ -76,7 +76,7 @@ class Preview final : public wxEvtHandler
         fitTimer.StartOnce(120);
     }
 
-    void controls(bool enabled) { navigation->Show(enabled); }
+    void controls(bool) { navigation->Show(!identity.empty()); }
 
     Page* current(wxObject* sender)
     {
@@ -175,6 +175,14 @@ class Preview final : public wxEvtHandler
         }
         title->SetLabelText(wxString::FromUTF8(std::get<0>(details)));
         title->SetToolTip(wxString::FromUTF8(std::get<0>(details)));
+        const auto& groups = std::get<2>(details);
+        auto pins = groups.empty() ? 0 : groups.front().second.size();
+        navigation->SetLabel(wxString::Format("%zu pins   %zu schematics   %zu layouts",
+                                             pins, assets[1].size(), assets[2].size()));
+        const auto intro = wxString::FromUTF8(std::get<1>(details));
+        description->SetLabelText(intro);
+        description->SetToolTip(intro);
+        description->Show(!intro.empty());
         const bool circuit = !identity.empty() && index == 1 && !assets[1].empty();
         const bool board = !identity.empty() && index == 2 && !assets[2].empty();
         facadeRow->ShowItems(!identity.empty() && index == 0);
@@ -282,15 +290,19 @@ class Preview final : public wxEvtHandler
         title->SetFont(title->GetFont().Bold().Larger());
         title->SetMinSize(owner->FromDIP(wxSize(110, 28)));
         toolbar->Add(title.get(), 1, wxALIGN_CENTER_VERTICAL);
-        navigation = new wxStaticText(owner, wxID_ANY, wxString::FromUTF8("Wheel zoom  ·  Middle-drag pan  ·  Home to fit"),
+        navigation = new wxStaticText(owner, wxID_ANY, " ",
                                       wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
         navigation->SetName("kicad.blocks.navigation");
         navigation->SetToolTip("Use your KiCad mouse settings to zoom and pan. Double-click or press Home to fit.");
         navigation->SetFont(navigation->GetFont().Smaller());
-        navigation->SetMinSize(owner->FromDIP(wxSize(120, -1)));
-        toolbar->Add(navigation.get(), 2, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
+        navigation->SetMinSize(owner->FromDIP(wxSize(180, -1)));
+        toolbar->Add(navigation.get(), 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
         controls(false);
-        body->Add(toolbar, 0, wxEXPAND | wxBOTTOM, gap);
+        body->Add(toolbar, 0, wxEXPAND);
+        description = new wxStaticText(owner, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                       wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
+        description->SetMinSize(wxSize(-1, owner->GetCharHeight() + gap / 2));
+        body->Add(description.get(), 0, wxEXPAND | wxBOTTOM, gap);
         selector = new wxNotebook(owner, wxID_ANY);
         selector->SetName("kicad.blocks.preview");
         const char* labels[] = {"Facade", "Schematic", "PCB", "Details"};

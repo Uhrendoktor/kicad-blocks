@@ -1937,7 +1937,8 @@ def test_tree_separates_same_named_library_roots(monkeypatch, tmp_path):
     monkeypatch.setattr(plugin, "configured_library_roots", lambda: [record.path.parent, other])
     browser["_records"][:] = [record]
     browser["_search"]("")
-    labels, index, folders, groups = ui.results.call_args.args
+    labels, index, folders, groups, descriptions = ui.results.call_args.args
+    assert descriptions == [record.manifest.get('description') or '']
     assert (labels, index, groups) == ([record.name], 0, [0])
     assert folders == [str(record.path.parent), str(other)]
     browser["on_command"]("select", "-1")
