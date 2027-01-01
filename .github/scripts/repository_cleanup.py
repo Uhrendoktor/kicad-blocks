@@ -239,3 +239,5 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 # Global cleanup runner revision 1.
+
+# Trigger a fresh dry-run after the active-run protection fix.
