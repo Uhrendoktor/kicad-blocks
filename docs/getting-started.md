@@ -42,7 +42,7 @@ After the installer reports success:
 2. In each editor you use, open **Preferences → Plugins** and enable the KiCad API.
 3. Restart the editor, then choose **View → Functional Block Library**.
 
-The installer manages the separate Python worker environment automatically. No environment-variable setup is required. The manual [developer build guide](development/native-build.md) explains the worker interpreter setting used for source builds.
+The Python interpreter selected during preflight is also used as the worker's default interpreter. No environment-variable setup is required after installation. To override it at launch, set `KICAD_BLOCKS_PYTHON` to another compatible Python environment. The manual [developer build guide](development/native-build.md) explains the worker interpreter setting used for source builds.
 
 ## Enable native previews
 
