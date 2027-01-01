@@ -12,7 +12,7 @@ from unittest.mock import Mock
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "plugin" / "kicad-blocks"))
+sys.path.insert(0, str(ROOT / "native"))
 
 from kicad_blocks import editor_actions as plugin
 from kicad_blocks.model import parse_parameters, parse_pins
@@ -364,12 +364,13 @@ def test_pcb_native_placement_returns_choice_model_without_tk(monkeypatch, tmp_p
         }
     }
     assert "tkinter" not in pcb_action.__dict__
+    assert not hasattr(pcb_action, "main")
 
 
 
 def test_kua_production_worker_path_has_no_tk_or_legacy_dispatch():
     worker_source = (ROOT / "native" / "ipc_worker.py").read_text(encoding="utf-8")
-    pcb_source = (ROOT / "plugin" / "kicad-blocks" / "kicad_blocks" / "pcb_action.py").read_text(encoding="utf-8")
+    pcb_source = (ROOT / "native" / "kicad_blocks" / "pcb_action.py").read_text(encoding="utf-8")
     extension_source = (ROOT / "native" / "extension.py").read_text(encoding="utf-8")
 
     assert "import tkinter" not in worker_source

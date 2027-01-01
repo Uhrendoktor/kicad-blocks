@@ -120,9 +120,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          KIPY_SHA="$(tr -d '\r\n' < plugin/kicad-blocks/kicad-python.lock)"
+          KIPY_SHA="$(tr -d '\r\n' < native/kicad-python.lock)"
           if [[ ! "$KIPY_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::plugin/kicad-blocks/kicad-python.lock must contain one 40-character lowercase commit SHA."
+            echo "::error::native/kicad-python.lock must contain one 40-character lowercase commit SHA."
             exit 1
           fi
           echo "sha=$KIPY_SHA" >> "$GITHUB_OUTPUT"
@@ -212,11 +212,11 @@ jobs:
           set -euo pipefail
           PY="${RUNNER_TEMP}/kicad-blocks-venv/bin/python"
           "$PY" -m pytest -q
-          "$PY" -m compileall -q plugin tests scripts
+          "$PY" -m compileall -q native tests scripts
 
       - name: Ruff lint
         shell: bash
-        run: "${RUNNER_TEMP}/kicad-blocks-venv/bin/python -m ruff check plugin tests scripts/validate_schematic_style.py"
+        run: "${RUNNER_TEMP}/kicad-blocks-venv/bin/python -m ruff check native tests scripts/validate_schematic_style.py"
 
       - name: Validate documentation links and images
         shell: bash
@@ -290,7 +290,7 @@ jobs:
         run: "${RUNNER_TEMP}/kicad-blocks-venv/bin/python tests/test_pcb_layout.py"
 
       # Build each ABI-specific dependency wheel with that exact interpreter.
-      # KiCad's plugin manager installs wheels only, so publish a prebuilt
+      # The KUA worker uses a pinned prebuilt
       # kicad-python wheel and its matching dependencies for every supported ABI.
       - name: Set up CPython 3.13
         uses: actions/setup-python@v5
@@ -335,7 +335,7 @@ jobs:
       - name: Verify the native IPC worker dependencies on CPython 3.13
         shell: bash
         run: |
-          PYTHONPATH=plugin/kicad-blocks "${RUNNER_TEMP}/kicad-blocks-venv-cp313/bin/python" -c "from kipy import KiCad; from native import ipc_worker"
+          PYTHONPATH=native "${RUNNER_TEMP}/kicad-blocks-venv-cp313/bin/python" -c "from kipy import KiCad; from native import ipc_worker"
 
       - name: Set up CPython 3.14.4
         uses: actions/setup-python@v5
@@ -380,7 +380,7 @@ jobs:
       - name: Verify the native IPC worker dependencies on CPython 3.14
         shell: bash
         run: |
-          PYTHONPATH=plugin/kicad-blocks "${RUNNER_TEMP}/kicad-blocks-venv-cp314/bin/python" -c "from kipy import KiCad; from native import ipc_worker"
+          PYTHONPATH=native "${RUNNER_TEMP}/kicad-blocks-venv-cp314/bin/python" -c "from kipy import KiCad; from native import ipc_worker"
 
       # Release publication is deliberately after validation and best-effort:
       # a transient GitHub upload outage must not mask a green KiCad test suite.

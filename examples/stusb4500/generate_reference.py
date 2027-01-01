@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "plugin" / "kicad-blocks"))
+sys.path.insert(0, str(ROOT / "native"))
 
 from kicad_blocks.sexpr import (
     _Quoted,

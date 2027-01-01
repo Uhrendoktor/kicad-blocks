@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-PLUGIN = Path(__file__).resolve().parents[1] / "plugin" / "kicad-blocks"
+PLUGIN = Path(__file__).resolve().parents[1] / "native"
 sys.path.insert(0, str(PLUGIN))
 
 from kicad_blocks import editor_actions as plugin_actions

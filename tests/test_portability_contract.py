@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_runtime_dependencies_include_supported_configuration_and_rendering_libraries():
     requirements = (
-        ROOT / "plugin" / "kicad-blocks" / "requirements.txt"
+        ROOT / "native" / "requirements.txt"
     ).read_text(encoding="utf-8")
     assert "platformdirs>=4.3,<5" in requirements
     assert "resvg_py" not in requirements

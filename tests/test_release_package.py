@@ -59,7 +59,7 @@ class ReleasePackageTests(unittest.TestCase):
                 for view in ("facade", "schematic", "pcb"):
                     for area in ("canvas", "dock"):
                         self.assertIn(prefix + f"docs/live-kicad/{view}-{area}.png", names)
-                domain = prefix + "plugin/kicad-blocks/kicad_blocks/"
+                domain = prefix + "native/kicad_blocks/"
                 modules = {path.removeprefix(domain) for path in names if path.startswith(domain)}
                 manifest = archive.read(prefix + "native/domain-files.txt").decode().splitlines()
                 self.assertEqual(modules, set(manifest))
@@ -70,14 +70,15 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertIn(prefix + "VERSION", names)
                 self.assertIn(prefix + "CHANGELOG.md", names)
                 self.assertNotIn(prefix + "scripts/install_plugin.py", names)
-                self.assertNotIn(prefix + "plugin/kicad-blocks/plugin.json", names)
+                self.assertFalse(any(name.startswith(prefix + "plugin/") or name.endswith("/plugin.json")
+                                     for name in names))
                 for path in ("scripts/install_native.py", "docs/getting-started.md",
                              "native/kua-plugin.toml", "native/pyproject.toml", "native/uv.lock",
                              "native/CMakeLists.txt", "native/browser.cpp", "native/preview.hpp",
                              "native/extension.py", "native/ipc_worker.py",
-                             "plugin/kicad-blocks/kicad_blocks/native_workflows.py"):
+                             "native/kicad_blocks/native_workflows.py"):
                     self.assertIn(prefix + path, names)
-                self.assertIn(prefix + "plugin/kicad-blocks/requirements.txt", names)
+                self.assertIn(prefix + "native/requirements.txt", names)
                 self.assertIn(prefix + "RELEASE_INFO.json", names)
                 self.assertFalse(any(name.startswith(prefix + "tests/") for name in names))
                 self.assertFalse(any("__pycache__" in name or name.endswith(".pyc") for name in names))
@@ -127,7 +128,7 @@ class ReleasePackageTests(unittest.TestCase):
                 copied,
                 ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "dist"),
             )
-            requirements = copied / "plugin" / "kicad-blocks" / "requirements.txt"
+            requirements = copied / "native" / "requirements.txt"
             requirements.write_text(
                 "kicad-python @ https://example.invalid/wheel.whl\n",
                 encoding="utf-8",

@@ -13,7 +13,7 @@ from unittest.mock import Mock
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN_SOURCE = ROOT / "plugin" / "kicad-blocks"
+PLUGIN_SOURCE = ROOT / "native"
 sys.path.insert(0, str(PLUGIN_SOURCE))
 
 from kicad_blocks import properties  # noqa: I001
