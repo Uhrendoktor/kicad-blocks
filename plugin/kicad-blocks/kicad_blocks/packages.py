@@ -130,6 +130,7 @@ def read_lock(root):
                 or not all(isinstance(n, str) for n in entry["dependencies"])):
             raise ValueError(f"Malformed or duplicate package in {path}.")
         seen.add(entry["name"].casefold())
+    data.setdefault("package", [])
     return data
 
 
@@ -171,6 +172,23 @@ def installed_roots(root, *, strict=True):
         if strict:
             raise
         return [root]
+
+
+def require_editable(root):
+    root = Path(root).resolve()
+    if package_owner(root) != root:
+        raise ValueError(f"{root.name} is a locked Git dependency. Make a project-local copy to edit it "
+                         "or edit the original Git library and update the dependency.")
+
+
+def needs_install(root):
+    if not (root / MANIFEST).is_file():
+        return False
+    try:
+        installed_roots(root)
+    except (ValueError, OSError):
+        return True
+    return False
 
 
 def expand_roots(roots, *, strict=True):

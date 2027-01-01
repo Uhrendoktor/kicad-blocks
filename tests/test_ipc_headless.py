@@ -860,6 +860,46 @@ def main() -> None:
             "zero hierarchical sheets and no copied child schematic."
         )
 
+        verify_installed_libraries(Path(temp), cli, parent, child, leaf)
+
+
+def verify_installed_libraries(work, cli, parent, child, leaf):
+    """Relocate a real schematic tree through three Git packages, then drop its sources."""
+    from kicad_blocks.auto_dependencies import synchronize_block_dependencies
+    from kicad_blocks.package_manager import clone, install
+    from kicad_blocks.packages import installed_roots
+    from kicad_blocks.repository import list_blocks, resolve_dependency_occurrences
+
+    sources = work / "git sources"
+    dependency = None
+    for name, record in (("filter", leaf), ("power", child), ("drive", parent)):
+        repo = sources / name
+        repo.mkdir(parents=True)
+        shutil.copytree(record.path, repo / record.path.name,
+                        ignore=shutil.ignore_patterns("sym-lib-table", ".kicad_blocks", "*.kicad_prl"))
+        shutil.copyfile(record.path / "block.kicad_sym", repo / "KBlocks.kicad_sym")
+        text = f'[package]\nname = "{name}"\nversion = "1.0.0"\n[dependencies]\n'
+        if dependency:
+            text += f'{dependency.name} = {{ git = "{dependency.as_uri()}", version = "1" }}\n'
+        (repo / "kicad-blocks.toml").write_text(text, encoding="utf-8")
+        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "Library"]):
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=tests@example.invalid",
+                            "-c", "commit.gpgSign=false", *args], cwd=repo, check=True)
+        dependency = repo
+    dest = clone((sources / "drive").as_uri(), work / "installation", allow_local=True)
+    shutil.rmtree(sources)
+    dest = dest.rename(work / "relocated")
+    install(dest, locked=True, offline=True, allow_local=True)
+    roots = installed_roots(dest)
+    by_name = {folder.name: list_blocks(folder)[0] for folder in roots}
+    detected = synchronize_block_dependencies(by_name["relocated"], [dest], cli)
+    assert detected["count"] == 2
+    assert synchronize_block_dependencies(by_name["power"], [dest], cli)["count"] == 1
+    assert [item.instance_path for item in resolve_dependency_occurrences(detected["block"])] == [
+        ("B1", "B9"), ("B1",), ("B2", "B9"), ("B2",), (),
+    ]
+    install(dest, locked=True, offline=True, allow_local=True)
+    print("Git libraries passed offline KiCad dependency discovery after relocation.")
 
 
 if __name__ == "__main__":

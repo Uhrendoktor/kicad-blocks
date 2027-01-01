@@ -30,7 +30,7 @@ from .model import (
     slugify,
 )
 from .packages import MANIFEST as PACKAGE_MANIFEST
-from .packages import expand_roots, installed_roots, package_owner
+from .packages import expand_roots, installed_roots, package_owner, require_editable
 from .sexpr import _all, _direct, _dump, _head, _Quoted, append_child, parse_sexpr
 
 MANIFEST_NAME = "manifest.json"
@@ -594,6 +594,8 @@ def rename_block_symbol_asset(block_path: Path, new_symbol_name: str) -> None:
 
 def ensure_stable_block_identity(block: BlockRecord) -> BlockRecord:
     """Migrate an old per-block nickname into the shared KBlocks catalog."""
+    if package_owner(block.path.parent) != block.path.parent:
+        return _record(block.path)
     manifest = read_manifest(block.path)
     if (
         manifest.get("library_nickname") != LIBRARY_NICKNAME
@@ -1714,6 +1716,7 @@ def publish_local_copy(
     if not manifest.get("local_copy"):
         raise ValueError("Only a project-local block copy can be synchronized.")
     source_path = Path(manifest["source_path"]).expanduser().resolve()
+    require_editable(source_path.parent)
     source = _record(source_path)
     if source.manifest.get("block_id") != manifest.get("source_block_id"):
         raise ValueError("The recorded source path now points to a different block.")

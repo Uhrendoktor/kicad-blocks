@@ -12,6 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from .model import revision_for_hashes, sha256_file
 from .packages import (
     CACHE,
     LOCK,
@@ -28,7 +29,7 @@ from .packages import (
     read_package,
     ref_for,
 )
-from .repository import atomic_write, list_blocks
+from .repository import LIBRARY_CATALOG_NAME, atomic_write, list_blocks
 
 
 def _git(directory, deadline, *args):
@@ -103,22 +104,46 @@ def _lock_text(data):
     return "\n".join(lines) + "\n"
 
 
+def _verify_assets(record, *, check_hashes):
+    manifest = record.manifest
+    files = set(manifest.get("files", []))
+    required = {manifest["implementation_file"], manifest["symbol_file"]}
+    for item in [*manifest["variants"], *manifest.get("layouts", [])]:
+        required.add(item["file"])
+        if item.get("project_file"):
+            required.add(item["project_file"])
+    if not required <= files:
+        raise ValueError(f"Undeclared assets in {record.name}. Publish its implementation again.")
+    if record.symbol_library != record.path.parent / LIBRARY_CATALOG_NAME or not record.symbol_library.is_file():
+        raise ValueError(f"Missing or invalid library catalog for {record.name}.")
+    hashes = {}
+    for filename in files:
+        asset = record.path / filename
+        if not asset.resolve().is_relative_to(record.path.resolve()) or not asset.is_file():
+            raise ValueError(f"Missing or invalid asset {filename} for {record.name}.")
+        if check_hashes:
+            hashes[filename] = sha256_file(asset)
+    if check_hashes and (hashes != manifest.get("hashes") or revision_for_hashes(hashes) != manifest.get("revision")):
+        raise ValueError(f"Asset checksum mismatch in {record.name}. Publish the library before sharing it.")
+
+
 def _verify_blocks(roots):
     """Check the graph against the proposed installation before switching locks."""
     by_id, symbols = {}, {}
     for root in roots:
         records = list_blocks(root)
-        if not records and not (root / MANIFEST).is_file():
+        if root != roots[0] and not records and not (root / MANIFEST).is_file():
             raise ValueError(f"{root.name} contains no block library or {MANIFEST}.")
         if len(records) != len(list(root.glob("*.kicad_block"))):
             raise ValueError(f"Invalid or project-local block in {root}.")
         for record in records:
-            name = record.manifest["symbol_name"]
+            name = record.manifest.get("symbol_name")
             ident = record.manifest["block_id"]
+            if not name or not ident:
+                raise ValueError(f"Missing block identity in {record.path}.")
             if ident in by_id or name in symbols:
                 raise ValueError(f"Conflicting block identity or facade {name} in {root}.")
-            if not record.symbol_library.is_file():
-                raise ValueError(f"Missing library catalog for {record.name} in {root}.")
+            _verify_assets(record, check_hashes=root != roots[0])
             by_id[ident] = record
             symbols[name] = ident
 
@@ -193,6 +218,8 @@ def install(root, *, update=False, locked=False, offline=False, allow_local=Fals
             raise ValueError(f"Too many packages. Limit is {MAX_PACKAGES}.")
         old = prior.get(name)
         reuse = old and (old["git"], old["ref"]) == (url, ref) and not update
+        if reuse and "rev" in spec and old["commit"] != ref:
+            raise ValueError(f"Locked commit for {name} differs from its explicit rev.")
         if locked and not reuse:
             raise ValueError(f"Missing locked source for {name}.")
         dest = checkout_path(root, old) if reuse else None
@@ -202,6 +229,8 @@ def install(root, *, update=False, locked=False, offline=False, allow_local=Fals
             if offline:
                 raise FileNotFoundError(f"Package {name} is unavailable offline. Install it while connected.")
             cache.mkdir(parents=True, exist_ok=True)
+            if not (cache / ".gitignore").exists():
+                atomic_write(cache / ".gitignore", "*\n")
             with tempfile.TemporaryDirectory(dir=cache, prefix="fetch-") as tmp:
                 stage = Path(tmp) / name
                 commit = _fetch(stage, url, old["commit"] if reuse else ref, deadline)
@@ -233,7 +262,7 @@ def install(root, *, update=False, locked=False, offline=False, allow_local=Fals
     data = {"format": 1, "manifest": fingerprint, "package": [resolved[k] for k in sorted(resolved)]}
     _verify_blocks([root, *(checkout_path(root, row) for row in data["package"])])
     text = _lock_text(data)
-    changed = previous != data and not (previous == {"format": 1, "manifest": fingerprint} and not resolved)
+    changed = previous != data
     if locked and changed:
         raise ValueError(f"Resolving these libraries would change {LOCK}.")
     if manifest_text is None:
@@ -271,6 +300,8 @@ def clone(url, destination, *, allow_local=False):
         if (stage / MANIFEST).exists():
             install(stage, allow_local=allow_local and url.startswith("file://"), deadline=deadline)
         else:
+            if not list_blocks(stage):
+                raise ValueError(f"{url} contains no block library or {MANIFEST}.")
             _verify_blocks([stage])
         stage.rename(target)
     return target.resolve()

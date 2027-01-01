@@ -115,6 +115,7 @@ class DialogCapture final : public wxTimer
         } else if (suffix == "-dependencies") {
             auto* text = wxDynamicCast(find("kicad.blocks.library-dependencies.manifest"), wxTextCtrl);
             check(text && text->IsEditable() && text->GetValue().Contains("[dependencies]") &&
+                      text->GetValue().Contains("v1.2.0") &&
                       dialog->FindWindow(wxID_APPLY) && dialog->FindWindow(wxID_OK),
                   "Missing Git dependency editor or install/update commands");
             capture_window(dialog, suffix);
@@ -907,9 +908,9 @@ void probe(const char* path)
               wxWindow::FindWindowByName("kicad.blocks.library-manager.unregister", library_dialog) &&
               wxWindow::FindWindowByName("kicad.blocks.library-manager.default", library_dialog),
           "Native library manager is missing a repository action");
-    wxMilliSleep(100);
-    wxYield();
     library_rows->SetItemState(0, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
+    wxYield();
+    wxMilliSleep(100);
     wxYield();
     capture_window(library_dialog, "-libraries");
     auto* deps = wxWindow::FindWindowByName("kicad.blocks.library-manager.dependencies", library_dialog);

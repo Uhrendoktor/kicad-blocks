@@ -412,6 +412,8 @@ def _search(query, *, reload=False):
     names = [root.name for root in roots]
     titles = [name if name and names.count(name) == 1 else str(path)
               for path, name in zip(roots, names, strict=True)]
+    titles = [f"{title} (dependency)" if packages.package_owner(folder) != folder else title
+              for title, folder in zip(titles, roots, strict=True)]
     _ui.results([r.name for r in _visible], _visible.index(selected) if selected else -1,
                 titles, [roots.index(r.path.parent.resolve()) for r in _visible])
     _select(selected, reload=reload)
@@ -1348,6 +1350,14 @@ def _open_library_manager():
 _PACKAGE_ACTIONS = ("clone-library", "install-dependencies", "update-dependencies")
 
 
+def _restore_packages():
+    """Fetch missing or changed requirements on browser open or refresh, never on a search event."""
+    busy = {entry[3][1] for entry in _workers if entry[3][0] in _PACKAGE_ACTIONS}
+    for path in plugin.configured_library_roots():
+        if str(path) not in busy and packages.needs_install(Path(path)):
+            _launch(["install-dependencies", str(path), {}])
+
+
 def _start_package(action, path, **request):
     if any(entry[3][0] in _PACKAGE_ACTIONS for entry in _workers):
         raise ValueError("Wait for the current package operation to finish.")
@@ -1676,6 +1686,9 @@ def on_command(action, value=""):
     if _ui is None:
         return
     try:
+        if action in ("manage-profiles", "manage-parameters", "manage-implementations",
+                      "manage-layouts", "edit-facade-pins") and _selected is not None:
+            packages.require_editable(_selected.path.parent)
         if action == "tick":
             _poll_symbol_editor()
             if _inspector:
@@ -1772,6 +1785,7 @@ def on_command(action, value=""):
             _layout_manager_target = None
             _ui.close_layout_manager()
         elif action == "manage-library":
+            _restore_packages()
             _records[:] = plugin._list_library_records()
             _search(_ui.show_browser(), reload=True)
         elif action == "libraries":
@@ -1793,6 +1807,7 @@ def on_command(action, value=""):
         elif action == "library-close":
             _ui.close_library_manager()
         elif action == "refresh":
+            _restore_packages()
             _refresh_library_catalog()
         elif action == "search":
             _search(value)
