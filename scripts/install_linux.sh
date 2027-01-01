@@ -98,7 +98,7 @@ need_command() {
 }
 
 package_installed() {
-  dpkg -s "$1" 2>/dev/null | grep -q '^Status: install ok installed
+  dpkg -s "$1" 2>/dev/null | grep -q '^Status: install ok installed'
 
 assert_kicad_closed() {
   local process
