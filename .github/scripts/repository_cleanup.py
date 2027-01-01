@@ -240,4 +240,6 @@ if __name__ == "__main__":
 
 # Global cleanup runner revision 1.
 
-# Trigger the verified run-retention execution pass.
+# Trigger a fresh dry-run after the active-run protection fix.
+
+# Trigger execution after the successful dry-run inventory.
