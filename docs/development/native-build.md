@@ -1,6 +1,6 @@
 # Build and install the native extension (developers)
 
-This page is for contributors building KiCad Blocks from source. It is **not** a normal end-user installation. The project does not yet publish a complete prebuilt installer. See the [installation status](../getting-started.md) before starting.
+This page documents the manual source-build path for contributors and maintainers. End users on Ubuntu 26.04 x86_64 should use the [one-command installer](../getting-started.md#install-one-command). The installer also builds the native components locally; it automates the manual steps below.
 
 ## Check the supported environment
 
