@@ -163,6 +163,47 @@ def test_reject_tampered_checkout_and_local_sources_by_default(tmp_path):
     assert (installed_roots(app)[1] / "extra").read_text() == "local edits"
 
 
+@pytest.mark.parametrize("field", ["git", "ref", "commit"])
+def test_browser_rejects_git_lock_conflicting_with_manifest(tmp_path, field):
+    root, leaf = tmp_path / "app", tmp_path / "leaf"
+    block(leaf, "Original")
+    revision = package(leaf)
+    package(root, dep(leaf, f', rev = "{revision}"'))
+    install(root, allow_local=True)
+    lock_path = root / LOCK
+    original_lock = lock_path.read_text(encoding="utf-8")
+    entry = read_lock(root)["package"][0]
+    assert not needs_install(root)
+
+    if field == "git":
+        replacement = "https://example.org/another-library.git"
+    elif field == "ref":
+        replacement = "refs/heads/another-branch"
+    else:
+        # A previous installation can leave a second valid snapshot cached.
+        original_manifest = (root / MANIFEST).read_text(encoding="utf-8")
+        block(leaf, "Another")
+        replacement = commit(leaf)
+        (root / MANIFEST).write_text(original_manifest.replace(revision, replacement), encoding="utf-8")
+        install(root, allow_local=True)
+        (root / MANIFEST).write_text(original_manifest, encoding="utf-8")
+        assert (root / CACHE / replacement / leaf.name).is_dir()
+    stale = original_lock.replace(f'{field} = {json.dumps(entry[field])}',
+                                  f'{field} = {json.dumps(replacement)}')
+    assert stale != original_lock
+    lock_path.write_text(stale, encoding="utf-8")
+
+    # The browser must schedule repair and not admit a different source/ref
+    # merely because a matching cache directory happens to exist.
+    assert needs_install(root)
+    assert installed_roots(root, strict=False) == [root]
+    with pytest.raises(ValueError, match="Git lock.*manifest"):
+        installed_roots(root)
+    lock_path.write_text(original_lock, encoding="utf-8")
+    assert not needs_install(root)
+    assert installed_roots(root)[1] == root / CACHE / revision / leaf.name
+
+
 @pytest.mark.parametrize("value", [
     'bad = { path = "../vendor", git = "https://example.org/lib" }',
     'bad = { path = "" }',
