@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# One-command installer for the currently validated KiCad Blocks target.
-# Run as the desktop user, not with sudo:
-#   curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh | bash
+# Build and install KiCad Blocks for the validated stock KiCad package.
+# KiCad and all build dependencies must already be installed.
 set -Eeuo pipefail
 
 readonly REPO_URL="https://github.com/Uhrendoktor/kicad-blocks.git"
@@ -21,41 +20,46 @@ usage() {
 KiCad Blocks installer
 
 Usage:
-  install_linux.sh             Install or update KiCad Blocks
-  install_linux.sh --uninstall Remove KiCad Blocks and restore its owned files
+  install_linux.sh             Check prerequisites, build and install KiCad Blocks
+  install_linux.sh --check     Check prerequisites without changing files
+  install_linux.sh --uninstall Remove KiCad Blocks, leaving shared KUA proxies
   install_linux.sh --help      Show this help
 
 Supported target:
-  Ubuntu 26.04, x86_64, KiCad nightly 202612241626+984d9ebb91
+  Ubuntu 26.04 x86_64
+  KiCad Nightly 202612241626+984d9ebb91
+  wxWidgets 3.4.0 built for that KiCad package
 
-The installer builds the matching KUA proxies and Blocks extension locally.
-It needs an internet connection, sudo access, a C++ build toolchain and a
-substantial amount of temporary disk space. Run it as your normal desktop user;
-it will ask sudo only when system packages or KiCad editor files need changes.
+KiCad must already be installed. This installer does not install KiCad,
+system packages, Python packages, compilers or build tools. It checks all
+requirements first and prints the complete missing-dependency list at once.
+
+After the checks pass, it downloads pinned source code, builds the matching
+native components, and installs only KiCad Blocks/KUA extension files. Sudo
+is requested only for the final write into KiCad's existing plugin directory.
+
+Set KICAD_BLOCKS_PYTHON to select a Python 3.12+ interpreter/environment when
+the default python3 does not contain the required KiCad IPC and build modules.
 EOF
 }
 
 MODE="install"
 if [[ "$#" -gt 0 ]]; then
   case "$1" in
+    --check ) MODE="check" ;;
     --uninstall ) MODE="uninstall" ;;
     --help|-h ) usage; exit 0 ;;
     * ) usage; die "Unknown argument: $1" ;;
   esac
 fi
 [[ "$#" -le 1 ]] || die "Only one argument is supported."
-[[ "$(id -u)" -ne 0 ]] || die "Do not run the installer with sudo. Run it as your normal desktop user."
-command -v sudo >/dev/null 2>&1 || die "sudo is required to install system packages and KiCad editor modules."
 
 source /etc/os-release
-[[ "$ID" == "ubuntu" && "$VERSION_ID" == "26.04" ]] \
-  || die "This installer supports Ubuntu 26.04 only. Detected $PRETTY_NAME."
-[[ "$(uname -m)" == "x86_64" ]] || die "This installer supports x86_64 only."
 
 DATA_HOME="$HOME/.local/share"
-if [[ -n "${XDG_DATA_HOME:-}" ]]; then DATA_HOME="$XDG_DATA_HOME"; fi
+if [[ -v XDG_DATA_HOME && -n "$XDG_DATA_HOME" ]]; then DATA_HOME="$XDG_DATA_HOME"; fi
 BUILD_ROOT="$HOME/.cache/kicad-blocks-installer"
-if [[ -n "${KICAD_BLOCKS_BUILD_DIR:-}" ]]; then BUILD_ROOT="$KICAD_BLOCKS_BUILD_DIR"; fi
+if [[ -v KICAD_BLOCKS_BUILD_DIR && -n "$KICAD_BLOCKS_BUILD_DIR" ]]; then BUILD_ROOT="$KICAD_BLOCKS_BUILD_DIR"; fi
 STATE_DIR="$DATA_HOME/kicad-blocks"
 STATE_FILE="$STATE_DIR/install-dir"
 SOURCE_DIR="$BUILD_ROOT/source"
@@ -65,177 +69,349 @@ KUA_BUILD="$BUILD_ROOT/kua-build"
 PROXY_DIR="$BUILD_ROOT/kua-proxies"
 BLOCKS_BUILD="$BUILD_ROOT/blocks-build"
 WX_BUILD_CONFIG="$KUA_BUILD/kua-wx-build-config.json"
-RUNTIME_DIR="$DATA_HOME/kicad-blocks/runtime"
-PYTHON="$RUNTIME_DIR/bin/python"
+PYTHON="${KICAD_BLOCKS_PYTHON:-$(command -v python3 || true)}"
 
-as_root() { sudo "$@"; }
+MISSING=""
+add_missing() {
+  if [[ -z "$MISSING" ]]; then
+    MISSING="$1"
+  else
+    MISSING="$MISSING"$'\n'"$1"
+  fi
+}
+
+need_command() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    add_missing "Command: $1"
+  fi
+}
+
+package_installed() {
+  dpkg-query -W -f='%v' "$1" >/dev/null 2>&1
+}
+
+package_version() {
+  dpkg-query -W -f='%v' "$1" 2>/dev/null || true
+}
 
 assert_kicad_closed() {
   local process
   for process in kicad kicad-nightly eeschema pcbnew; do
     if pgrep -x "$process" >/dev/null 2>&1; then
-      die "Close all KiCad project manager, Eeschema and PCB Editor windows, then run the installer again."
+      add_missing "Close the running KiCad process: $process"
     fi
   done
 }
 
+check_python_environment() {
+  if [[ -z "$PYTHON" || ! -x "$PYTHON" ]]; then
+    add_missing "Python: a runnable CPython 3.12+ interpreter (or set KICAD_BLOCKS_PYTHON)"
+    return
+  fi
+
+  local report
+  if report="$("$PYTHON" - <<'PY' 2>&1
+from importlib import import_module, metadata
+from pathlib import Path
+import sys
+import sysconfig
+
+missing = []
+if sys.implementation.name != "cpython" or sys.version_info < (3, 12):
+    missing.append(f"CPython 3.12+ required; found {sys.implementation.name} {sys.version.split()[0]}")
+
+modules = (
+    "kipy",
+    "platformdirs",
+    "lark",
+    "tomlkit",
+    "pygments",
+    "litgen",
+    "srcml_caller",
+    "pybind11",
+    "uv",
+)
+for name in modules:
+    try:
+        import_module(name)
+    except Exception as error:
+        missing.append(f"Python module {name}: {error}")
+
+versions = {
+    "kicad-python": "0.9.0.dev0",
+    "litgen": "0.23.0",
+    "srcml-caller": "0.6.1",
+    "pybind11": "3.1.0",
+    "uv": "0.13.15",
+}
+for distribution, expected in versions.items():
+    try:
+        actual = metadata.version(distribution)
+    except metadata.PackageNotFoundError:
+        missing.append(f"Python distribution {distribution}=={expected}")
+    else:
+        if actual != expected:
+            missing.append(f"Python distribution {distribution}: expected {expected}, found {actual}")
+
+header = Path(sysconfig.get_path("include") or "") / "Python.h"
+if not header.is_file():
+    missing.append(f"Python development header: {header}")
+
+libdir = Path(sysconfig.get_config_var("LIBDIR") or "")
+library_name = sysconfig.get_config_var("LDLIBRARY") or sysconfig.get_config_var("LIBRARY") or ""
+if not library_name or not (libdir / library_name).exists():
+    missing.append(f"Python development/embed library: {libdir / library_name}")
+
+if missing:
+    print("Selected Python environment is incomplete:")
+    for item in missing:
+        print(f"  - {item}")
+    raise SystemExit(1)
+print(f"Selected Python environment is ready: {sys.executable} ({sys.version.split()[0]})")
+PY
+  )"; then
+    log "$report"
+  else
+    add_missing "$report"
+  fi
+}
+
+check_prerequisites() {
+  local pretty_name="${PRETTY_NAME:-unknown}"
+  if [[ "${ID:-}" != "ubuntu" || "${VERSION_ID:-}" != "26.04" ]]; then
+    add_missing "Supported operating system: Ubuntu 26.04 x86_64 (found $pretty_name)"
+  fi
+  if [[ "$(uname -m)" != "x86_64" ]]; then
+    add_missing "Supported architecture: x86_64 (found $(uname -m))"
+  fi
+
+  for command_name in dpkg-query find git cmake ninja c++ nm readelf wx-config pkg-config pgrep sudo sha256sum sed head uv; do
+    need_command "$command_name"
+  done
+
+  if command -v dpkg-query >/dev/null 2>&1; then
+    local actual_kicad
+    actual_kicad="$(package_version kicad-nightly)"
+    if [[ "$actual_kicad" != "$KICAD_PACKAGE_VERSION" ]]; then
+      local stable_kicad
+      stable_kicad="$(package_version kicad)"
+      if [[ -n "$actual_kicad" ]]; then
+        add_missing "KiCad Nightly package: expected $KICAD_PACKAGE_VERSION, found $actual_kicad"
+      elif [[ -n "$stable_kicad" ]]; then
+        add_missing "KiCad Nightly $KICAD_PACKAGE_VERSION is required; found stable KiCad package $stable_kicad. The installed KiCad will not be replaced."
+      else
+        add_missing "KiCad Nightly $KICAD_PACKAGE_VERSION must already be installed. KiCad will not be installed by this script."
+      fi
+    fi
+
+    local package
+    local build_packages="
+build-essential
+cmake
+ninja-build
+git
+gettext
+pkg-config
+glslang-tools
+libbz2-dev
+libcairo2-dev
+libglu1-mesa-dev
+libgl1-mesa-dev
+libglew-dev
+libx11-dev
+mesa-common-dev
+libboost-locale-dev
+libglm-dev
+libcurl4-openssl-dev
+libgtk-3-dev
+libngspice0-dev
+ngspice-dev
+libocct-modeling-algorithms-dev
+libocct-modeling-data-dev
+libocct-data-exchange-dev
+libocct-visualization-dev
+libocct-foundation-dev
+libocct-ocaf-dev
+unixodbc-dev
+zlib1g-dev
+shared-mime-info
+libgit2-dev
+libsecret-1-dev
+libnng-dev
+libprotobuf-dev
+protobuf-compiler
+swig
+libzstd-dev
+libspnav-dev
+libpoppler-glib-dev
+libsqlite3-dev
+"
+    while IFS= read -r package; do
+      [[ -n "$package" ]] || continue
+      if ! package_installed "$package"; then
+        add_missing "System development package: $package"
+      fi
+    done <<< "$build_packages"
+
+    local wx_package
+    for wx_package in libwxgtk3.4-0 libwxgtk3.4-dev libwxgtk-webview3.4-dev wx3.4-headers; do
+      local wx_package_version
+      wx_package_version="$(package_version "$wx_package")"
+      if [[ "$wx_package_version" != "$WX_SOURCE_VERSION" ]]; then
+        add_missing "Matching wxWidgets package: $wx_package version $WX_SOURCE_VERSION (found ${wx_package_version:-not installed})"
+      fi
+    done
+  fi
+
+  if command -v wx-config >/dev/null 2>&1; then
+    local wx_version wx_config wx_flags
+    wx_version="$(wx-config --version 2>/dev/null || true)"
+    wx_config="$(wx-config --selected-config 2>/dev/null || true)"
+    wx_flags="$(wx-config --cxxflags 2>/dev/null || true)"
+    if [[ "$wx_version" != "3.4.0" ]]; then
+      add_missing "wx-config must report wxWidgets 3.4.0 (found ${wx_version:-unavailable})"
+    fi
+    if [[ "$wx_config" != *gtk3* || "$wx_config" != *unicode* || "$wx_config" != *3.4* ]]; then
+      add_missing "wx-config must select the matching GTK3/Unicode wxWidgets 3.4 build (found ${wx_config:-unavailable})"
+    fi
+    if [[ "$wx_flags" != *"/wx-3.4"* ]]; then
+      add_missing "wx-config must use the wxWidgets 3.4 headers from the installed KiCad build"
+    fi
+  fi
+
+  if command -v find >/dev/null 2>&1; then
+    local eeschema_kiface pcbnew_kiface
+    eeschema_kiface="$(find /usr/lib /usr/local/lib -name _eeschema.kiface -print -quit 2>/dev/null || true)"
+    pcbnew_kiface="$(find /usr/lib /usr/local/lib -name _pcbnew.kiface -print -quit 2>/dev/null || true)"
+    if [[ -z "$eeschema_kiface" ]]; then
+      add_missing "Installed KiCad Eeschema module: _eeschema.kiface"
+    fi
+    if [[ -z "$pcbnew_kiface" ]]; then
+      add_missing "Installed KiCad PCB Editor module: _pcbnew.kiface"
+    fi
+    if [[ -n "$eeschema_kiface" && -n "$pcbnew_kiface" \
+       && "$(dirname "$eeschema_kiface")" != "$(dirname "$pcbnew_kiface")" ]]; then
+      add_missing "Eeschema and PCB Editor KIFACE modules must be in the same KiCad installation directory"
+    fi
+  fi
+
+  if command -v pgrep >/dev/null 2>&1; then
+    assert_kicad_closed
+  fi
+
+  check_python_environment
+
+  if [[ -z "$MISSING" ]]; then
+    log "All prerequisites are present."
+    return 0
+  fi
+
+  printf '\nKiCad Blocks has not changed your system.\n' >&2
+  printf 'The following prerequisites are missing or incompatible:\n' >&2
+  printf '%s\n' "$MISSING" | sed 's/^/  - /' >&2
+  printf '\nInstall or provide these dependencies manually, then run the same installer again.\n' >&2
+  printf 'This installer does not run apt, install KiCad, create a Python environment, or install Python packages.\n' >&2
+  return 1
+}
+
 if [[ "$MODE" == "uninstall" ]]; then
   [[ -s "$STATE_FILE" ]] || die "No KiCad Blocks installation record was found."
-  [[ -x "$PYTHON" ]] || die "The managed Python environment is missing at $PYTHON."
+  command -v sudo >/dev/null 2>&1 || die "The sudo command is required to remove the extension from KiCad's installation directory."
+  command -v pgrep >/dev/null 2>&1 || die "The pgrep command is required to check whether KiCad is running."
   assert_kicad_closed
-  KIFACE_DIR="$(cat "$STATE_FILE")"
+  if [[ -n "$MISSING" ]]; then
+    printf '%s\n' "$MISSING" >&2
+    die "Close the listed running applications before uninstalling."
+  fi
+  KIFACE_DIR="$(sed -n '1p' "$STATE_FILE")"
+  PYTHON="$(sed -n '2p' "$STATE_FILE")"
+  KUA_SOURCE="$(sed -n '3p' "$STATE_FILE")"
   [[ -d "$KIFACE_DIR" ]] || die "The recorded KiCad plugin directory no longer exists: $KIFACE_DIR"
-  log "Removing KiCad Blocks from $KIFACE_DIR"
-  as_root "$PYTHON" - "$KIFACE_DIR" "$EXTENSION_ID" <<'PY'
+  [[ -x "$PYTHON" ]] || die "The Python interpreter used during installation is missing: $PYTHON"
+  [[ -f "$KUA_SOURCE/kicad_unstable_api/_plugin_installation.py" ]] || die "The cached KUA source needed for safe removal is missing: $KUA_SOURCE"
+  log "Removing KiCad Blocks from the existing KiCad installation"
+  sudo env "PYTHONPATH=$KUA_SOURCE" "$PYTHON" - "$KIFACE_DIR" "$EXTENSION_ID" <<'PY'
 import sys
 from kicad_unstable_api._plugin_installation import uninstall_plugin
 
-result = uninstall_plugin(sys.argv[1], sys.argv[2], uninstall_kua=False)
-print(result)
+print(uninstall_plugin(sys.argv[1], sys.argv[2], uninstall_kua=False))
 PY
   rm -f "$STATE_FILE"
-  log "KiCad Blocks has been removed. The shared KUA proxies were left installed so other KUA extensions are not broken."
+  log "KiCad Blocks has been removed. Shared KUA proxies were left installed for other extensions."
   exit 0
 fi
 
-assert_kicad_closed
+if ! check_prerequisites; then
+  exit 1
+fi
+
+if [[ "$MODE" == "check" ]]; then
+  log "Preflight completed. No files were changed."
+  exit 0
+fi
+
+if [[ "$(id -u)" -eq 0 ]]; then
+  die "Run this installer as your normal desktop user, not as root."
+fi
+
+log "Fetching the pinned source revisions"
 mkdir -p "$BUILD_ROOT" "$STATE_DIR"
 
-log "Installing build prerequisites"
-as_root apt-get update
-as_root apt-get install -y --no-install-recommends \
-  ca-certificates curl software-properties-common build-essential cmake ninja-build git ccache \
-  gettext pkg-config glslang-tools libbz2-dev libcairo2-dev libglu1-mesa-dev \
-  libgl1-mesa-dev libglew-dev libx11-dev mesa-common-dev python3-dev python3-venv python3-pip \
-  libboost-locale-dev libglm-dev libcurl4-openssl-dev libgtk-3-dev libngspice0-dev ngspice-dev \
-  libocct-modeling-algorithms-dev libocct-modeling-data-dev libocct-data-exchange-dev \
-  libocct-visualization-dev libocct-foundation-dev libocct-ocaf-dev unixodbc-dev zlib1g-dev \
-  shared-mime-info libgit2-dev libsecret-1-dev libnng-dev libprotobuf-dev protobuf-compiler \
-  swig libzstd-dev libspnav-dev libpoppler-glib-dev libsqlite3-dev dpkg-dev
-
-log "Enabling KiCad's official nightly package source"
-as_root add-apt-repository --yes --enable-source ppa:kicad/kicad-dev-nightly
-as_root apt-get update
-
-installed_kicad_version="$(dpkg-query -W -f='%{Version}' kicad-nightly 2>/dev/null || true)"
-if [[ "$installed_kicad_version" != "$KICAD_PACKAGE_VERSION" ]]; then
-  if [[ -n "$installed_kicad_version" ]]; then
-    die "KiCad nightly $installed_kicad_version is installed, but this installer is built for $KICAD_PACKAGE_VERSION. It will not replace an existing KiCad version."
-  fi
-  log "Installing the tested KiCad nightly package"
-  kicad_deb="$BUILD_ROOT/kicad-nightly_$KICAD_PACKAGE_VERSION""_amd64.deb"
-  curl --fail --location --retry 3 --retry-delay 2 \
-    "https://deb.kicad.org/kicad-dev-nightly/ubuntu/pool/main/k/kicad/$(basename "$kicad_deb")" \
-    --output "$kicad_deb"
-  [[ "$(dpkg-deb --field "$kicad_deb" Package)" == "kicad-nightly" ]] || die "Downloaded KiCad package has an unexpected package name."
-  [[ "$(dpkg-deb --field "$kicad_deb" Version)" == "$KICAD_PACKAGE_VERSION" ]] || die "Downloaded KiCad package has an unexpected version."
-  [[ "$(dpkg-deb --field "$kicad_deb" Architecture)" == "amd64" ]] || die "Downloaded KiCad package is not amd64."
-  as_root apt-get install -y --no-install-recommends "$kicad_deb"
-fi
-[[ "$(dpkg-query -W -f='%{Version}' kicad-nightly)" == "$KICAD_PACKAGE_VERSION" ]] \
-  || die "The installed KiCad nightly package does not match the tested version."
-
-log "Checking Python and installing matching wxWidgets 3.4 development files"
-python3 - <<'PY'
-import sys
-if sys.version_info < (3, 12):
-    raise SystemExit(f"Python 3.12 or newer is required; found {sys.version.split()[0]}")
-print(f"Using CPython {sys.version.split()[0]}")
-PY
-
-if [[ "$(dpkg-query -W -f='%{Version}' libwxgtk3.4-dev 2>/dev/null || true)" != "$WX_SOURCE_VERSION" \
-   || "$(dpkg-query -W -f='%{Version}' libwxgtk-webview3.4-dev 2>/dev/null || true)" != "$WX_SOURCE_VERSION" \
-   || "$(dpkg-query -W -f='%{Version}' wx3.4-headers 2>/dev/null || true)" != "$WX_SOURCE_VERSION" ]]; then
-  as_root apt-get build-dep -y "wxwidgets3.4=$WX_SOURCE_VERSION"
-  wx_work="$BUILD_ROOT/wxwidgets3.4"
-  mkdir -p "$wx_work"
-  if ! compgen -G "$wx_work/wxwidgets3.4-*" >/dev/null; then
-    (cd "$wx_work" && apt-get source "wxwidgets3.4=$WX_SOURCE_VERSION")
-  fi
-  wx_source_dir="$(find "$wx_work" -mindepth 1 -maxdepth 1 -type d -name 'wxwidgets3.4-*' -print -quit)"
-  [[ -n "$wx_source_dir" ]] || die "Could not locate the matching wxWidgets source package."
-  (cd "$wx_source_dir" && dpkg-buildpackage -b -us -uc -j2)
-  as_root apt-get remove -y libwxgtk3.2-dev libwxgtk-webview3.2-dev || true
-  as_root apt-get install -y --no-install-recommends \
-    "$wx_work/wx3.4-headers_$WX_SOURCE_VERSION""_all.deb" \
-    "$wx_work/libwxgtk3.4-dev_$WX_SOURCE_VERSION""_amd64.deb" \
-    "$wx_work/libwxgtk-webview3.4-dev_$WX_SOURCE_VERSION""_amd64.deb"
-fi
-[[ "$(wx-config --version)" == "3.4.0" ]] || die "wx-config must select the KiCad-matched wxWidgets 3.4.0 development files."
-
-log "Fetching the pinned KiCad and KUA source revisions"
-if [[ ! -d "$SOURCE_DIR/.git" ]]; then
-  git clone --depth=1 --branch main "$REPO_URL" "$SOURCE_DIR"
-else
+if [[ -d "$SOURCE_DIR/.git" ]]; then
   git -C "$SOURCE_DIR" fetch --depth=1 origin main
-  git -C "$SOURCE_DIR" checkout -B main origin/main
+  git -C "$SOURCE_DIR" checkout --detach FETCH_HEAD
+elif [[ -e "$SOURCE_DIR" ]]; then
+  die "The source cache path exists but is not a Git checkout: $SOURCE_DIR"
+else
+  git clone --depth=1 --branch main "$REPO_URL" "$SOURCE_DIR"
 fi
-
-if [[ ! -d "$KICAD_SOURCE/.git" ]]; then
-  mkdir -p "$KICAD_SOURCE"
-  git -C "$KICAD_SOURCE" init
-  git -C "$KICAD_SOURCE" remote add origin "$KICAD_SOURCE_URL"
-fi
-git -C "$KICAD_SOURCE" fetch --depth=1 origin "$KICAD_SOURCE_SHA"
-git -C "$KICAD_SOURCE" checkout --detach FETCH_HEAD
-[[ "$(git -C "$KICAD_SOURCE" rev-parse HEAD)" == "$KICAD_SOURCE_SHA" ]] || die "KiCad source checkout did not match the pinned revision."
 
 KUA_COMMIT="$(sed -nE 's/^[[:space:]]*GIT_TAG[[:space:]]+([0-9a-f]{40}).*/\1/p' "$SOURCE_DIR/native/CMakeLists.txt" | head -n1)"
-[[ "$KUA_COMMIT" == "$KUA_DEFAULT_COMMIT" ]] || die "The repository's KUA pin changed. Review the installer compatibility pins before using this installer."
-if [[ ! -d "$KUA_SOURCE/.git" ]]; then
-  mkdir -p "$KUA_SOURCE"
-  git -C "$KUA_SOURCE" init
-  git -C "$KUA_SOURCE" remote add origin "$KUA_URL"
-fi
-git -C "$KUA_SOURCE" fetch --depth=1 origin "$KUA_COMMIT"
-git -C "$KUA_SOURCE" checkout --detach FETCH_HEAD
-[[ "$(git -C "$KUA_SOURCE" rev-parse HEAD)" == "$KUA_COMMIT" ]] || die "KUA source checkout did not match the pinned revision."
+[[ "$KUA_COMMIT" == "$KUA_DEFAULT_COMMIT" ]] || die "The repository's KUA source pin changed. Review the installer compatibility pins before using this installer."
 
-log "Building matching KUA editor proxies (this is the longest step)"
-# The KUA proxy builder deliberately requires an empty staging directory.
+fetch_pinned_source() {
+  local directory="$1"
+  local url="$2"
+  local commit="$3"
+  if [[ ! -d "$directory/.git" ]]; then
+    if [[ -e "$directory" ]]; then
+      die "The source cache path exists but is not a Git checkout: $directory"
+    fi
+    mkdir -p "$directory"
+    git -C "$directory" init
+    git -C "$directory" remote add origin "$url"
+  fi
+  git -C "$directory" fetch --depth=1 origin "$commit"
+  git -C "$directory" checkout --detach FETCH_HEAD
+  [[ "$(git -C "$directory" rev-parse HEAD)" == "$commit" ]] || die "Source checkout did not match the pinned commit: $directory"
+}
+
+fetch_pinned_source "$KUA_SOURCE" "$KUA_URL" "$KUA_COMMIT"
+fetch_pinned_source "$KICAD_SOURCE" "$KICAD_SOURCE_URL" "$KICAD_SOURCE_SHA"
+
+log "Building matching KUA proxies"
+export CMAKE_BUILD_PARALLEL_LEVEL=2
 rm -rf "$PROXY_DIR"
 mkdir -p "$PROXY_DIR"
-export CMAKE_BUILD_PARALLEL_LEVEL=2
-export CCACHE_DIR="$BUILD_ROOT/ccache"
-export CCACHE_MAXSIZE=2G
-cmake -S "$KICAD_SOURCE" -B "$KUA_BUILD" -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-  -DKICAD_USE_CMAKE_FINDPROTOBUF=ON \
-  -DKICAD_USE_PCH=OFF \
-  -DKICAD_SCRIPTING_WXPYTHON=OFF \
-  -DKICAD_BUILD_QA_TESTS=OFF \
-  -DKICAD_BUILD_I18N=OFF \
-  -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-  -DKUA_TEST_SCHEMATIC_TOOLS=ON \
-  -DCMAKE_PROJECT_INCLUDE="$KUA_SOURCE/cmake/kua-stock-proxies.cmake"
-python3 "$KUA_SOURCE/tools/build_real_kicad_proxy.py" \
+"$PYTHON" "$KUA_SOURCE/tools/build_real_kicad_proxy.py" \
   --kicad-source "$KICAD_SOURCE" \
   --kicad-build "$KUA_BUILD" \
   --output-dir "$PROXY_DIR" \
   --expected-source-sha "$KICAD_SOURCE_SHA"
+
 (
   cd "$PROXY_DIR"
   sha256sum _eeschema.kiface _pcbnew.kiface > SHA256SUMS
   printf 'KiCad package %s\nKiCad source %s\nKUA %s\n' \
     "$KICAD_PACKAGE_VERSION" "$KICAD_SOURCE_SHA" "$KUA_COMMIT" > BUILD.txt
 )
-python3 "$KUA_SOURCE/tools/export_wx_build_config.py" \
+
+log "Exporting the matching wxWidgets build configuration"
+"$PYTHON" "$KUA_SOURCE/tools/export_wx_build_config.py" \
   --wx-config "$(command -v wx-config)" \
   --cmake-cache "$KUA_BUILD/CMakeCache.txt" \
   --compile-commands "$KUA_BUILD/compile_commands.json" \
   --output "$WX_BUILD_CONFIG"
-
-log "Preparing the private Python worker environment"
-if [[ ! -x "$PYTHON" ]]; then
-  mkdir -p "$RUNTIME_DIR"
-  python3 -m venv "$RUNTIME_DIR"
-fi
-"$PYTHON" -m pip install uv==0.13.15 pybind11==3.1.0
-"$PYTHON" -m pip install -r "$SOURCE_DIR/native/requirements.txt"
-"$PYTHON" -m pip install -r "$KUA_SOURCE/tools/python-sdk-codegen-requirements.txt"
-"$PYTHON" -m pip install "$KUA_SOURCE"
-"$PYTHON" -c "from kipy import KiCad; import platformdirs, lark, tomlkit, pygments; print('KiCad IPC worker dependencies are ready')"
 
 log "Building the KiCad Blocks native extension"
 cmake -S "$SOURCE_DIR/native" -B "$BLOCKS_BUILD" \
@@ -246,40 +422,35 @@ cmake -S "$SOURCE_DIR/native" -B "$BLOCKS_BUILD" \
 cmake --build "$BLOCKS_BUILD" --parallel 2
 
 manifest="$BLOCKS_BUILD/plugins/kicad_blocks_native/kua-plugin.toml"
+extensions="$BLOCKS_BUILD/plugins/kicad_blocks_native/native/extensions"
 [[ -s "$manifest" ]] || die "The native extension manifest was not produced."
-[[ -s "$BLOCKS_BUILD/plugins/kicad_blocks_native/native/extensions/kicad_blocks_native.so" ]] \
-  || die "The compiled KiCad Blocks extension module is missing."
-[[ -s "$BLOCKS_BUILD/plugins/kicad_blocks_native/native/extensions/kicad_blocks_native.python.zip" ]] \
-  || die "The packaged KiCad Blocks Python archive is missing."
-[[ -s "$BLOCKS_BUILD/plugins/kicad_blocks_native/native/extensions/kua_python_host.so" ]] \
-  || die "The embedded KUA Python host is missing."
+[[ -s "$extensions/kicad_blocks_native.so" ]] || die "The compiled KiCad Blocks extension module is missing."
+[[ -s "$extensions/kicad_blocks_native.python.zip" ]] || die "The packaged KiCad Blocks Python archive is missing."
+[[ -s "$extensions/kua_python_host.so" ]] || die "The embedded KUA Python host is missing."
 
-eeschema_kiface="$(find /usr/lib /usr/local/lib -name _eeschema.kiface -path '*kicad-nightly*' -print -quit)"
-pcbnew_kiface="$(find /usr/lib /usr/local/lib -name _pcbnew.kiface -path '*kicad-nightly*' -print -quit)"
-[[ -n "$eeschema_kiface" && -n "$pcbnew_kiface" ]] || die "Could not find both KiCad nightly editor modules."
+eeschema_kiface="$(find /usr/lib /usr/local/lib -name _eeschema.kiface -print -quit 2>/dev/null || true)"
+pcbnew_kiface="$(find /usr/lib /usr/local/lib -name _pcbnew.kiface -print -quit 2>/dev/null || true)"
+[[ -n "$eeschema_kiface" && -n "$pcbnew_kiface" ]] || die "Could not locate both installed KiCad editor modules."
 KIFACE_DIR="$(dirname "$eeschema_kiface")"
-[[ "$(dirname "$pcbnew_kiface")" == "$KIFACE_DIR" ]] || die "Eeschema and PCB Editor KIFACE modules are not in the same directory."
+[[ "$(dirname "$pcbnew_kiface")" == "$KIFACE_DIR" ]] || die "The two KiCad editor modules are not in the same installation directory."
 [[ -s "$PROXY_DIR/_eeschema.kiface" && -s "$PROXY_DIR/_pcbnew.kiface" ]] || die "The matching KUA proxy pair is incomplete."
 
-log "Installing KiCad Blocks into $KIFACE_DIR"
-as_root "$PYTHON" "$SOURCE_DIR/scripts/install_native.py" \
+log "Installing KiCad Blocks into the existing KiCad installation"
+sudo env "PYTHONPATH=$KUA_SOURCE" "$PYTHON" "$SOURCE_DIR/scripts/install_native.py" \
   --install-dir "$KIFACE_DIR" \
   --proxy-dir "$PROXY_DIR" \
   --manifest "$manifest"
-printf '%s\n' "$KIFACE_DIR" > "$STATE_FILE"
+printf '%s\n%s\n%s\n' "$KIFACE_DIR" "$PYTHON" "$KUA_SOURCE" > "$STATE_FILE"
 
 log "Installation complete"
 cat <<EOF
-KiCad Blocks is installed for:
-  Ubuntu 26.04 x86_64
-  KiCad nightly $KICAD_PACKAGE_VERSION
+KiCad Blocks is installed into the existing KiCad Nightly installation.
 
-The Python worker environment is kept at:
-  $RUNTIME_DIR
+Launch KiCad Nightly, enable the KiCad API in Preferences → Plugins in each
+editor you use, restart the editor, and open View → Functional Block Library.
 
-Launch KiCad nightly. To remove KiCad Blocks later, run:
+To remove KiCad Blocks later, run:
   bash <(curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh) --uninstall
 
-The uninstaller removes Blocks but leaves the shared KUA proxies in place
-so another KUA extension is not accidentally disabled.
+No system dependencies or Python packages were installed by this installer.
 EOF
