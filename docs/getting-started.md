@@ -49,7 +49,7 @@ cd kicad-blocks
 
 ### Enable native previews
 
-Use the stock KiCad package that matches the compiled extension and the two [KUA proxies](https://github.com/Uhrendoktor/kicad-unstable-api/tree/d54cd5c915c85587fd95e9aae1a63c01fdada7ee). The proxies provide native GAL previews, editing on the pin pages and exact Symbol Editor targeting. The same pair serves every KUA extension in that installation.
+Use the stock KiCad package that matches the compiled extension and the two [KUA proxies](https://github.com/Uhrendoktor/kicad-unstable-api/tree/0596d2d934fd480e51c6fbdece58335cd1165f01). The proxies provide native GAL previews, editing on the pin pages and exact Symbol Editor targeting. The same pair serves every KUA extension in that installation.
 
 **Installing compiled files** requires no KiCad build. Keep the packaged KiCad executable, editor modules and runtime libraries. The [installer](../scripts/install_native.py) puts KUA at the editor entry points and preserves each original module alongside it. KUA loads those originals to run the editors. Close KiCad before installing or uninstalling. A KiCad update needs a compatible proxy pair.
 
