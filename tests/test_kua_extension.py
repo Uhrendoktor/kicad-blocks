@@ -1327,9 +1327,9 @@ def test_native_library_manager_renders_registered_roots_and_permissions(monkeyp
     rows, selected = ui.library_manager_rows.call_args.args
     assert selected == str(override)
     assert rows == [
-        ("Environment", "1", "Environment override", str(override), False, False, False),
-        ("Primary", "1", "Registered", str(primary), True, True, False),
-        ("Alternate", "2", "Registered", str(alternate), True, True, False),
+        ("Environment", "—", "1", "Environment override", str(override), False, False, False),
+        ("Primary", "—", "1", "Registered", str(primary), True, True, False),
+        ("Alternate", "—", "2", "Registered", str(alternate), True, True, False),
     ]
     ui.error.assert_not_called()
     browser["on_editor_reset"]()
@@ -1415,6 +1415,9 @@ def test_native_library_manager_add_create_change_default_and_unregister(monkeyp
     created = create_parent / "Created"
     assert created.is_dir()
     assert created in roots
+    manifest = (created / "kicad-blocks.toml").read_text()
+    assert '[package]\nname = "Created"\nversion = "0.1.0"\n\n[dependencies]' in manifest
+    assert any(row[:2] == ("Created", "0.1.0") for row in ui.library_manager_rows.call_args.args[0])
     assert added[-1] == created
 
     command("library-change", str(primary))
@@ -1458,7 +1461,7 @@ def test_native_library_manager_rejects_last_root_and_environment_override(monke
     command, _menu = native.Editor.call_args.args
 
     rows, _roots, _override = browser["_library_manager_state"]()
-    assert rows[0][4:] == (False, False, False)
+    assert rows[0][5:] == (False, False, False)
     command("library-remove", str(only_root))
     command("library-change", str(only_root))
     command("library-default", str(only_root))

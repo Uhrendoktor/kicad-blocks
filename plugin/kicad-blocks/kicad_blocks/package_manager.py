@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from functools import lru_cache
 from pathlib import Path
 
 from .model import revision_for_hashes, sha256_file
@@ -18,11 +19,10 @@ from .packages import (
     LOCK,
     MANIFEST,
     MAX_PACKAGES,
-    check_name,
     check_source,
-    check_version,
     checkout_path,
     describe,
+    init,
     manifest_id,
     package_owner,
     path_source,
@@ -32,6 +32,7 @@ from .packages import (
     relative_path,
 )
 from .repository import LIBRARY_CATALOG_NAME, atomic_write, list_blocks
+from .versions import check_version, parse_requirement, satisfies
 
 
 def _git(directory, deadline, *args):
@@ -199,16 +200,13 @@ def install(root, *, update=False, locked=False, offline=False, allow_local=Fals
     cache = root / CACHE
     if cache.resolve() != cache:
         raise ValueError("The package cache must be inside the library.")
-    resolved = {}
-    seen = {meta["name"].casefold(): meta["name"]} if meta else {}
-    visiting = [meta.get("name", root.name)] if meta else []
+    class RetryResolution(Exception):
+        """A later parent ruled out a locked Git version already visited in this pass."""
 
-    locations = {}
-
-    def fetch_git(name, spec, url, ref):
+    @lru_cache(maxsize=MAX_PACKAGES)
+    def fetch_git(name, url, ref, reuse):
         old = prior.get(name)
-        reuse = old and (old.get("git"), old.get("ref")) == (url, ref) and not update
-        if reuse and "rev" in spec and old["commit"] != ref:
+        if reuse and not ref.startswith("refs/") and ref != "HEAD" and old["commit"] != ref:
             raise ValueError(f"Locked commit for {name} differs from its explicit rev.")
         if locked and not reuse:
             raise ValueError(f"Missing locked source for {name}.")
@@ -251,13 +249,23 @@ def install(root, *, update=False, locked=False, offline=False, allow_local=Fals
         else:
             url = check_source(spec["git"], allow_local=local_ok)
             ref = ref_for(spec)
+            old = prior.get(name)
+            reuse = bool(old and (old.get("git"), old.get("ref")) == (url, ref) and not update)
+            if reuse and "version" in spec and "rev" not in spec and not (locked or offline):
+                clauses = parse_requirement(name, spec["version"])
+                if not old["version"] or not satisfies(old["version"], clauses):
+                    # Only unlock this source. Its new commit may change its own dependencies.
+                    del prior[name]
+                    if name in resolved:
+                        raise RetryResolution
+                    reuse = False
             if name in resolved:
                 existing = resolved[name]
                 if (existing.get("git"), existing.get("ref")) != (url, ref):
                     raise ValueError(f"Conflicting Git sources for {name}. All parents must use the same URL and ref.")
                 dest = locations[name]
             else:
-                dest, source = fetch_git(name, spec, url, ref)
+                dest, source = fetch_git(name, url, ref, reuse)
             local_ok = local_ok and url.startswith("file://")
         if name in resolved:
             if locations[name] != dest or ("path" in spec) != ("path" in resolved[name]):
@@ -280,8 +288,17 @@ def install(root, *, update=False, locked=False, offline=False, allow_local=Fals
         visiting.pop()
         resolved[name] = {"name": name, "version": version, **source, "dependencies": sorted(dependencies)}
 
-    for name, spec in sorted(direct.items()):
-        resolve(root, name, spec, allow_local)
+    while True:
+        resolved, locations = {}, {}
+        seen = {meta["name"].casefold(): meta["name"]} if meta else {}
+        visiting = [meta["name"]] if meta else []
+        try:
+            for name, spec in sorted(direct.items()):
+                resolve(root, name, spec, allow_local)
+            break
+        except RetryResolution:
+            # Each retry has removed one entry from prior. Keep the other fetched snapshots.
+            continue
     data = {"format": 1, "manifest": fingerprint, "package": [resolved[k] for k in sorted(resolved)]}
     _verify_blocks([root, *locations.values()])
     text = _lock_text(data)
@@ -330,24 +347,20 @@ def clone(url, destination, *, allow_local=False):
     return target.resolve()
 
 
-def init(root):
-    root = Path(root).expanduser().resolve(strict=True)
-    name = check_name(root.name.replace(" ", "-"))
-    with (root / MANIFEST).open("x", encoding="utf-8") as file:
-        file.write(f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n[dependencies]\n')
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["init", "install", "update", "tree", "clone"])
     parser.add_argument("source", nargs="?", default=".", help="Library folder or Git URL for clone")
     parser.add_argument("destination", nargs="?", help="New folder for clone")
+    parser.add_argument("--version", help="Initial library version for init (default 0.1.0)")
     parser.add_argument("--locked", action="store_true", help="Reject changes to the lockfile")
     parser.add_argument("--offline", action="store_true", help="Use only cached dependencies")
     parser.add_argument("--allow-local", action="store_true", help="Trust local file:// Git repositories")
     args = parser.parse_args(argv)
     try:
         root = Path(args.source)
+        if args.version is not None and args.command != "init":
+            parser.error("--version is only available with init")
         if args.command == "clone":
             if not args.destination or args.locked or args.offline:
                 parser.error("clone requires a Git URL and a new folder, without --locked or --offline")
@@ -355,7 +368,7 @@ def main(argv=None):
         elif args.destination:
             parser.error("Only clone accepts a destination.")
         elif args.command == "init":
-            init(root)
+            init(root, "0.1.0" if args.version is None else args.version)
         elif args.command != "tree":
             install(root, update=args.command == "update", locked=args.locked,
                     offline=args.offline, allow_local=args.allow_local)

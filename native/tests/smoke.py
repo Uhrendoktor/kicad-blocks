@@ -49,8 +49,9 @@ with tempfile.TemporaryDirectory() as home:
     support.mkdir()
     (support / "kicad-blocks.toml").write_text('[package]\nname = "support"\nversion = "0.2.0"\n')
     (library / "kicad-blocks.toml").write_text(
-        f'[dependencies]\nsignals = {{ git = "{signals.as_uri()}", tag = "v1.2.0" }}\n'
-        'support = { path = "../support" }\n'
+        '[package]\nname = "power-stages"\nversion = "1.5.0"\n\n[dependencies]\n'
+        f'signals = {{ git = "{signals.as_uri()}", tag = "v1.2.0", version = "1.2" }}\n'
+        'support = { path = "../support", version = "0.2.0" }\n'
     )
     install(library, allow_local=True)
 

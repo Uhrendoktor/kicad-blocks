@@ -2,16 +2,26 @@
 
 A library can declare the other block libraries it uses in `kicad-blocks.toml`. KiCad Blocks follows nested dependencies automatically. Local folders work offline without Git. For a first download or a Git update, put Git on the worker's PATH and use trusted public HTTPS repositories.
 
+## Set the library version
+
+**Manage → Libraries… → Create library…** writes a `kicad-blocks.toml` file with a package name, an initial version of `0.1.0` and a dependencies table. Select the library and choose **Dependencies…** to edit it. The library manager shows the declared version. You choose when to change that version. Each block keeps its own revision for checking schematic and layout changes.
+
+Older libraries still work without a manifest. To version one, choose **Dependencies…** and review the new draft. If you already have a dependencies-only file, add the `[package]` section shown below above the existing table. Use the same package name as existing consumers.
+
 ## Link a local folder
 
-Open **Manage → Libraries…** in the floating browser. Select your library and choose **Dependencies… → Link folder…**. Pick the other library’s root folder. Review the relative path in the draft or enter it directly in `kicad-blocks.toml`. For example, if the folders `drive` and `power` sit next to each other, put this in `drive/kicad-blocks.toml`.
+Open **Manage → Libraries…** in the floating browser. Select your library and choose **Dependencies… → Link folder…**. Pick the other library’s root folder. The draft includes its relative path and declared version. You can also edit the TOML directly. For example, these settings link `drive` to a sibling folder whose package is named `power` and declares version `1.4.2`.
 
 ```toml
+[package]
+name = "drive"
+version = "0.1.0"
+
 [dependencies]
-power = { path = "../power" }
+power = { path = "../power", version = "1.4.2" }
 ```
 
-Choose **Save and install**. The browser lists blocks from both folders. Refresh it after editing a local library. A path links to the original library in place. It needs no Git repository, copy or separate registration. A library with no dependencies can omit its own manifest.
+Choose **Save and install**. The browser lists blocks from both folders. Refresh it after editing a local library. A path links to the original library in place. It needs no Git repository, copy or separate registration. For an unversioned folder the picker adds only `path`. You can still link it using `power = { path = "../power" }`.
 
 Each path is relative to the manifest containing it. If `power/kicad-blocks.toml` declares `filter = { path = "../filter" }`, KiCad Blocks looks for `filter` next to `power`. The top-level lock tracks the resolved paths and dependency declarations. Local block files stay editable. Existing parent blocks still check the revision of each child.
 
@@ -38,7 +48,7 @@ version = "1.0.0"
 
 [dependencies]
 power = { git = "https://github.com/example/power.git", tag = "v1.4.0", version = "1.4" }
-control = { path = "../control" }
+control = { path = "../control", version = ">=0.3.2, <0.5" }
 ```
 
 Choose **Save and install**. Commit both `kicad-blocks.toml` and the generated `kicad-blocks.lock` with the library. Keep the existing `KBlocks.kicad_sym` catalog and all `.kicad_block` directories under version control. The local download cache is disposable. Each dependency points to a library root. Choose exactly one of `git` and `path` for each entry. Both accept an optional `version` requirement if the library declares its version in `[package]`.
@@ -54,13 +64,24 @@ Add the declared child facade to an implementation and publish it as described i
 | `branch = "main"` | Follow that branch on first install and update. |
 | `tag = "v1.4.0"` | Resolve this exact tag. |
 | `rev` | Use a full lowercase 40-character commit ID. |
-| Optional `version` | Check the selected library's declared stable version. A version requirement never selects a tag. |
+| Optional `version` | Check the selected library’s declared version. To select a specific Git tag, use `tag`. |
 
-Use at most one of `branch`, `tag` and `rev`. If a dependency declares a package name it must match its key in the parent's table. Use letters, digits, hyphens and underscores. A declared package version is a stable three-part number. For requirements, `1.4` or `^1.4` accepts 1.4.0 through the end of 1.x, `0.3` accepts 0.3.x, `~1.4` accepts 1.4.x and `=1.4.2` requires exactly 1.4.2. Prereleases and compound ranges are outside this first implementation.
+Use at most one of `branch`, `tag` and `rev`. If a dependency declares a package name it must match its key in the parent's table. Use letters, digits, hyphens and underscores. Use a full semantic version such as `1.4.2` for the library itself. Dependency requirements follow these Cargo-style rules.
+
+| Dependency version | Accepted releases |
+| --- | --- |
+| `1.4.2` or `^1.4.2` | At least 1.4.2 and below 2.0.0 |
+| `0.3` | 0.3.x |
+| `~1.4.2` | At least 1.4.2 and below 1.5.0 |
+| `1.4.*` | 1.4.x |
+| `=1.4.2` | Exactly 1.4.2 |
+| `>=1.2, <1.5` | At least 1.2.0 and below 1.5.0 |
+
+A prerelease needs an explicit requirement for that release series. For example, `1.4.2-rc.1` accepts `1.4.2-rc.2` and `1.4.2`, and excludes `1.4.3-rc.1`. Build metadata such as `+board.3` has no effect on comparisons. A version requirement needs a declared package version. Each dependency also needs a source because KiCad Blocks has no central registry.
 
 ### Install versus update
 
-- **Save and install** reuses the root lockfile's exact commits for unchanged sources. It resolves new or changed Git selectors. Commit the lockfile so a teammate gets the same graph.
+- **Save and install** reuses compatible locked commits. When a new requirement excludes the locked version, it checks that Git source again and keeps unrelated pins. A fixed `rev` always selects the specified commit. Commit the lockfile so a teammate gets the same graph.
 - **Save and update** checks all dependency refs again. For a top-level Git checkout, pull its changes separately.
 - A package shared by several parents is installed once per root. Every parent must agree on its name and source, including any Git selector. Each version constraint must accept the selected version. Conflicts and cycles stop installation.
 - An updated package can contain a newer revision of a block. If a parent still requires the earlier revision, installation stops. Keep the original commit or deliberately review and republish the parent against the new block. Failed resolution leaves the previous lock in place.
@@ -72,7 +93,7 @@ Git snapshots live under `.cache/kicad-blocks/<commit>/<package>`. Keep edits in
 From the repository's `plugin/kicad-blocks` folder, use the project's Python environment. The command line installs and inspects files without changing KiCad's library preferences.
 
 ```sh
-python -m kicad_blocks.package_manager init /path/to/existing-library
+python -m kicad_blocks.package_manager init /path/to/existing-library --version 1.0.0
 python -m kicad_blocks.package_manager install /path/to/existing-library
 python -m kicad_blocks.package_manager tree /path/to/existing-library
 python -m kicad_blocks.package_manager update /path/to/existing-library

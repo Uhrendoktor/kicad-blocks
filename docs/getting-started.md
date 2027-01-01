@@ -108,7 +108,7 @@ The [native package list](../native/domain-files.txt) contains the Python servic
 
 ## Register a shared library folder
 
-For an external library, choose **Add from Git…** in the library manager. Enter its public HTTPS repository URL and choose where to install it. KiCad Blocks installs dependencies from `kicad-blocks.toml` and reuses pinned commits from `kicad-blocks.lock`. For local development, open **Dependencies…** and use `power = { path = "../power" }` under `[dependencies]`. [Install, inspect and update local and Git dependencies](how-to/git-libraries.md).
+For an external library, choose **Add from Git…** in the library manager. Enter its public HTTPS repository URL and choose where to install it. KiCad Blocks installs dependencies from `kicad-blocks.toml` and reuses pinned commits from `kicad-blocks.lock`. Use **Dependencies…** to set the library version. **Link folder…** adds a relative path and the linked library’s version when available. [Install, inspect and update local and Git dependencies](how-to/git-libraries.md).
 
 With the matching KUA host and Eeschema open, choose **Preferences → Manage KiCad Blocks Libraries** in the project manager or Eeschema. You can also use **Manage → Libraries…** to manage registered roots. Add an existing folder, create a named library, change a registered folder, unregister it without deleting files, or set the default destination. A `KICAD_BLOCKS_LIBRARY` environment override is shown as fixed, and the final registered root cannot be removed.
 

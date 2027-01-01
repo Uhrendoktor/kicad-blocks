@@ -1308,8 +1308,13 @@ def _library_manager_state():
         except (OSError, ValueError):
             block_count = "Unavailable"
         fixed = path == environment_root
+        try:
+            version = packages.read_package(path)[0].get("version", "—")
+        except (OSError, ValueError):
+            version = "Check TOML"
         rows.append((
             path.name or str(path),
+            version,
             block_count,
             role,
             str(path),
@@ -1394,9 +1399,7 @@ def _library_dependencies(value):
         status = packages.describe(path)
     except ValueError as exc:
         status = str(exc)
-    template = ('[dependencies]\n# control = { path = "../control" }\n'
-                '# power = { git = "https://github.com/owner/power.git", tag = "v1.0.0" }\n')
-    initial = previous if previous is not None else template
+    initial = previous if previous is not None else packages.manifest_template(path)
     draft = _package_drafts.pop(path, None)
     if draft and draft[0] == previous:
         initial = draft[1]
@@ -1468,15 +1471,13 @@ def _manage_library_create():
     target = Path(parent_folder).expanduser().resolve() / name
     target.mkdir(parents=False, exist_ok=False)
     try:
+        packages.init(target)
         add_library_root(target)
     except Exception:
-        # The repository helper may have created its .gitignore before the
-        # settings write failed. This folder did not exist before this action,
-        # so remove only that generated file and then remove the empty folder.
+        # Only remove files generated while creating this new folder.
         try:
-            ignore_file = target / ".gitignore"
-            if ignore_file.is_file():
-                ignore_file.unlink()
+            for filename in (packages.MANIFEST, ".gitignore"):
+                (target / filename).unlink(missing_ok=True)
             target.rmdir()
         except OSError:
             pass

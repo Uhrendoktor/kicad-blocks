@@ -6,6 +6,7 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 
 ### Added
 
+- Set a library version and Cargo-style dependency requirements in `kicad-blocks.toml`. The library manager displays versions and includes the linked library’s declared version in new path entries.
 - Link local folders and install Git libraries from the native library manager. Declare nested `path` and `git` dependencies in `kicad-blocks.toml`, lock Git commits and restore them on another machine.
 - Draw facades and move pins in KiCad’s Symbol Editor directly from block creation, the library preview, Tools or the symbol context menu. Keep the optional numeric pin table in Manage.
 - Preview saved project artwork and preserve unpublished drawings when rebuilding the catalog for other blocks.
