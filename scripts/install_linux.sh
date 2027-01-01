@@ -109,13 +109,18 @@ package_version() {
 }
 
 installed_kiface() {
-  local pattern
-  case "$1" in
-    _eeschema.kiface) pattern='/_eeschema[.]kiface$' ;;
-    _pcbnew.kiface) pattern='/_pcbnew[.]kiface$' ;;
+  local name="$1" path owner
+  case "$name" in
+    _eeschema.kiface|_pcbnew.kiface) ;;
     *) return 2 ;;
   esac
-  dpkg -L kicad-nightly 2>/dev/null | grep -E "$pattern" | head -n1 || true
+  while IFS= read -r path; do
+    owner="$(dpkg -S "$path" 2>/dev/null | sed -E 's/: .*//' | head -n1)"
+    case "$owner" in
+      kicad-nightly*) printf '%s\n' "$path"; return 0 ;;
+    esac
+  done < <(find /usr/lib /usr/local/lib -type f -name "$name" -print 2>/dev/null)
+  return 0
 }
 
 assert_kicad_closed() {
@@ -208,7 +213,7 @@ check_prerequisites() {
     add_missing "Supported architecture: x86_64 (found $(uname -m))"
   fi
 
-  for command_name in dpkg dpkg-query grep git cmake ninja c++ nm readelf wx-config pkg-config pgrep sudo sha256sum sed head uv; do
+  for command_name in dpkg dpkg-query grep find git cmake ninja cc c++ nm readelf wx-config pkg-config pgrep sudo sha256sum sed head dirname id uname uv; do
     need_command "$command_name"
   done
   if command -v uv >/dev/null 2>&1; then
@@ -236,6 +241,7 @@ check_prerequisites() {
 
     local package
     local build_packages="
+ca-certificates
 build-essential
 cmake
 ninja-build
@@ -310,7 +316,7 @@ libsqlite3-dev
   fi
 
   local eeschema_kiface pcbnew_kiface
-  if command -v dpkg >/dev/null 2>&1; then
+  if command -v dpkg >/dev/null 2>&1 && command -v find >/dev/null 2>&1; then
     eeschema_kiface="$(installed_kiface _eeschema.kiface)"
     pcbnew_kiface="$(installed_kiface _pcbnew.kiface)"
   else
