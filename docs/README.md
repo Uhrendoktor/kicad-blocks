@@ -1,6 +1,6 @@
 # KiCad Blocks documentation
 
-[Install the extension](getting-started.md), then [create and place your first block](tutorials/first-block.md). For a worked example, open the [STUSB4500 circuit](../examples/stusb4500/README.md).
+Check the [installation status and setup](getting-started.md), then [create and place your first block](tutorials/first-block.md). For a worked example, open the [STUSB4500 circuit](../examples/stusb4500/README.md).
 
 ## Work with blocks
 
@@ -24,6 +24,7 @@
 
 ## Development
 
+- [Build the native extension (developers)](development/native-build.md)
 - [Source map](../native/README.md) and [contribution checks](contributing.md)
 - [UI review](ui-review.md) and [platform acceptance](platform-acceptance-matrix.md)
 - Generated [screen inventory](ui-inventory.md) and [dialog call sites](dialog-inventory.md)
