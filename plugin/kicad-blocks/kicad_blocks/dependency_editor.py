@@ -60,6 +60,25 @@ class ManifestEditor:
     def __init__(self, root):
         self.root = Path(root).resolve()
 
+    def installed(self):
+        """Show the last resolved graph independently of the current draft."""
+        root = packages.package_owner(self.root)
+        try:
+            lock = packages.read_lock(root)
+            rows = []
+            for entry in lock.get("package", []):
+                ref = entry.get("commit", "")[:12]
+                if ref and not packages.checkout_path(root, entry).is_dir():
+                    ref += " (missing)"
+                rows.append([entry["name"], entry["version"] or "—", ref or "Local",
+                             ", ".join(entry["dependencies"]) or "—",
+                             entry.get("path") or f'{entry["git"]}  {entry["ref"]}'])
+            if lock and lock["manifest"] != packages.manifest_id(root):
+                return rows, "Requirements changed since the last install."
+            return rows, "" if rows else "No dependencies installed."
+        except (ValueError, OSError) as exc:
+            return [], str(exc)
+
     def inspect(self, text):
         try:
             if not text.strip():
@@ -163,7 +182,30 @@ class ManifestEditor:
                 result[-1] = (result[-1][0], end, style)
             else:
                 result.append((start, end, style))
-        return result
+        # Scintilla positions count UTF-8 bytes, including text before each token.
+        if text.isascii():
+            return result
+        offsets = [0]
+        for char in text:
+            offsets.append(offsets[-1] + len(char.encode("utf-8")))
+        return [(offsets[start], offsets[end], style) for start, end, style in result]
+
+    @staticmethod
+    def help_for(key, before):
+        if key == "version":
+            if before.rfind("[package]") > before.rfind("[dependencies"):
+                return "Package version, e.g. 1.4.0"
+            return "Version requirement\n1.2    compatible releases\n~1.2   patch releases\n=1.2.0 exact release"
+        return {
+            "package": "Name and version of this library",
+            "dependencies": "Libraries used by this package",
+            "name": "Package name used by other libraries",
+            "path": "Library folder relative to this manifest",
+            "git": "Public HTTPS repository URL",
+            "branch": "Git branch to follow on update",
+            "tag": "Git release tag, e.g. v1.2.0",
+            "rev": "Exact 40-character Git commit ID",
+        }.get(key, "")
 
     @staticmethod
     def problem_line(text, message, dependency):

@@ -25,7 +25,7 @@ Use the same action names in the browser, menu and Properties. Show both the set
 
 Double-click a registered library. Check a local folder and a tagged Git dependency in the same table. Edit the local requirement to exclude its version. The form should stay open and explain the mismatch. Correct it and verify that the TOML tab reflects the edit. Type an incompatible requirement there and return to the table. Both save actions should be disabled. **Show line** should open the underlined declaration without discarding other edits.
 
-Check that **Ctrl+Space** offers a version for a folder and omits Git selectors. The text editor uses Pygments for colours and TOML Kit to preserve comments on field edits. Both views use the package manager’s validators. Network access and full graph checks belong to the install worker.
+Check that **Ctrl+Space** offers a version for a folder and omits Git selectors. The native Scintilla editor uses Pygments for colours and TOML Kit to preserve comments on field edits. Both views use the package manager’s validators. Network access and full graph checks belong to the install worker.
 
 ## Window inventory and design decisions
 

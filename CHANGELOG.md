@@ -21,6 +21,10 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 
 ### Changed
 
+- Keep the block description and counts visible across preview tabs. Search full details by section, field or value.
+- Use the Scintilla editor for automatic TOML suggestions, key help and errors under the affected lines.
+- Rotate imported layouts in quarter turns. Expand **Exact coordinates** for a custom anchor or angle.
+
 - Open Libraries directly from the floating browser. Search manager tables with **Ctrl+F**, see the number of matches and copy full paths and applied field values.
 
 - Use the original KiCad package with matching compiled KUA proxies for native previews, interactive pin assignments and the Symbol Editor. All KUA extensions share one proxy installation.

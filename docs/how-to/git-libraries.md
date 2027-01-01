@@ -19,9 +19,9 @@ Older libraries still work without a manifest. Opening **Dependencies…** prepa
 
 ### Edit the manifest directly
 
-Open **kicad-blocks.toml** to edit the same declarations as text. Use **Ctrl+Space** or **Suggest keys and examples** after a partial key. Under `[dependencies]`, type a package name and request suggestions for sibling, folder and Git entries. Inside an inline table, the suggestions omit keys that conflict with an existing source or revision.
+Open **kicad-blocks.toml** to edit the same declarations as text. Start typing a key for suggestions, or press **Ctrl+Space**. Hover over a key for its meaning. Under `[dependencies]`, type a package name and request suggestions for sibling, folder and Git entries. Inside an inline table, the suggestions omit keys that conflict with an existing source or revision.
 
-The editor checks syntax, package fields, local versions and the existing lock file as you type. When a line can be identified, **Show line** takes you to the underlined declaration. These checks do not contact Git. Saving starts the full dependency and nested block checks. To keep large drafts responsive, syntax colouring is limited to 50,000 characters.
+The editor checks syntax, package fields, local versions and the existing lock file as you type. Errors appear below the affected line. Use **Show line** from the table to jump to the declaration. These checks do not contact Git. Saving starts the full dependency and nested block checks. To keep large drafts responsive, syntax colouring is limited to 50,000 characters.
 
 ## Link a local folder
 

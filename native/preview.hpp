@@ -48,7 +48,7 @@ class Preview final : public wxEvtHandler
     wxWeakRef<wxStaticText> title;
     std::array<wxWeakRef<wxPanel>, 3> holders;
     std::array<wxWeakRef<wxStaticText>, 3> notices;
-    wxWeakRef<wxStaticText> navigation;
+    wxWeakRef<wxStaticText> navigation, description;
     wxBoxSizer* facadeRow = nullptr;
     wxBoxSizer* circuitRow = nullptr;
     wxBoxSizer* boardRow = nullptr;
@@ -76,7 +76,7 @@ class Preview final : public wxEvtHandler
         fitTimer.StartOnce(120);
     }
 
-    void controls(bool enabled) { navigation->Show(enabled); }
+
 
     Page* current(wxObject* sender)
     {
@@ -161,7 +161,7 @@ class Preview final : public wxEvtHandler
         notice->Wrap(std::max(180, holders[index]->GetClientSize().x - 40));
         notice->Show();
         holders[index]->Layout();
-        controls(false);
+
         panel->Layout();
     }
 
@@ -175,6 +175,21 @@ class Preview final : public wxEvtHandler
         }
         title->SetLabelText(wxString::FromUTF8(std::get<0>(details)));
         title->SetToolTip(wxString::FromUTF8(std::get<0>(details)));
+        const auto& groups = std::get<2>(details);
+        navigation->Show(!identity.empty());
+        size_t pins = 0;
+        for (const auto& group : groups)
+            if (group.first.rfind("Connections", 0) == 0)
+                pins = group.second.size();
+        auto count = [](size_t n, const char* noun) {
+            return std::to_string(n) + " " + noun + (n == 1 ? "" : "s");
+        };
+        navigation->SetLabelText(wxString::FromUTF8(count(pins, "pin") + "   " +
+            count(assets[1].size(), "schematic") + "   " + count(assets[2].size(), "layout")));
+        const auto intro = wxString::FromUTF8(std::get<1>(details));
+        description->SetLabelText(intro);
+        description->SetToolTip(intro);
+        description->Show(!intro.empty());
         const bool circuit = !identity.empty() && index == 1 && !assets[1].empty();
         const bool board = !identity.empty() && index == 2 && !assets[2].empty();
         facadeRow->ShowItems(!identity.empty() && index == 0);
@@ -186,7 +201,7 @@ class Preview final : public wxEvtHandler
         if (index < 0 || index >= 3 || identity.empty()) {
             summary->render(details);
 
-            controls(false);
+
             panel->Layout();
             return;
         }
@@ -247,7 +262,7 @@ class Preview final : public wxEvtHandler
         notices[index]->Hide();
         page.window->Show();
         holders[index]->Layout();
-        controls(true);
+
         panel->Layout();
         (void)page.widget->refresh();
         if (page.autoFit)
@@ -282,15 +297,19 @@ class Preview final : public wxEvtHandler
         title->SetFont(title->GetFont().Bold().Larger());
         title->SetMinSize(owner->FromDIP(wxSize(110, 28)));
         toolbar->Add(title.get(), 1, wxALIGN_CENTER_VERTICAL);
-        navigation = new wxStaticText(owner, wxID_ANY, wxString::FromUTF8("Wheel zoom  ·  Middle-drag pan  ·  Home to fit"),
+        navigation = new wxStaticText(owner, wxID_ANY, " ",
                                       wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
         navigation->SetName("kicad.blocks.navigation");
         navigation->SetToolTip("Use your KiCad mouse settings to zoom and pan. Double-click or press Home to fit.");
         navigation->SetFont(navigation->GetFont().Smaller());
-        navigation->SetMinSize(owner->FromDIP(wxSize(120, -1)));
-        toolbar->Add(navigation.get(), 2, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
-        controls(false);
-        body->Add(toolbar, 0, wxEXPAND | wxBOTTOM, gap);
+        navigation->SetMinSize(owner->FromDIP(wxSize(205, -1)));
+        toolbar->Add(navigation.get(), 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
+
+        body->Add(toolbar, 0, wxEXPAND);
+        description = new wxStaticText(owner, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                       wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
+        description->SetMinSize(wxSize(-1, owner->GetCharHeight() + gap / 2));
+        body->Add(description.get(), 0, wxEXPAND | wxBOTTOM, gap);
         selector = new wxNotebook(owner, wxID_ANY);
         selector->SetName("kicad.blocks.preview");
         const char* labels[] = {"Facade", "Schematic", "PCB", "Details"};

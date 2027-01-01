@@ -72,7 +72,7 @@ python "$KUA_SOURCE/tools/export_wx_build_config.py" \
 
 ### Build and load Blocks
 
-Use a C++17 compiler, CMake and CPython development files. Set `KUA_WX_BUILD_CONFIG` to the wxWidgets metadata JSON for the **matching KiCad package**. The build fetches the [pinned KUA SDK](../native/CMakeLists.txt). The canonical `native/kua-plugin.toml` manifest declares `python-entry = "extension"`, which must match the CMake `ENTRY extension.py` module name; the pinned KUA revision validates this link during native-header generation, archive packaging and plugin loading.
+Use a C++17 compiler, CMake, CPython development files and the matching wxWidgets StyledTextCtrl (STC) library. Set `KUA_WX_BUILD_CONFIG` to the wxWidgets metadata JSON for the **matching KiCad package**. The build fetches the [pinned KUA SDK](../native/CMakeLists.txt). The canonical `native/kua-plugin.toml` manifest declares `python-entry = "extension"`, which must match the CMake `ENTRY extension.py` module name; the pinned KUA revision validates this link during native-header generation, archive packaging and plugin loading.
 
 ~~~bash
 python3.12 -m venv .venv

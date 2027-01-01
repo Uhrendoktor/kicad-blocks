@@ -420,7 +420,8 @@ def _search(query, *, reload=False):
             suffix = f" · {owner.name}" if names.count(folder.name) > 1 else ""
             titles[index] = f"{folder.name} (Git){suffix}"
     _ui.results([r.name for r in _visible], _visible.index(selected) if selected else -1,
-                titles, [roots.index(r.path.parent.resolve()) for r in _visible])
+                titles, [roots.index(r.path.parent.resolve()) for r in _visible],
+                [r.manifest.get('description') or '' for r in _visible])
     _select(selected, reload=reload)
 
 
@@ -485,7 +486,7 @@ def _profile_details(record, existing=None):
         fields.append((key, f"{name} ({kind})", f"Default: {item['default']}", choices))
         values[key] = str(existing.get("parameters", {}).get(name, ""))
 
-    result = _ui.form("Configuration profile", "Leave overrides empty to inherit block defaults.",
+    result = _ui.form("Configuration profile", "",
                       fields, values, "Use profile")
     if result is None:
         return None
@@ -1123,7 +1124,7 @@ def _parameter_details(existing=None):
         ("default", "Default", "Used when there is no override", []),
         ("description", "Description", "Optional summary", []),
     ]
-    return _ui.form("Block parameter", "Define the value used by new instances and profiles.",
+    return _ui.form("Block parameter", "",
                     fields, existing or {"type": "string"}, "Use parameter")
 
 
@@ -1397,15 +1398,12 @@ def _library_dependencies(value):
     if manifest.is_symlink() or (manifest.exists() and manifest.stat().st_size > 200_000):
         raise ValueError("Choose a local manifest smaller than 200 KB.")
     previous = manifest.read_text(encoding="utf-8") if manifest.exists() else None
-    try:
-        status = packages.describe(path)
-    except ValueError as exc:
-        status = str(exc)
+    status = ""
     initial = previous if previous is not None else packages.manifest_template(path)
     draft = _package_drafts.pop(path, None)
     if draft and draft[0] == previous:
         initial = draft[1]
-        status = "Unsaved requirements from the previous attempt.\n" + status
+        status = "Unsaved requirements from the previous attempt."
     while True:
         action, content = _ui.package_dialog(path.name, initial, status, ManifestEditor(path))
         if action != "link":
@@ -1656,7 +1654,7 @@ def _board_form(rows):
             fields.append((f"net-{i}", pin, "Destination board net", []))
             initial[f"net-{i}"] = pin
         entry = _ui.form(
-            f"PCB layout · {row['reference']}", f"Map each pin to a destination net on {board.name}.",
+            f"PCB layout · {row['reference']} · {board.name}", "",
             fields, initial, "Review" if len(entries) + 1 == len(rows) else "Next",
         )
         if entry is None:

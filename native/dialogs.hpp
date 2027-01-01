@@ -2,6 +2,8 @@
 
 // Dialogs stay parented to the invoking editor. Python sees only stable
 // field keys and copied values, including the IDs behind choice labels.
+#include <cmath>
+#include <wx/checkbox.h>
 #include <wx/gauge.h>
 #include <wx/wrapsizer.h>
 #include <wx/scrolwin.h>
@@ -135,6 +137,8 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
                 description = "No matching rows. Clear the filter to show all entries.";
             else
                 description = "Select a row to see its details.";
+        } else if (actions.empty()) {
+            description = wxString::FromUTF8(rows[selected].back());
         } else {
             description = wxString::FromUTF8(rows[selected].front());
             for (size_t i = 1; i < columns.size(); ++i) {
@@ -148,7 +152,7 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
             }
         }
         detail->ChangeValue(description);
-        if (selected != wxNOT_FOUND) {
+        if (selected != wxNOT_FOUND && !actions.empty()) {
             wxTextAttr style;
             style.SetFontWeight(wxFONTWEIGHT_BOLD);
             detail->SetStyle(0, wxString::FromUTF8(rows[selected].front()).size(), style);
@@ -231,14 +235,24 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
     instructions->SetLabelText(wxString::FromUTF8(intro));
     instructions->Wrap(dialog.FromDIP(411));
     contents->Add(instructions, 0, wxEXPAND | wxBOTTOM, gap * 2);
+    instructions->Show(!intro.empty());
     auto* grid = new wxFlexGridSizer(2, gap, gap);
     grid->AddGrowableCol(1);
     std::map<std::string, std::function<std::string()>> read;
+    wxBoxSizer* parameter = nullptr;
+    const bool board = initial.count("layout") && initial.count("angle");
+    auto* precision = board ? new wxFlexGridSizer(2, gap, gap) : nullptr;
+    if (precision)
+        precision->AddGrowableCol(1);
     for (const auto& [key, label, tip, options] : fields) {
         auto* name = new wxStaticText(scroll, wxID_ANY, wxEmptyString);
         name->SetLabelText(wxString::FromUTF8(label));
         name->Wrap(dialog.FromDIP(178));
-        grid->Add(name, 0, wxALIGN_CENTER_VERTICAL);
+        const bool position = board && (key == "x" || key == "y" || key == "angle");
+        auto* target = position ? precision : grid;
+        const bool compact = parameter && key == "type";
+        if (!compact)
+            target->Add(name, 0, wxALIGN_CENTER_VERTICAL);
         auto it = initial.find(key);
         const auto value = it == initial.end() ? std::string{} : it->second;
         wxWindow* control;
@@ -266,7 +280,54 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
         control->SetMinSize(dialog.FromDIP(wxSize(140, -1)));
         control->SetName(wxString::FromUTF8(key));
         control->SetToolTip(wxString::FromUTF8(tip));
-        grid->Add(control, 1, wxEXPAND);
+        if (key == "name" && fields.size() > 1 && std::get<0>(fields[1]) == "type") {
+            parameter = new wxBoxSizer(wxHORIZONTAL);
+            parameter->Add(control, 1, wxEXPAND);
+            grid->Add(parameter, 1, wxEXPAND);
+        } else if (compact) {
+            parameter->Add(name, 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, gap);
+            control->SetMinSize(dialog.FromDIP(wxSize(108, -1)));
+            parameter->Add(control, 0, wxALIGN_CENTER_VERTICAL);
+        } else {
+            target->Add(control, 1, wxEXPAND);
+        }
+    }
+    if (precision) {
+        auto* transform = new wxBoxSizer(wxHORIZONTAL);
+        auto* angle = wxDynamicCast(wxWindow::FindWindowByName("angle", scroll), wxTextCtrl);
+        auto* rotate = new wxButton(scroll, wxID_ANY, wxString::FromUTF8("↶  Rotate 90°"));
+        auto* direction = new wxStaticText(scroll, wxID_ANY, wxString::FromUTF8("→  0°"));
+        auto* advanced = new wxCheckBox(scroll, wxID_ANY, "Exact coordinates");
+        rotate->SetName("kicad.blocks.board.rotate");
+        advanced->SetName("kicad.blocks.board.precision");
+        transform->Add(rotate, 0, wxALIGN_CENTER_VERTICAL);
+        transform->Add(direction, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+        transform->AddStretchSpacer();
+        transform->Add(advanced, 0, wxALIGN_CENTER_VERTICAL);
+        contents->Add(transform, 0, wxEXPAND | wxBOTTOM, gap);
+        contents->Add(precision, 0, wxEXPAND | wxBOTTOM, gap);
+        precision->ShowItems(false);
+        advanced->Bind(wxEVT_CHECKBOX, [scroll, precision](wxCommandEvent& event) {
+            precision->ShowItems(event.IsChecked());
+            scroll->Layout();
+            scroll->FitInside();
+        });
+        rotate->Bind(wxEVT_BUTTON, [angle](wxCommandEvent&) {
+            double value = 0;
+            if (angle->GetValue().ToDouble(&value))
+                angle->SetValue(wxString::Format("%g", std::fmod(value + 90, 360)));
+        });
+        angle->Bind(wxEVT_TEXT, [angle, direction, scroll](wxCommandEvent&) {
+            double value = 0;
+            wxString label;
+            if (angle->GetValue().ToDouble(&value)) {
+                const char* arrow = value == 0 ? "→ " : value == 90 ? "↑ " :
+                                    value == 180 ? "← " : value == 270 ? "↓ " : "";
+                label = wxString::FromUTF8(arrow) + angle->GetValue() + wxString::FromUTF8("°");
+            }
+            direction->SetLabelText(label);
+            scroll->Layout();
+        });
     }
     contents->Add(grid, 0, wxEXPAND);
     scroll->SetSizer(contents);

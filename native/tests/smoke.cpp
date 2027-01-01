@@ -11,7 +11,8 @@
 #include <cstdlib>
 #include <wx/srchctrl.h>
 #include <wx/listctrl.h>
-#include <wx/treectrl.h>
+#include <wx/treelist.h>
+#include <wx/stc/stc.h>
 #include <wx/timer.h>
 #include <wx/modalhook.h>
 #include <wx/uiaction.h>
@@ -144,9 +145,15 @@ class DialogCapture final : public wxTimer
         }
         auto find = [dialog](const char* name) { return wxWindow::FindWindowByName(name, dialog); };
         if (suffix == "-details") {
-            auto* text = wxDynamicCast(find("kicad.blocks.details.full"), wxTextCtrl);
-            check(text && !text->IsEditable() && text->GetValue().Contains("Block ID") &&
-                      text->GetValue().Contains("OUTPUT_VOLTAGE") && text->GetValue().Contains("Current KiCad selection"),
+            auto* list = wxDynamicCast(find("kicad.blocks.manager.rows"), wxListCtrl);
+            check(list && list->GetColumnCount() == 3, "Missing searchable details");
+            auto has = [list](int column, const wxString& value) {
+                for (long i = 0; i < list->GetItemCount(); ++i)
+                    if (list->GetItemText(i, column) == value)
+                        return true;
+                return false;
+            };
+            check(has(1, "Block ID") && has(1, "OUTPUT_VOLTAGE") && has(0, "Current KiCad selection"),
                   "Missing full catalog values");
         } else if (suffix == "-dependencies" || suffix == "-toml" || suffix == "-diagnostic" ||
                    suffix == "-toml-error") {
@@ -154,10 +161,11 @@ class DialogCapture final : public wxTimer
             auto* rows = wxDynamicCast(find("kicad.blocks.library-dependencies.rows"), wxListCtrl);
             auto* status = wxDynamicCast(find("kicad.blocks.library-dependencies.status"), wxStaticText);
             check(tabs && tabs->GetPageCount() == 3 && rows && status, "Missing dependency views");
-            auto* text = wxDynamicCast(find("kicad.blocks.library-dependencies.manifest"), wxTextCtrl);
+            auto* text = wxDynamicCast(find("kicad.blocks.library-dependencies.manifest"), wxStyledTextCtrl);
             auto* link = wxDynamicCast(find("kicad.blocks.library-dependencies.link"), wxButton);
             if (suffix == "-toml-error") {
-                check(tabs->GetSelection() == 1 && text->GetInsertionPoint() == text->XYToPosition(0, 6),
+                check(tabs->GetSelection() == 1 && text->GetCurrentPos() == text->PositionFromLine(6) &&
+                      text->AnnotationGetText(6).Contains("does not satisfy"),
                       "Show line missed the invalid dependency");
                 capture_window(dialog, suffix);
                 seen = true;
@@ -177,10 +185,10 @@ class DialogCapture final : public wxTimer
             }
             check(link && link->IsEnabled() && link->GetLabel() == wxString::FromUTF8("Link folder…"),
                   "Missing Link folder action");
-            check(text && text->IsEditable() && text->GetValue().Contains("[dependencies]") &&
-                      text->GetValue().Contains("[package]") && text->GetValue().Contains("1.5.0") &&
-                      text->GetValue().Contains("v1.2.0") && text->GetValue().Contains("0.2.0") &&
-                      text->GetValue().Contains("../support") &&
+            check(text && !text->GetReadOnly() && text->GetText().Contains("[dependencies]") &&
+                      text->GetText().Contains("[package]") && text->GetText().Contains("1.5.0") &&
+                      text->GetText().Contains("v1.2.0") && text->GetText().Contains("0.2.0") &&
+                      text->GetText().Contains("../support") &&
                       dialog->FindWindow(wxID_APPLY) && dialog->FindWindow(wxID_OK),
                   "Missing path or Git dependency controls");
             check(rows->GetItemCount() == 2 && rows->GetItemText(0, 0) == "signals" &&
@@ -195,13 +203,28 @@ class DialogCapture final : public wxTimer
                 probe.StartOnce(300);
                 wxCommandEvent click(wxEVT_BUTTON, edit->GetId());
                 edit->ProcessWindowEvent(click);
-                check(probe.accepted && text->GetValue().Contains("~0.2.0"), "Corrected draft did not reach TOML");
+                check(probe.accepted && text->GetText().Contains("~0.2.0"), "Corrected draft did not reach TOML");
                 tabs->SetSelection(1);
                 inspect("-toml");
             } else {
-                auto draft = text->GetValue();
+                auto* installed = wxDynamicCast(find("kicad.blocks.installed"), wxListCtrl);
+                check(installed && installed->GetItemCount() == 2, "Incomplete installed graph");
+                auto draft = text->GetText();
+                text->SetFocus();
+                wxStyledTextEvent dwell(wxEVT_STC_DWELLSTART, text->GetId());
+                dwell.SetPosition(text->PositionFromLine(2) + 2);
+                text->ProcessWindowEvent(dwell);
+                check(text->CallTipActive(), "No version tooltip");
+                text->CallTipCancel();
+                text->GotoPos(text->PositionFromLine(4) + 4);
+                wxKeyEvent shortcut(wxEVT_KEY_DOWN);
+                shortcut.m_keyCode = WXK_SPACE;
+                shortcut.SetControlDown(true);
+                text->ProcessWindowEvent(shortcut);
+                check(text->AutoCompActive(), "No completions for [dep");
+                text->AutoCompCancel();
                 draft.Replace("0.2.0", "2.0.0");
-                text->SetValue(draft);
+                text->SetText(draft);
                 tabs->SetSelection(0);
                 inspect("-diagnostic");
             }
@@ -814,16 +837,16 @@ void probe(const char* path)
     check(browser_panel == panel,
           "Symbol Editor closed the browser pane");
 
-    auto* records = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.records", panel), wxTreeCtrl);
+    auto* records = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.records", panel), wxTreeListCtrl);
     auto* search = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.search", panel), wxSearchCtrl);
     auto* count = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.result-count", panel), wxStaticText);
-    check(search && records && records->GetChildrenCount(records->GetRootItem(), false) >= 2 &&
+    check(search && records && records->GetNextSibling(records->GetFirstItem()).IsOk() &&
           records->GetSelection().IsOk(), "Expected grouped libraries and a selected block");
     auto* tabs = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.preview", panel), wxNotebook);
     check(tabs && tabs->GetPageCount() == 4 && tabs->GetPageText(1) == "Schematic" &&
           tabs->GetPageText(2) == "PCB", "Missing native drawing tabs");
     check(count && count->GetLabel() == "2 blocks" &&
-              wxWindow::FindWindowByName("kicad.blocks.section.blocks", panel),
+              records->GetItemText(records->GetSelection(), 1).Contains("3.3 V"),
           "Missing Blocks heading or result count");
     auto choose = [&](const char* name, int index) {
         auto* choice = wxDynamicCast(wxWindow::FindWindowByName(name, panel), wxChoice);
@@ -904,7 +927,7 @@ void probe(const char* path)
     wxYield();
     command("Parameters…", true);
     tabs->SetSelection(3);  // Never capture a simulated drawing.
-    check(!shown("kicad.blocks.navigation") && !shown("kicad.blocks.layout") &&
+    check(shown("kicad.blocks.navigation") && !shown("kicad.blocks.layout") &&
               !shown("kicad.blocks.variant"), "Details still shows preview controls");
     auto* summary = wxWindow::FindWindowByName("kicad.blocks.details", panel);
     check(summary && summary->IsShown() && wxWindow::FindWindowByLabel("Parameter defaults", summary) &&
@@ -1112,12 +1135,19 @@ void probe(const char* path)
             } else if (view == "-board-form") {
                 check(find("layout") && find("angle") && find("net-2"), "Board form lost a port");
                 capture_window(current, view);
+                auto* rotate = find("kicad.blocks.board.rotate");
+                auto* angle = wxDynamicCast(find("angle"), wxTextCtrl);
+                check(rotate && angle && !angle->IsShown(), "Expected collapsed coordinates");
+                wxCommandEvent click(wxEVT_BUTTON, rotate->GetId());
+                rotate->ProcessWindowEvent(click);
+                check(angle->GetValue() == "90", "Quarter turn not applied");
                 view = "-board-review";
                 current->EndModal(wxID_OK);
                 return;
             } else if (view == "-board-review") {
                 auto* list = wxDynamicCast(find("kicad.blocks.review"), wxListCtrl);
-                check(list && list->GetItemCount() == 3 && list->GetItemText(2, 5) == "VOUT", "Missing mapped net");
+                check(list && list->GetItemCount() == 3 && list->GetItemText(0, 3) == "90" &&
+                          list->GetItemText(2, 5) == "VOUT", "Missing mapped net");
                 int width = 0;
                 for (int i = 0; i < list->GetColumnCount(); ++i)
                     width += list->GetColumnWidth(i);
