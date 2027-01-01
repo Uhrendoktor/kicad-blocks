@@ -8,7 +8,7 @@ See [what a block means](block-concept.md) for the current command locations, da
 
 **Open the floating block library to work on definitions.** Search, create, place and manage registered library assets here. Browsing another record never retargets Properties. Selecting X2 never changes the browser search. **Actions → Show in library** explicitly locates the source, preserving the instance selection. After placement the new facade becomes the Properties target.
 
-With the matching Eeschema overlay, press **E** over the symbol and choose **KiCad Blocks** in Symbol Properties. Review the applied fields or choose an action for this occurrence. The action accepts pending edits through KiCad's validation before closing the dialog. Cancel leaves the symbol unchanged.
+With the matching KUA Eeschema proxy, press **E** over the symbol and choose **KiCad Blocks** in Symbol Properties. Review the applied fields or choose an action for this occurrence. The action accepts pending edits through KiCad's validation before closing the dialog. Cancel leaves the symbol unchanged.
 
 Menu entries and canvas commands call the same actions. **Edit → Configure Block…** reveals Properties and focuses the form. Ordinary selection respects pane visibility. The single-symbol context menu offers block commands beside KiCad’s native actions. Use **Shift+right-click** for a compact list.
 
@@ -70,7 +70,7 @@ The [screen catalog](../../tests/ui_contract_catalog.json) and [dialog calls](..
 
 The browser floats by default and can be docked. The library tree includes every registered root. Selecting a folder clears the previous block so placement cannot reuse a hidden selection. Each drawing has its own GAL view and camera.
 
-On the exact Eeschema overlay, the **KiCad Blocks** page in Symbol Properties uses the dialog constructor’s UUID. An action accepts the dialog through its normal OK handler, then checks the active sheet and selects that occurrence before dispatch. The ordinary Properties panel remains available for draft editing.
+On the matching KUA Eeschema proxy, the **KiCad Blocks** page in Symbol Properties uses the UUID of the dialog’s bound symbol. An action accepts the dialog through its normal OK handler, then checks the active sheet and selects that occurrence before dispatch. The ordinary Properties panel remains available for draft editing.
 
 **Preferences → Manage KiCad Blocks Libraries** uses KiCad’s native library action ID to locate the insertion point. The project manager receives this addition while the schematic extension is loaded. Closing the editor removes its menu entries.
 

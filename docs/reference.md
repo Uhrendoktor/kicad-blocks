@@ -33,9 +33,9 @@ This page describes exact action names, files, instance fields, parameter syntax
 
 ## Action map
 
-In the [KUA extension](getting-started.md#what-kicad-loads), **Place → Functional Block…** and **View → Functional Block Library** open the floating library browser. See the [editor action map](explanation/block-concept.md#workflow-audit) for the corresponding edit, update and report commands. The [preview-enabled build](getting-started.md#enable-native-previews) displays the facade, schematic or PCB using KiCad's own renderer. Choose **Schematic** or **PCB** to see its selector and Open button. Use **Manage** for library and block maintenance. **Place block** inserts the facade. Select the placed instance to edit it in Properties.
+In the [KUA extension](getting-started.md#what-kicad-loads), **Place → Functional Block…** and **View → Functional Block Library** open the floating library browser. See the [editor action map](explanation/block-concept.md#workflow-audit) for the corresponding edit, update and report commands. The [KUA host](getting-started.md#enable-native-previews) displays the facade, schematic or PCB using KiCad's own renderer. Choose **Schematic** or **PCB** to see its selector and Open button. Use **Manage** for library and block maintenance. **Place block** inserts the facade. Select the placed instance to edit it in Properties.
 
-Press **E** over a KBlocks symbol and open **KiCad Blocks** for configuration, implementation, PCB, source, update, local copy and facade actions. The matching Eeschema overlay adds **Preferences → Manage KiCad Blocks Libraries** alongside KiCad’s library table commands in the schematic editor and its project manager while Eeschema is loaded.
+Press **E** over a KBlocks symbol and open **KiCad Blocks** for configuration, implementation, PCB, source, update, local copy and facade actions. The matching KUA Eeschema proxy adds **Preferences → Manage KiCad Blocks Libraries** alongside KiCad’s library table commands in the schematic editor and its project manager while Eeschema is loaded.
 
 Use [Pin Functions and Pin Map](how-to/configure.md#edit-pin-assignments-on-the-symbol) in Symbol Properties to select a pin graphically and change a supported function or pad assignment.
 
@@ -45,7 +45,7 @@ The PCB Editor provides a **Place → Imported Block Layout…** action for a me
 
 The Functional Block Library browser presents these primary actions:
 
-- **Place block** starts KiCad’s placement tool with the prepared facade on a matching overlay. Click to commit, Escape to cancel or Undo after placement. The stock IPC path inserts at sheet center and selects the facade for Move.
+- **Place block** starts KiCad’s placement tool with the prepared facade on a matching KUA host. Click to commit, Escape to cancel or Undo after placement. The IPC fallback inserts at sheet center and selects the facade for Move.
 - **Open implementation** — opens the default or selected implementation schematic in Eeschema.
 - **Edit facade** opens the selected project symbol in [KiCad's Symbol Editor](how-to/publish-and-sync.md#draw-a-facade-in-symbol-editor). Draw the body, move pins on the canvas and save there. Publish separately to share the changes.
 - **Manage → Facade pin table…** edits X/Y position, angle and length numerically. Each accepted change writes the project catalog immediately after checking its digest. Pin names, numbers and electrical types come from the implementation.

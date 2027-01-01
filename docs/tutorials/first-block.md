@@ -30,7 +30,7 @@ Creation registers a project symbol library and leaves the source schematic inta
 
 ## 3. Inspect the generated block
 
-Open **View → Functional Block Library**. Select the new entry and choose **Details**. On a [preview-enabled build](../getting-started.md#enable-native-previews), switch to **Facade**, **Schematic** or **PCB layout**. Select a variant or layout to view its stored file. Use the wheel to zoom, drag with the middle button to pan and double-click to fit the drawing.
+Open **View → Functional Block Library**. Select the new entry and choose **Details**. On a [KUA host](../getting-started.md#enable-native-previews), switch to **Facade**, **Schematic** or **PCB layout**. Select a variant or layout to view its stored file. Use the wheel to zoom, drag with the middle button to pan and double-click to fit the drawing.
 
 Review:
 
@@ -47,8 +47,8 @@ The default implementation is the schematic copied from the selected sheet. Open
 1. Open the project that will consume the block.
 2. In Eeschema, choose **Place → Functional Block…**.
 3. Search for the block name or one of its pin, parameter, or implementation names.
-4. Choose **Place block**. In the matching preview-enabled build, KiCad tracks the symbol at your cursor.
-5. Click to commit or press Escape to cancel. With stock IPC placement, use **Move** on the newly selected symbol at sheet center.
+4. Choose **Place block**. In the matching KUA host, KiCad tracks the symbol at your cursor.
+5. Click to commit or press Escape to cancel. With IPC-only placement, use **Move** on the newly selected symbol at sheet center.
 
 The project receives or updates a combined `KBlocks` symbol catalog under `.kicad_blocks/`. The shared library remains in its registered location. The implementation schematic is not copied into the parent project.
 

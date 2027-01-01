@@ -70,7 +70,7 @@ using kua::embedded_python::native_editor;
 
 namespace
 {
-// Only the Eeschema overlay binds this optional table. PCB Editor may
+// Only the Eeschema proxy binds this optional table. PCB Editor may
 // load the same DSO in the same process, with a different host.
 const KUA_HostApi* schematic_host{};
 const KUA_SchematicToolsV1* schematic_tools{};

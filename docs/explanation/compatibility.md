@@ -10,18 +10,18 @@ This page separates the product's current test evidence from targets that the in
 | Operating system | Linux |
 | CPU architecture | x86_64 |
 | Python | CPython 3.12 |
-| GUI dependencies | C++/wxWidgets matching KiCad, the KUA proxy and the native extension. GAL previews and exact Symbol Editor loading require the [source overlay](../getting-started.md#enable-native-previews). |
+| GUI dependencies | C++/wxWidgets matching KiCad, the KUA proxy and the native extension. GAL previews and exact Symbol Editor loading require the [KUA host](../getting-started.md#enable-native-previews). |
 | KiCad interfaces | KUA in Eeschema and PCB Editor, schematic and PCB IPC, KiCad CLI |
 
 ## Runtime dependency portability
 
-KiCad supplies wxWidgets. The embedded Python environment uses platformdirs and lark. The one-shot worker needs the pinned kicad-python wheel for the target interpreter. Published wheel markers cover Linux x86_64 on CPython 3.12, 3.13 and 3.14. The full stock IPC tests run on 3.12. The other interpreters check dependency imports.
+KiCad supplies wxWidgets. The embedded Python environment uses platformdirs and lark. The one-shot worker needs the pinned kicad-python wheel for the target interpreter. Published wheel markers cover Linux x86_64 on CPython 3.12, 3.13 and 3.14. The full stock IPC tests run on 3.12. All three interpreters check dependency imports. The live GAL and Symbol Editor test also runs the native extension with CPython 3.13 on the packaged Ubuntu 26.04 nightly at KiCad revision `984d9ebb91`.
 
 ## KiCad API boundary
 
-The KUA proxy and overlay must match the editor build. The overlay supplies GAL previews, exact Symbol Editor loading, library preferences integration, the Symbol Properties tab, point selection and interactive schematic placement. The build instruments a generated copy of the pinned Symbol Properties constructor to obtain the edited UUID. It leaves the original source tree unchanged.
+The KUA proxies provide GAL previews, exact Symbol Editor loading, library preferences integration, the Symbol Properties tab, point selection and interactive schematic placement. The Eeschema adapter reads the symbol bound to the stock dialog when it opens. The packaged KiCad editors remain responsible for the document and tool state.
 
-The browser and Properties panel remain available on a stock KIFACE with a matching proxy. The browser reports unavailable previews. Placement through stock IPC selects the inserted symbol at sheet center for Move. Use **Create with generated facade** for new blocks in this setup. Project pin geometry remains editable through **Manage → Facade pin table…**.
+The developer-only core proxy lacks these native services. With that reduced host, use **Create with generated facade** for new blocks and **Manage → Facade pin table…** for coordinates. The normal proxy build includes native services.
 
 ## Native file chooser evidence boundary
 
