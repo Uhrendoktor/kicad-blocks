@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugin" / "kicad-blocks"
+PLUGIN = ROOT / "native"
 sys.path.insert(0, str(PLUGIN))
 
 from kicad_blocks import instance as properties

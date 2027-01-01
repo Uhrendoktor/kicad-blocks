@@ -25,7 +25,7 @@ foreach(module IN LISTS domain_files)
     if(NOT module MATCHES "^[a-z_]+[.]py$")
         message(FATAL_ERROR "Invalid Blocks module name: ${module}")
     endif()
-    configure_file("../plugin/kicad-blocks/kicad_blocks/${module}" "${domain_dir}/${module}" COPYONLY)
+    configure_file("kicad_blocks/${module}" "${domain_dir}/${module}" COPYONLY)
 endforeach()
 
 # KUA loads one module. Only IPC calls need a separate process, because

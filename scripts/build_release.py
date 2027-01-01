@@ -15,7 +15,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE_RELATIVE = Path("plugin") / "kicad-blocks"
+PACKAGE_RELATIVE = Path("native")
 TOP_LEVEL_FILES = ("README.md", "CHANGELOG.md", "VERSION", "LICENSE")
 NATIVE_FILES = (
     "docs/getting-started.md",
@@ -44,9 +44,9 @@ NATIVE_FILES = (
     "native/tests/live_capture.cpp",
     "native/tests/live_capture.py",
     "native/tests/live_capture.sh",
-    "plugin/kicad-blocks/kicad-python.lock",
-    "plugin/kicad-blocks/requirements.txt",
-    "plugin/kicad-blocks/kicad_blocks/__init__.py",
+    "native/kicad-python.lock",
+    "native/requirements.txt",
+    "native/kicad_blocks/__init__.py",
 )
 
 
@@ -118,9 +118,8 @@ def build_release_package(
     pin = re.search(r"\bGIT_TAG\s+([0-9a-f]{40})\b", cmake)
     if not pin:
         raise ValueError("The native build must pin the KUA SDK by commit.")
-    plugin_root = root / PACKAGE_RELATIVE
     expected_tag = f"kicad-python-{lock[:8]}"
-    requirements = (plugin_root / "requirements.txt").read_text(encoding="utf-8")
+    requirements = (native / "requirements.txt").read_text(encoding="utf-8")
     expected_wheels = [
         (
             f"https://github.com/Uhrendoktor/kicad-blocks/releases/download/{expected_tag}/"

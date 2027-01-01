@@ -11,7 +11,7 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugin" / "kicad-blocks"
+PLUGIN = ROOT / "native"
 sys.path.insert(0, str(PLUGIN))
 
 from kicad_blocks.pcb_placement import (

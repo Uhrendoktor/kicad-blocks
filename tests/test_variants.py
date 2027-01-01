@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugin" / "kicad-blocks"
+PLUGIN = ROOT / "native"
 sys.path.insert(0, str(PLUGIN))
 
 from kicad_blocks.editor_actions import _resolve_variant_text

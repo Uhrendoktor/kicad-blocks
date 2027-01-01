@@ -13,7 +13,7 @@ def load_catalog():
     kinds = json.loads(CATALOG.read_text(encoding="utf-8"))
     bindings = (ROOT / "native/browser.cpp").read_text(encoding="utf-8")
     rows = []
-    for path in [ROOT / "native/extension.py", ROOT / "plugin/kicad-blocks/kicad_blocks/properties.py"]:
+    for path in [ROOT / "native/extension.py", ROOT / "native/kicad_blocks/properties.py"]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for function in ast.walk(tree):
             if not isinstance(function, ast.FunctionDef):

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-PLUGIN = Path(__file__).resolve().parents[1] / "plugin" / "kicad-blocks"
+PLUGIN = Path(__file__).resolve().parents[1] / "native"
 sys.path.insert(0, str(PLUGIN))
 
 from kicad_blocks.extraction import extract_hierarchical_pins

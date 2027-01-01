@@ -11,7 +11,7 @@ Enable the KiCad API in **Preferences → Plugins** in each editor you use. Save
 | [KUA manifest](../native/kua-plugin.toml) and [browser.cpp](../native/browser.cpp) | KUA loads one Blocks shared library into the editor | Owns the **Blocks** menu, dockable wxWidgets browser, native dialogs, file choosers and the editor-owned Properties child panel. |
 | [extension.py](../native/extension.py) | KUA imports this single Python entry for the editor | Handles editor lifecycle, selection snapshots, catalog/domain operations and commands inside the plugin's managed Python subinterpreter. |
 | [ipc_worker.py](../native/ipc_worker.py) | KUA starts a private one-shot worker only for document operations that must run outside the editor GUI thread | Reopens the supported KiCad IPC client, revalidates copied document/sheet/selection identity and returns bounded structured results. It owns **no UI**, and is not a second plugin or socket bridge. |
-| [Python domain package](../plugin/kicad-blocks/kicad_blocks/__init__.py) | Imported by the native extension and worker | Keeps block repositories, manifests, variants, profiles, typed parameters, revisions, publishing, synchronization, validation and PCB policy in Python. |
+| [Python domain package](../native/kicad_blocks/__init__.py) | Imported by the native extension and worker | Keeps block repositories, manifests, variants, profiles, typed parameters, revisions, publishing, synchronization, validation and PCB policy in Python. |
 
 Choose **Place → Functional Block…** or **View → Functional Block Library**. If the editor lacks these commands, choose **Blocks → Browse and place blocks**. A floating browser opens with registered libraries on the left. Expand a folder and select a block. Switch between **Facade**, **Schematic**, **PCB** and **Details** on the right. The schematic and PCB tabs have their own source selectors. Use **Ctrl+F** to filter by name, pin or parameter. Double-click a block or press Enter to place it. The browser can also dock to the editor.
 
@@ -79,7 +79,7 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install uv==0.13.15 pybind11==3.1.0
 # Install the pinned IPC bindings in the worker interpreter on Linux x86_64.
-python -m pip install -r plugin/kicad-blocks/requirements.txt
+python -m pip install -r native/requirements.txt
 export KICAD_BLOCKS_PYTHON="$VIRTUAL_ENV/bin/python"
 cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release \
   -DKUA_WX_BUILD_CONFIG="$KUA_WX_BUILD_CONFIG" -DPython3_EXECUTABLE="$(command -v python)"

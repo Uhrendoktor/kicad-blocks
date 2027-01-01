@@ -21,6 +21,8 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 
 ### Changed
 
+- Consolidate the extension and its worker under `native/`. Install the Python worker requirements from `native/requirements.txt`. Existing projects and block libraries need no migration.
+
 - Keep the block description and counts visible across preview tabs. Search full details by section, field or value.
 - Use the Scintilla editor for automatic TOML suggestions, key help and errors under the affected lines.
 - Rotate imported layouts in quarter turns. Expand **Exact coordinates** for a custom anchor or angle.

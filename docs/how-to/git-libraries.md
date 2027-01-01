@@ -113,7 +113,7 @@ Git snapshots live under `.cache/kicad-blocks/<commit>/<package>`. If a lockfile
 
 ## Command line
 
-From the repository's `plugin/kicad-blocks` folder, use the project's Python environment. The command line installs and inspects files without changing KiCad's library preferences.
+From the repository's `native` folder, use the project's Python environment. The command line installs and inspects files without changing KiCad's library preferences.
 
 ```sh
 python -m kicad_blocks.package_manager init /path/to/existing-library --version 1.0.0

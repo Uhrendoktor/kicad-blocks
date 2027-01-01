@@ -13,7 +13,7 @@ from unittest.mock import Mock
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "plugin/kicad-blocks"))
+sys.path.insert(0, str(ROOT / "native"))
 
 from kicad_blocks import editor_actions
 from kicad_blocks.model import parse_pins
