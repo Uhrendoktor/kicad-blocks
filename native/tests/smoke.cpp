@@ -252,14 +252,14 @@ class DialogCapture final : public wxTimer
         capture_window(dialog, suffix);
         if (suffix == "-parameters") {
             auto* search = wxDynamicCast(find("kicad.blocks.manager.search"), wxSearchCtrl);
-            auto* detail = wxDynamicCast(find("kicad.blocks.manager.detail"), wxTextCtrl);
+            auto* detail = wxDynamicCast(find("kicad.blocks.manager.detail"), wxStaticText);
             auto* edit = find("kicad.blocks.manager.edit");
             check(search && detail, "Missing manager filter or detail");
             search->SetValue("missing");
             check(!edit->IsEnabled(), "Filtered-out parameter is still editable");
             search->SetValue("boolean");
-            check(edit->IsEnabled() && detail->GetValue().Contains("ENABLE") &&
-                      !detail->GetValue().Contains("OUTPUT_VOLTAGE"),
+            check(edit->IsEnabled() && detail->GetLabelText().Contains("ENABLE") &&
+                      !detail->GetLabelText().Contains("OUTPUT_VOLTAGE"),
                   "Filtering changed the selected parameter identity");
         }
         seen = true;
@@ -901,6 +901,20 @@ void probe(const char* path)
     findKey.SetControlDown(true);
     findKey.SetEventObject(records);
     check(panel->ProcessWindowEvent(findKey), "Find shortcut was not handled");
+    auto* filter = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.filter-libraries", panel), wxSearchCtrl);
+    auto* libraries = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.roots", panel), wxListBox);
+    auto* names = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.names", panel), wxListBox);
+    auto* ports = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.ports", panel), wxStaticText);
+    check(filter && libraries && names && names->GetCount() == 2 && names->IsShownOnScreen() &&
+          ports && ports->IsShownOnScreen() && ports->GetLabelText().Contains("VIN"),
+          "Missing columns or persistent port summary");
+    filter->SetValue("signals");
+    wxYield();
+    check(names->GetCount() == 1 && names->GetStringSelection() == "Signal Driver", "Library filter failed");
+    filter->Clear();
+    choose("kicad.blocks.view", 1);
+    wxYield();
+    check(records->IsShownOnScreen() && !names->IsShownOnScreen(), "Could not switch to the tree");
     search->SetValue("signal");
     wxYield();
     check(count->GetLabel() == "1 block", "Filtered result count is stale");
@@ -1133,7 +1147,9 @@ void probe(const char* path)
                 check(description && description->GetScreenRect().GetBottom() <=
                           description->GetParent()->GetScreenRect().GetBottom(), "Clipped description field");
             } else if (view == "-board-form") {
-                check(find("layout") && find("angle") && find("net-2"), "Board form lost a port");
+                auto* net = wxDynamicCast(find("net-2"), wxComboBox);
+                check(find("layout") && find("angle") && net && net->GetCount() == 3 && net->IsEditable(),
+                      "Board form lost its editable net choices");
                 capture_window(current, view);
                 auto* rotate = find("kicad.blocks.board.rotate");
                 auto* angle = wxDynamicCast(find("angle"), wxTextCtrl);
@@ -1157,6 +1173,22 @@ void probe(const char* path)
                                      view == "-profile-form" ? "param-ENABLE" : "default"), "Incomplete edit form");
             }
             capture_window(current, view);
+            if (view == "-pin-form") {
+                auto* position = find("kicad.blocks.pin-position");
+                auto* x = wxDynamicCast(find("x"), wxTextCtrl);
+                auto* angle = wxDynamicCast(find("angle"), wxTextCtrl);
+                check(position && x && angle && !x->IsShown(), "Expected an interactive pin diagram");
+                double before = 0, after = 0;
+                check(x->GetValue().ToCDouble(&before), "Missing initial pin coordinate");
+                wxKeyEvent nudge(wxEVT_CHAR_HOOK);
+                nudge.m_keyCode = WXK_RIGHT;
+                position->ProcessWindowEvent(nudge);
+                check(x->GetValue().ToCDouble(&after) && std::abs(after - before - 1.27) < 0.001,
+                      "Pin did not move one grid step");
+                nudge.m_keyCode = 'R';
+                position->ProcessWindowEvent(nudge);
+                check(angle->GetValue() == "90", "Pin did not rotate");
+            }
             seen = true;
             current->EndModal(wxID_CANCEL);
         }
@@ -1247,10 +1279,11 @@ void probe(const char* path)
     auto* actions = static_cast<blocks_ui::ActionMenu*>(find("kicad.blocks.actions"));
     check(actions && actions->items().FindItem("Open implementation") != wxNOT_FOUND &&
               actions->items().FindItem("Refresh") != wxNOT_FOUND, "Missing instance actions");
-    auto* source = wxDynamicCast(find("kicad.blocks.instance.source"), wxTextCtrl);
-    check(source && !source->IsEditable() && source->GetValue().Contains("X1") &&
-              source->GetValue().Contains("OUTPUT_VOLTAGE") && source->GetValue().Contains("Revision") &&
-              source->GetValue().Contains("PCB layouts"), "Incomplete instance details");
+    auto* source = wxDynamicCast(find("kicad.blocks.instance.source"), wxPropertyGrid);
+    check(source && source->GetPropertyByLabel("OUTPUT_VOLTAGE") && source->GetPropertyByLabel("Revision") &&
+              source->GetPropertyByLabel("PCB layouts") && source->GetPropertyByLabel("1   VIN") &&
+              source->GetPropertyByLabel("1   VIN")->HasFlag(wxPG_PROP_READONLY),
+          "Incomplete or editable source properties");
     check(actions->items().FindItem("Reset parameters to defaults") != wxNOT_FOUND,
           "Missing parameter reset");
     const int edit_symbol = actions->items().FindItem("Edit facade in Symbol Editor");
@@ -1287,6 +1320,16 @@ void probe(const char* path)
         auto* floating = wxGetTopLevelParent(panel);
         floating->Raise();
         wxYield();
+        auto* create = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.create", panel), wxButton);
+        check(create && create->GetSize().x >= create->GetTextExtent(create->GetLabelText()).x + panel->FromDIP(52)
+              && create->GetScreenRect().GetRight() < place->GetScreenRect().GetLeft(), "Create action clipped");
+        capture_window(panel, "-tree");
+        choose("kicad.blocks.view", 0);
+        wxYield();
+        wxMilliSleep(150);
+        wxYield();
+        check(names->IsShownOnScreen() && libraries->IsShownOnScreen() && !records->IsShownOnScreen(),
+              "Could not restore the browser columns");
         capture_window(panel, "");
         floating->Lower();
         frame->Raise();

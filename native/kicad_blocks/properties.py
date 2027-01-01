@@ -130,36 +130,43 @@ class Inspector:
         if model["parameters"]:
             actions.insert(0, ("defaults", "Reset parameters to defaults"))
         path, block_id, revision, _ = model["identity"]
-        lines = [f"Version {model['version']} · {revision[:12]}", path, model["implementation"]]
+        sections = [("Block", [("Version", str(model["version"])), ("Implementation", model["implementation"])])]
         if model["pins"]:
-            lines.append("\nPins")
-            lines.extend(f"{p['number']} · {p['name']} · {p['electrical_type']}" for p in model["pins"])
+            sections.append(("Pins", [
+                (f"{p['number']}   {p['name']}", p["electrical_type"].replace("_", " ").title())
+                for p in model["pins"]
+            ]))
         if model["parameters"]:
-            lines.append("\nParameters")
-            for item in model["parameters"]:
-                key = item["name"]
-                applied = model["values"].get(parameter_field_name(key), "")
-                lines.append(f"{key} ({item['type']}) · {applied} · Default {item['default']}")
-                if item.get("description"):
-                    lines.append(item["description"])
+            sections.append(("Applied parameters", [
+                (item["name"], str(model["values"].get(parameter_field_name(item["name"]), "")))
+                for item in model["parameters"]
+            ]))
+            sections.append(("Defaults", [
+                (f"{item['name']} ({item['type']})", str(item["default"])) for item in model["parameters"]
+            ]))
+            descriptions = [(item["name"], item["description"]) for item in model["parameters"]
+                            if item.get("description")]
+            if descriptions:
+                sections.append(("Descriptions", descriptions))
         if model["layouts"]:
-            lines.append("\nPCB layouts")
-            for item in model["layouts"]:
-                active = item.get("id") == model["values"].get(LAYOUT)
-                lines.append(f"{item.get('name') or item.get('id')} · {item['file']}" + (" (applied)" if active else ""))
-        if model["profiles"]:
-            lines.append("\nProfiles")
-            for profile in model["profiles"]:
-                overrides = ", ".join(f"{key} = {value}" for key, value in profile.get("parameters", {}).items())
-                lines.append(" · ".join(filter(None, [
-                    profile["name"], profile.get("variant"), profile.get("layout"), overrides,
-                ])))
-        lines.extend(["\nSource", model["source"], f"Block ID · {block_id}", f"Revision · {revision}"])
+            sections.append(("PCB layouts", [
+                ((item.get("name") or item["id"]) + (" (applied)" if item.get("id") == model["values"].get(LAYOUT)
+                                                     else ""), item["file"])
+                for item in model["layouts"]
+            ]))
+        for profile in model["profiles"]:
+            rows = [("Implementation", profile.get("variant") or model["default"] or "Base")]
+            if profile.get("layout"):
+                rows.append(("PCB layout", profile["layout"]))
+            rows.extend((key, str(value)) for key, value in profile.get("parameters", {}).items())
+            sections.append((f"Profile · {profile['name']}", rows))
+        sections.append(("Source", [("Folder", path), ("Source", model["source"]),
+                                    ("Block ID", block_id), ("Revision", revision)]))
         # Keep the grid compact. The full title, filename and revision are selectable in Source and pins.
         reference = model["title"].partition(" · ")[0]
         implementation = model["values"].get(VARIANT) or model["default"] or "Base"
         self.summary = [f"{reference} · {scope}", f"Version {model['version']} · {revision[:8]}", implementation]
-        self.ui.render(title, list(_fields(model)), values, lines, actions, self.summary,
+        self.ui.render(title, list(_fields(model)), values, sections, actions, self.summary,
                        not model["missing"] and not conflict)
         self.ui.visible(True, self.focus)
         self.focus = False
@@ -173,7 +180,7 @@ class Inspector:
     def _render_unavailable(self, message):
         """Clear stale controls when the live library no longer has a usable schema."""
         self.model = {"unavailable": True}
-        self.ui.render("Block unavailable", [], {}, [message], [], [], False)
+        self.ui.render("Block unavailable", [], {}, [], [], [], False)
         self.ui.visible(True, False)
         self.ui.state(message, False, False)
 

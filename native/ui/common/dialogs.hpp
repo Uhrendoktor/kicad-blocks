@@ -2,6 +2,7 @@
 
 // Dialogs stay parented to the invoking editor. Python sees only stable
 // field keys and copied values, including the IDs behind choice labels.
+#include "field_strip.hpp"
 #include <cmath>
 #include <wx/checkbox.h>
 #include <wx/gauge.h>
@@ -92,10 +93,7 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
         else
             event.Skip();
     });
-    auto* detail = new wxTextCtrl(&dialog, wxID_ANY, {}, wxDefaultPosition,
-                                  dialog.FromDIP(wxSize(100, 76)), wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP | wxTE_RICH2);
-    detail->SetName("kicad.blocks.manager.detail");
-    detail->SetMargins(dialog.FromDIP(8), dialog.FromDIP(6));
+    auto* detail = new FieldStrip(&dialog, columns, actions.empty() ? static_cast<int>(columns.size() - 1) : 0);
     body->Add(detail, 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
     auto* tools = new wxWrapSizer(wxHORIZONTAL);
     std::vector<wxButton*> buttons;
@@ -129,35 +127,7 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
             buttons[i]->Enable(std::find(allowed.begin(), allowed.end(), -1) != allowed.end() ||
                                std::find(allowed.begin(), allowed.end(), selected) != allowed.end());
         }
-        wxString description;
-        if (selected == wxNOT_FOUND) {
-            if (rows.empty())
-                description = "No entries yet.";
-            else if (!list->GetItemCount())
-                description = "No matching rows. Clear the filter to show all entries.";
-            else
-                description = "Select a row to see its details.";
-        } else if (actions.empty()) {
-            description = wxString::FromUTF8(rows[selected].back());
-        } else {
-            description = wxString::FromUTF8(rows[selected].front());
-            for (size_t i = 1; i < columns.size(); ++i) {
-                const auto& cell = rows[selected][i];
-                if (cell.empty())
-                    continue;
-                if (columns[i] == "Folder" || columns[i] == "Description" || cell.size() > 60)
-                    description += "\n" + wxString::FromUTF8(cell);
-                else
-                    description += wxString::FromUTF8("   ·   " + columns[i] + " " + cell);
-            }
-        }
-        detail->ChangeValue(description);
-        if (selected != wxNOT_FOUND && !actions.empty()) {
-            wxTextAttr style;
-            style.SetFontWeight(wxFONTWEIGHT_BOLD);
-            detail->SetStyle(0, wxString::FromUTF8(rows[selected].front()).size(), style);
-        }
-        detail->ShowPosition(0);
+        detail->select(selected == wxNOT_FOUND ? Strings{} : rows[selected]);
     };
     list->Bind(wxEVT_LIST_ITEM_SELECTED, [&](wxListEvent&) { refresh(); });
     list->Bind(wxEVT_LIST_ITEM_DESELECTED, [&](wxListEvent&) { refresh(); });
@@ -219,7 +189,7 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
 
 std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const std::string& intro,
                                 const std::vector<Field>& fields, const Values& initial,
-                                const std::string& accept)
+                                const std::string& accept, const PinContext& pins)
 {
     if (!owner || owner->IsBeingDeleted())
         return {};
@@ -241,14 +211,15 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
     std::map<std::string, std::function<std::string()>> read;
     wxBoxSizer* parameter = nullptr;
     const bool board = initial.count("layout") && initial.count("angle");
-    auto* precision = board ? new wxFlexGridSizer(2, gap, gap) : nullptr;
+    const bool pin = !pins.empty();
+    auto* precision = (board || pin) ? new wxFlexGridSizer(2, gap, gap) : nullptr;
     if (precision)
         precision->AddGrowableCol(1);
     for (const auto& [key, label, tip, options] : fields) {
         auto* name = new wxStaticText(scroll, wxID_ANY, wxEmptyString);
         name->SetLabelText(wxString::FromUTF8(label));
         name->Wrap(dialog.FromDIP(178));
-        const bool position = board && (key == "x" || key == "y" || key == "angle");
+        const bool position = precision && (key == "x" || key == "y" || key == "angle" || key == "length");
         auto* target = position ? precision : grid;
         const bool compact = parameter && key == "type";
         if (!compact)
@@ -256,7 +227,13 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
         auto it = initial.find(key);
         const auto value = it == initial.end() ? std::string{} : it->second;
         wxWindow* control;
-        if (options.empty()) {
+        if (board && key.rfind("net-", 0) == 0) {
+            auto* combo = new wxComboBox(scroll, wxID_ANY, wxString::FromUTF8(value));
+            for (const auto& option : options)
+                combo->Append(wxString::FromUTF8(option.second));
+            read[key] = [combo] { return combo->GetValue().ToStdString(wxConvUTF8); };
+            control = combo;
+        } else if (options.empty()) {
             auto* text = new wxTextCtrl(scroll, wxID_ANY, wxString::FromUTF8(value));
             if (key.rfind("param-", 0) == 0)
                 text->SetHint(wxString::FromUTF8(tip));
@@ -295,11 +272,20 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
     if (precision) {
         auto* transform = new wxBoxSizer(wxHORIZONTAL);
         auto* angle = wxDynamicCast(wxWindow::FindWindowByName("angle", scroll), wxTextCtrl);
+        if (pin) {
+            auto field = [scroll](const char* name) {
+                return wxDynamicCast(wxWindow::FindWindowByName(name, scroll), wxTextCtrl);
+            };
+            auto* placement = new PinPlacement(scroll, pins, field("x"), field("y"), angle, field("length"));
+            contents->Add(placement, 1, wxEXPAND | wxBOTTOM, gap);
+        }
         auto* rotate = new wxButton(scroll, wxID_ANY, wxString::FromUTF8("↶  Rotate 90°"));
         auto* direction = new wxStaticText(scroll, wxID_ANY, wxString::FromUTF8("→  0°"));
         auto* advanced = new wxCheckBox(scroll, wxID_ANY, "Exact coordinates");
-        rotate->SetName("kicad.blocks.board.rotate");
-        advanced->SetName("kicad.blocks.board.precision");
+        if (pin)
+            direction->SetLabelText(wxString::FromUTF8("Pin  ") + angle->GetValue() + wxString::FromUTF8("°"));
+        rotate->SetName(pin ? "kicad.blocks.pin.rotate" : "kicad.blocks.board.rotate");
+        advanced->SetName(pin ? "kicad.blocks.pin.precision" : "kicad.blocks.board.precision");
         transform->Add(rotate, 0, wxALIGN_CENTER_VERTICAL);
         transform->Add(direction, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
         transform->AddStretchSpacer();
@@ -314,13 +300,13 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
         });
         rotate->Bind(wxEVT_BUTTON, [angle](wxCommandEvent&) {
             double value = 0;
-            if (angle->GetValue().ToDouble(&value))
-                angle->SetValue(wxString::Format("%g", std::fmod(value + 90, 360)));
+            if (angle->GetValue().ToCDouble(&value))
+                angle->SetValue(wxString::FromCDouble(std::fmod(value + 90, 360)));
         });
         angle->Bind(wxEVT_TEXT, [angle, direction, scroll](wxCommandEvent&) {
             double value = 0;
             wxString label;
-            if (angle->GetValue().ToDouble(&value)) {
+            if (angle->GetValue().ToCDouble(&value)) {
                 const char* arrow = value == 0 ? "→ " : value == 90 ? "↑ " :
                                     value == 180 ? "← " : value == 270 ? "↓ " : "";
                 label = wxString::FromUTF8(arrow) + angle->GetValue() + wxString::FromUTF8("°");
@@ -350,6 +336,8 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
     });
     if (!fields.empty()) {
         auto* first = wxWindow::FindWindowByName(wxString::FromUTF8(std::get<0>(fields.front())), scroll);
+        if (pin)
+            first = wxWindow::FindWindowByName("kicad.blocks.pin-position", scroll);
         if (first) {
             first->SetFocus();
             if (auto* entry = wxDynamicCast(first, wxTextCtrl))
@@ -397,19 +385,11 @@ bool review_changes(wxWindow* owner, const std::string& title, const std::string
     }
     fit_columns(*changes, columns);
     body->Add(changes, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
-    auto* detail = new wxTextCtrl(&dialog, wxID_ANY, {}, wxDefaultPosition, dialog.FromDIP(wxSize(-1, 62)),
-                                  wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP);
-    detail->SetMargins(gap, gap / 2);
+    auto* detail = new FieldStrip(&dialog, columns, static_cast<int>(columns.size() - 1));
     body->Add(detail, 0, wxEXPAND | wxALL, gap);
-    changes->Bind(wxEVT_LIST_ITEM_SELECTED, [columns, changes, detail](wxListEvent& event) {
-        wxString value;
-        for (size_t i = 0; i < columns.size(); ++i) {
-            if (i)
-                value += wxString::FromUTF8("   ·   ");
-            value += wxString::FromUTF8(columns[i]) + " " + changes->GetItemText(event.GetIndex(), i);
-        }
-        detail->ChangeValue(value);
-        detail->ShowPosition(0);
+    changes->Bind(wxEVT_LIST_ITEM_SELECTED, [&rows, detail](wxListEvent& event) {
+        if (event.GetIndex() >= 0 && static_cast<size_t>(event.GetIndex()) < rows.size())
+            detail->select(rows[event.GetIndex()]);
     });
     changes->SetItemState(0, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
     dialog.SetMinSize(dialog.FromDIP(wxSize(460, 315)));

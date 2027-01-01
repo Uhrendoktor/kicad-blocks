@@ -4,6 +4,7 @@
 
 #include <wx/combobox.h>
 #include <wx/notebook.h>
+#include <wx/propgrid/propgrid.h>
 #include <wx/scrolwin.h>
 #include <wx/stattext.h>
 #include <wx/wrapsizer.h>
@@ -12,6 +13,7 @@ namespace
 {
 using Values = std::map<std::string, std::string>;
 using Choices = std::vector<std::pair<std::string, std::string>>;
+using DetailGroup = std::pair<std::string, Choices>;
 // Field key, accessible label, hint and (stable value, display label) pairs.
 using Field = std::tuple<std::string, std::string, std::string, Choices>;
 
@@ -58,23 +60,9 @@ class InstancePanel final : public wxPanel
     Send send;
     wxNotebook* book;
     wxScrolledWindow* form;
-    wxTextCtrl* details;
+    wxPropertyGrid* details;
     wxString reference;
-    wxString information;
     blocks_ui::ActionMenu* commands;
-    std::vector<std::pair<long, long>> sections;
-    void show_information(const wxString& prefix = {})
-    {
-        const auto text = prefix + information;
-        if (details->GetValue() == text)
-            return;
-        details->ChangeValue(text);
-        wxTextAttr bold;
-        bold.SetFontWeight(wxFONTWEIGHT_BOLD);
-        for (auto [start, end] : sections)
-            details->SetStyle(start + prefix.size(), end + prefix.size(), bold);
-        details->ShowPosition(0);
-    }
     Strings clean_actions;
     wxStaticText* status;
     wxButton* apply;
@@ -111,10 +99,9 @@ class InstancePanel final : public wxPanel
         auto* body = new wxBoxSizer(wxVERTICAL);
         book = new wxNotebook(this, wxID_ANY);
         form = page("Block");
-        details = new wxTextCtrl(book, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                                 wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP | wxTE_RICH2);
+        details = new wxPropertyGrid(book, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                     wxPG_DEFAULT_STYLE | wxPG_SPLITTER_AUTO_CENTER | wxPG_TOOLTIPS);
         details->SetName("kicad.blocks.instance.source");
-        details->SetMargins(FromDIP(6), FromDIP(4));
         book->AddPage(details, "Source and pins");
         body->Add(book, 1, wxEXPAND);
         status = new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
@@ -141,7 +128,6 @@ class InstancePanel final : public wxPanel
         if (!reference.empty())
             label += " " + reference;
         book->SetPageText(0, label);
-        show_information(message.empty() ? wxString{} : wxString::FromUTF8(message) + "\n\n");
         form->Enable(!busy && writable);
         apply->Enable(!busy && dirty && writable);
         revert->Enable(!busy && dirty);
@@ -153,7 +139,7 @@ class InstancePanel final : public wxPanel
     }
 
     void render(const std::string& title, const std::vector<Field>& fields, const Values& values,
-                const Strings& info, const Choices& actions, const Strings& summary, bool editable)
+                const std::vector<DetailGroup>& info, const Choices& actions, const Strings& summary, bool editable)
     {
         filling = true;
         writable = editable;
@@ -232,15 +218,22 @@ class InstancePanel final : public wxPanel
                 clean_actions.push_back(key);
             }
         }
-        information = wxString::FromUTF8(title);
-        sections = {{0, static_cast<long>(information.size())}};
-        for (const auto& line : info) {
-            auto start = static_cast<long>(information.size());
-            information += "\n" + wxString::FromUTF8(line);
-            if (!line.empty() && line.front() == '\n')
-                sections.emplace_back(start + 2, information.size());
+        wxWindowUpdateLocker lock(details);
+        details->Clear();
+        int id = 0;
+        for (const auto& [section, entries] : info) {
+            const auto group = section == "Block" ? title : section;
+            auto* category = details->Append(new wxPropertyCategory(wxString::FromUTF8(group),
+                                                                     wxString::Format("section%d", ++id)));
+            for (const auto& [name, value] : entries) {
+                auto* prop = details->AppendIn(category, new wxStringProperty(
+                    wxString::FromUTF8(name), wxString::Format("field%d", ++id), wxString::FromUTF8(value)));
+                details->SetPropertyReadOnly(prop);
+            }
+            if (section == "Source" || section == "Defaults" || section == "Descriptions" ||
+                section.rfind("Profile ", 0) == 0)
+                details->Collapse(category);
         }
-        show_information();
         form->Layout();
         form->FitInside();
         form->Scroll(0, 0);

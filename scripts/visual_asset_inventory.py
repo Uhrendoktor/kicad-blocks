@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 VIEWS = (
-    "", "-source", "-details", "-picker", "-implementations", "-parameters", "-profiles", "-layouts",
+    "", "-tree", "-source", "-details", "-picker", "-implementations", "-parameters", "-profiles", "-layouts",
     "-libraries", "-dependencies", "-toml", "-toml-error", "-diagnostic", "-dependency-form",
     "-create", "-pins", "-pin-form", "-parameter-form", "-profile-form", "-board-form", "-board-review", "-activity",
 )

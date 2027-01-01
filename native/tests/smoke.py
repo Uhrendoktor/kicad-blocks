@@ -32,7 +32,7 @@ from kicad_blocks.repository import create_block
 with tempfile.TemporaryDirectory() as home:
     library = Path(home) / "Power stages"
     board = Path(home) / "Compact.kicad_pcb"
-    board.write_text("(kicad_pcb)")
+    board.write_text('(kicad_pcb (net 0 "") (net 1 "VIN") (net 2 "GND") (net 3 "VOUT"))')
     buck = create_block(
         library, "Buck Converter", parse_pins("VIN:input, GND:passive, VOUT:output"),
         description="Step down a 12 V supply to a regulated 3.3 V rail.",

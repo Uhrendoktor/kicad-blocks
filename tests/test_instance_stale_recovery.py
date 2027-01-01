@@ -216,7 +216,7 @@ def test_inspector_clears_old_schema_when_library_is_unavailable(tmp_path):
     assert inspector.pending is None
     assert key not in inspector.drafts
     assert inspector.model == {"unavailable": True}
-    ui.render.assert_called_with("Block unavailable", [], {}, ["Library changed or unavailable"], [], [], False)
+    ui.render.assert_called_with("Block unavailable", [], {}, [], [], [], False)
     ui.state.assert_called_with("Library changed or unavailable", False, False)
 
     inspector.command("apply", "")
@@ -243,7 +243,7 @@ def test_unavailable_source_stays_in_properties_on_selection(monkeypatch):
     monkeypatch.setattr(properties, "read_symbol", Mock(side_effect=FileNotFoundError("Library moved")))
     inspector.tick(editor)
     ui.error.assert_not_called()
-    ui.render.assert_called_once_with("Block unavailable", [], {}, ["Library moved"], [], [], False)
+    ui.render.assert_called_once_with("Block unavailable", [], {}, [], [], [], False)
     inspector.command("apply", "")
     launch.assert_not_called()
     monkeypatch.setattr(properties, "read_symbol", Mock(return_value=_model("restored")))

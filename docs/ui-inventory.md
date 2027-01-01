@@ -4,7 +4,8 @@ Generated from the screen catalog. See the [gallery](visual-evidence.md) for lig
 
 | Surface | Task | Implementation | Standalone capture |
 | --- | --- | --- | --- |
-| Library browser | Search libraries, expand folders and place a block | [ui/library/browser.hpp](../native/ui/library/browser.hpp) | native-browser |
+| Library browser | Filter library and block columns and place a block | [ui/library/browser.hpp](../native/ui/library/browser.hpp) | native-browser |
+| Library tree | Expand libraries and inspect a block while browsing | [ui/library/navigator.hpp](../native/ui/library/navigator.hpp) | tree |
 | Preview tabs | Inspect a facade, circuit or board and open its native editor | [ui/library/preview.hpp](../native/ui/library/preview.hpp) | — |
 | Block details | Read declarations, pins, profiles, paths and selection | [ui/library/catalog_details.hpp](../native/ui/library/catalog_details.hpp) | details |
 | Block picker | Choose a record from Library tools | [ui/editor.cpp](../native/ui/editor.cpp) | picker |

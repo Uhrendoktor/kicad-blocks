@@ -32,6 +32,9 @@ _records = []
 _visible = []
 _selected = None
 _search_query = ""
+_library_filter = ""
+_library_scope = None
+_displayed_roots = []
 _workers = []
 _package_drafts = {}
 _symbol_edits = {}
@@ -197,9 +200,9 @@ def _preview_sources(record):
 def _catalog_info(record, variants, layouts):
     """Send display rows to the native dock, independent of the canvas selection."""
     if record is None:
-        if _search_query:
-            return "No matching blocks", "Try another name, pin or parameter.", []
-        return "No blocks available", "Choose Manage → Libraries to add a library folder.", []
+        if _search_query or _library_filter:
+            return "No matching blocks", "", []
+        return ("Select a block" if _visible else "No blocks available"), "", []
 
     manifest = record.manifest
     pins = [(pin["name"], pin.get("electrical_type", "passive").replace("_", " ").title())
@@ -351,6 +354,9 @@ def on_editor_reset():
     if _ui is not None:
         _ui.close()
         _ui = None
+    global _library_filter, _library_scope
+    _library_filter, _library_scope = "", None
+    _displayed_roots.clear()
     _records.clear()
     _visible.clear()
     _selected = None
@@ -394,23 +400,28 @@ def _select(record, *, reload=False):
     _selected = record
     _refresh_details(reload=reload)
 
-def _search(query, *, reload=False):
+def _search(query, *, reload=False, reset=False):
     """Filter the current Python record snapshot and keep a valid selection.
 
     The native list contains labels only. This function resolves the selected
     record using its path and stable block ID, or chooses the first visible
     record when the previous selection is filtered out.
     """
-    global _search_query
+    global _search_query, _library_filter, _library_scope
+    if reset:
+        _library_filter, _library_scope = "", None
     _search_query = str(query)
-    _visible[:] = plugin._filter_library_records(_records, _search_query)
-    selected = plugin._preferred_library_selection(_visible, _selected)
-    # Keep distinct registered roots even when folder basenames collide.
     roots = list(dict.fromkeys([*(Path(p).resolve() for p in plugin.configured_library_roots()),
-                                *(r.path.parent.resolve() for r in _visible)]))
-    if _search_query.strip():
-        matched = {r.path.parent.resolve() for r in _visible}
-        roots = [root for root in roots if root in matched]
+                                *(r.path.parent.resolve() for r in _records)]))
+    if _library_filter:
+        roots = [root for root in roots if _library_filter in root.name.casefold()]
+    if _library_scope not in roots:
+        _library_scope = None
+    eligible = {_library_scope} if _library_scope else set(roots)
+    _visible[:] = [r for r in plugin._filter_library_records(_records, _search_query)
+                   if r.path.parent.resolve() in eligible]
+    selected = plugin._preferred_library_selection(_visible, _selected)
+    _displayed_roots[:] = roots
     names = [root.name for root in roots]
     titles = [name if name and names.count(name) == 1 else str(path)
               for path, name in zip(roots, names, strict=True)]
@@ -421,7 +432,8 @@ def _search(query, *, reload=False):
             titles[index] = f"{folder.name} (Git){suffix}"
     _ui.results([r.name for r in _visible], _visible.index(selected) if selected else -1,
                 titles, [roots.index(r.path.parent.resolve()) for r in _visible],
-                [r.manifest.get('description') or '' for r in _visible])
+                [r.manifest.get('description') or '' for r in _visible],
+                roots.index(_library_scope) if _library_scope else -1)
     _select(selected, reload=reload)
 
 
@@ -1079,9 +1091,11 @@ def _manage_facade_geometry():
         numbers = {"x": "X (mm)", "y": "Y (mm)", "angle": "Angle (°)", "length": "Length (mm)"}
         values = _ui.form(
             f"Pin geometry — {row['name']} ({row['number']})",
-            f"Project facade · {symbol_name}",
+            "",
             [(key, label, label, []) for key, label in numbers.items()],
             {key: row[key] for key in numbers}, "Save pin",
+            [(p["number"], p["name"], *(float(p[k]) for k in numbers), p is row)
+             for p in rows if p["unit"] == row["unit"]],
         )
         if values is None:
             continue
@@ -1638,6 +1652,16 @@ def _board_form(rows):
     if not chosen:
         return None
     board = Path(chosen)
+    from kicad_blocks.sexpr import _all, parse_sexpr
+
+    try:
+        # KiCad boards can have numbered or name-only net declarations.
+        nets = {str(node[-1]) for node in _all(parse_sexpr(board.read_text(encoding="utf-8")), "net")
+                if len(node) >= 2 and str(node[-1])}
+    except (OSError, ValueError):
+        # The checked import still validates the file before writing anything.
+        nets = set()
+    net_options = [(name, name) for name in sorted(nets, key=str.casefold)]
     entries = []
     summary = []
     for row in rows:
@@ -1651,7 +1675,7 @@ def _board_form(rows):
         initial = {"layout": str(row["preferred"]) if row["preferred"] is not None else "",
                    "x": "0", "y": "0", "angle": "0"}
         for i, pin in enumerate(row["pins"]):
-            fields.append((f"net-{i}", pin, "Destination board net", []))
+            fields.append((f"net-{i}", pin, "Choose a board net or type a new name", net_options))
             initial[f"net-{i}"] = pin
         entry = _ui.form(
             f"PCB layout · {row['reference']} · {board.name}", "",
@@ -1707,7 +1731,7 @@ def on_command(action, value=""):
     and UI updates stay here; operations that talk back to KiCad are handed to
     the one-shot IPC worker to avoid blocking the editor's GUI/IPC server.
     """
-    global _selected, _layout_manager_target
+    global _selected, _layout_manager_target, _library_scope, _library_filter
     if _ui is None:
         return
     try:
@@ -1748,7 +1772,7 @@ def on_command(action, value=""):
                     raise ValueError("This instance's source library is no longer registered.")
                 _ui.show_browser()
                 _ui.clear_search()
-                _search("")
+                _search("", reset=True)
         elif action in ("draft", "defaults", "apply", "revert", "reread", "review", "open-board") or (_inspector and _inspector.model and action in (
             "open-implementation", "make-local-copy", "synchronize-local-copy", "recursive-bom", "recursive-erc"
         )):
@@ -1772,7 +1796,7 @@ def on_command(action, value=""):
                 _selected = record
                 _ui.show_browser()
                 _ui.clear_search()
-                _search("")
+                _search("", reset=True)
                 on_command("catalog-symbol" if action == "library-symbol" else action.replace("library-", "manage-"))
         elif action == "preview-implementation":
             _open_circuit(_selected, int(value))
@@ -1834,6 +1858,15 @@ def on_command(action, value=""):
         elif action == "refresh":
             _restore_packages()
             _refresh_library_catalog()
+        elif action == "filter-libraries":
+            _library_filter = value.strip().casefold()
+            _search(_search_query)
+        elif action == "scope-library":
+            index = int(value)
+            _library_scope = _displayed_roots[index] if 0 <= index < len(_displayed_roots) else None
+            _search(_search_query)
+        elif action == "tree-view":
+            _search(_search_query, reset=True)
         elif action == "search":
             _search(value)
         elif action == "select":
@@ -2057,7 +2090,7 @@ def _poll_workers():
                 _selected = created
                 _ui.show_browser()
                 _ui.clear_search()
-                _search("", reload=True)
+                _search("", reload=True, reset=True)
                 if isinstance(args[-1], dict) and args[-1].get("edit_facade"):
                     catalog = Path(result["catalog"])
                     name = created.manifest["symbol_name"]

@@ -1775,6 +1775,7 @@ def test_native_board_copy_and_changed_layout(monkeypatch, tmp_path, count):
 def test_native_pcb_review_lists_all_port_mappings_and_supports_cancel(monkeypatch, tmp_path):
     record = _make_native_profile_block(tmp_path)
     browser, _native, ui, _command = _native_profile_browser(monkeypatch, tmp_path, record)
+    (tmp_path / "project.kicad_pcb").write_text('(kicad_pcb (net 0 "") (net 1 "GND") (net "/PWR,A"))')
     ui.file_dialog.return_value = str(tmp_path / "project.kicad_pcb")
     ui.save_board.return_value = str(tmp_path / "output.kicad_pcb")
     ui.form.return_value = {
@@ -1783,6 +1784,7 @@ def test_native_pcb_review_lists_all_port_mappings_and_supports_cancel(monkeypat
     rows = [{"reference": "X1", "layouts": [{"label": "Base"}], "preferred": 0, "pins": ["VIN", "GND"]}]
     ui.review.return_value = False
     assert browser["_board_form"](rows) is None
+    assert ui.form.call_args.args[2][-1][3] == [("/PWR,A", "/PWR,A"), ("GND", "GND")]
     assert ui.review.call_args.args[3] == [
         ["X1", "Base", "3, 2", "90", "VIN", "/PWR,A"],
         ["X1", "Base", "3, 2", "90", "GND", "GND"],
@@ -1938,10 +1940,21 @@ def test_tree_separates_same_named_library_roots(monkeypatch, tmp_path):
     monkeypatch.setattr(plugin, "configured_library_roots", lambda: [record.path.parent, other])
     browser["_records"][:] = [record]
     browser["_search"]("")
-    labels, index, folders, groups, descriptions = ui.results.call_args.args
+    labels, index, folders, groups, descriptions, scope = ui.results.call_args.args
+    assert scope == -1
     assert descriptions == [record.manifest.get('description') or '']
     assert (labels, index, groups) == ([record.name], 0, [0])
     assert folders == [str(record.path.parent), str(other)]
+    browser["on_command"]("scope-library", "1")
+    assert ui.results.call_args.args[0] == []
+    assert ui.results.call_args.args[-1] == 1
+    assert not ui.details.call_args.args[3]
+    browser["on_command"]("tree-view")
+    assert ui.results.call_args.args[0] == labels
+    browser["on_command"]("filter-libraries", "unmatched")
+    assert not ui.results.call_args.args[0] and not ui.results.call_args.args[2]
+    browser["on_command"]("filter-libraries", "")
+    assert ui.results.call_args.args[0] == labels
     browser["on_command"]("select", "-1")
     assert not ui.details.call_args.args[3]
     browser["on_editor_reset"]()
