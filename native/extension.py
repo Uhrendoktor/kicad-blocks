@@ -278,7 +278,7 @@ def _refresh_details(items=None, *, selection_unavailable=False, reload=False):
 def on_canvas_input(event):
     """Open the native Blocks context menu on schematic Shift+right-click.
 
-    Ask the overlay to select the clicked symbol, including KiCad's ambiguity
+    Ask the native host to select the clicked symbol, including KiCad's ambiguity
     menu. Older hosts retain the explicit selection workflow.
     Other events and PCB input continue through KiCad's normal canvas handling.
     """
@@ -949,7 +949,7 @@ def _open_project_symbol(name, catalog, identity):
     digest = _symbol_definition_digest_from_file(catalog, name)
     if not _ui.edit_symbol(plugin.LIBRARY_NICKNAME, name, str(catalog)):
         raise ValueError(
-            "KiCad could not activate the exact project symbol. Check the KUA Eeschema overlay, "
+            "KiCad could not activate the exact project symbol. Check the KUA Eeschema proxy, "
             "the project library table and any unsaved Symbol Editor changes."
         )
     _live_trace(f"Activated project facade {name} from {catalog}")

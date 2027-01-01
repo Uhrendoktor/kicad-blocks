@@ -205,10 +205,10 @@ class Preview final : public wxEvtHandler
             const auto kind = index == 0 ? kua::preview_kind::symbol
                             : index == 1 ? kua::preview_kind::schematic : kua::preview_kind::pcb_layout;
             if (!client.available())
-                return message("This KUA host has no preview API. Install the matching preview-enabled build.");
+                return message("This KUA host has no preview API. Install the matching KUA proxies.");
             auto created = client.create(parent, kind);
             if (created.status == kua::preview_create_status::unsupported)
-                return message("This KiCad module has no GAL preview factory. Build the matching Eeschema and PCB Editor modules with the KUA preview overlay.");
+                return message("GAL previews are unavailable. Install both matching KUA proxies for this KiCad version.");
             if (!created.widget)
                 return message("KiCad could not create the preview. Refresh to retry.");
             page.widget.emplace(std::move(*created.widget));
