@@ -1,9 +1,10 @@
 import os
+import pathlib
 import subprocess
 
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-INSTALLER = os.path.join(ROOT, "scripts", "install_linux.sh")
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+INSTALLER = ROOT / "scripts" / "install_linux.sh"
 
 
 def test_linux_installer_has_valid_bash_syntax() -> None:
