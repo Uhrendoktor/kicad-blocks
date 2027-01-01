@@ -105,3 +105,5 @@ jobs:
           }
           delete_exact_ref "maintenance/prune-verified-merged-refs-20270101" "a2e58c25d62ee0a651e4c9553e05b2543a8a2e81"
           delete_exact_ref "maintenance/prune-verified-merged-refs-v2-20270101" "7c8dfcf9a2ecf8b3245bd796ebc8ed6d228aeeaa"
+          delete_exact_ref "docs/end-user-installation-status" "faeedf36ffdf7e01d8247bf516d3890d5ba263a4"
+          delete_exact_ref "maintenance/prune-verified-merged-refs-v3-20270101" "5ab144376ade097431360d50a9d25245425fbae7"
