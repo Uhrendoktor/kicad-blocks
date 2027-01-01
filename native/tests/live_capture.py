@@ -292,7 +292,7 @@ def main(kua: Path, build: Path, output: Path):
             env = dict(os.environ, KICAD_BLOCKS_LIBRARY=str(library), BLOCKS_LIVE_CAPTURE_DIR=str(requests),
                        BLOCKS_LIVE_ITEM=item, BLOCKS_LIVE_LIBRARY=block.manifest["library_nickname"],
                        BLOCKS_LIVE_NAME=block.manifest["symbol_name"], BLOCKS_LIVE_CATALOG=str(catalog),
-                       BLOCKS_LIVE_KIFACE=str(plugin_dir.parent.parent / "_eeschema.original.kiface"))
+                       BLOCKS_LIVE_KIFACE=str(plugin_dir.parent.parent / "_eeschema.kiface"))
             log = output / "eeschema.log"
             with log.open("wb") as stream:
                 process = subprocess.Popen(
