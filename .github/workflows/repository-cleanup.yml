@@ -86,5 +86,22 @@ jobs:
             git push origin --delete "$branch"
             echo "deleted-merged-ref: $branch"
           }
-          delete_if_merged "docs/refresh-screenshots-2027-01-01" "50d6b10ba19cac47cc5a6a543c42b46d69293b59"
           delete_if_merged "ui/compact-window-actions" "04d6e11064c42e92af3186de1058621f1f2e7ca4"
+          delete_exact_ref() {
+            local branch="$1"
+            local expected_sha="$2"
+            local remote_sha
+            remote_sha="$(git ls-remote --heads origin "refs/heads/$branch" | awk 'NR == 1 {print $1}')"
+            if [[ -z "$remote_sha" ]]; then
+              echo "already-absent: $branch"
+              return
+            fi
+            if [[ "$remote_sha" != "$expected_sha" ]]; then
+              echo "refused-changed-head: $branch expected=$expected_sha actual=$remote_sha"
+              return 1
+            fi
+            git push origin --delete "$branch"
+            echo "deleted-verified-closed-pr-ref: $branch"
+          }
+          delete_exact_ref "maintenance/prune-verified-merged-refs-20270101" "a2e58c25d62ee0a651e4c9553e05b2543a8a2e81"
+          delete_exact_ref "maintenance/prune-verified-merged-refs-v2-20270101" "7c8dfcf9a2ecf8b3245bd796ebc8ed6d228aeeaa"
