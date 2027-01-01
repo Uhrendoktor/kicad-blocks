@@ -1,10 +1,8 @@
-from __future__ import annotations
-
-import pathlib
 import subprocess
+from pathlib import Path
 
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "scripts" / "install_linux.sh"
 
 
