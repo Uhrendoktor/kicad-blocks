@@ -6,6 +6,9 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 
 ### Added
 
+- Double-click a library to edit its package version and local or Git requirements in a native table. Check local conflicts immediately and jump to a marked line in the highlighted TOML editor. Press **Ctrl+Space** for keys and examples.
+- Link a sibling library by name with the short form `power = "1.2"`. Check dependency requirements against Cargo’s own offline resolver in CI.
+
 - Set a library version and Cargo-style dependency requirements in `kicad-blocks.toml`. The library manager displays versions and includes the linked library’s declared version in new path entries.
 - Link local folders and install Git libraries from the native library manager. Declare nested `path` and `git` dependencies in `kicad-blocks.toml`, lock Git commits and restore them on another machine.
 - Draw facades and move pins in KiCad’s Symbol Editor directly from block creation, the library preview, Tools or the symbol context menu. Keep the optional numeric pin table in Manage.
@@ -17,6 +20,8 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 - Create reusable blocks from selected schematic circuit items. Selected net labels become facade pins; hierarchical-sheet and open-sheet creation remain available.
 
 ### Changed
+
+- Open Libraries directly from the floating browser. Search manager tables with **Ctrl+F**, see the number of matches and copy full paths and applied field values.
 
 - Use the original KiCad package with matching compiled KUA proxies for native previews, interactive pin assignments and the Symbol Editor. All KUA extensions share one proxy installation.
 - Place hidden fields below the body of newly generated symbols so block metadata stays clear of the drawing when KiCad displays hidden fields.

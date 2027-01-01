@@ -81,15 +81,44 @@ void capture_window(wxWindow* window, const wxString& suffix)
     check(image.SaveFile(file, wxBITMAP_TYPE_PNG), "Screenshot failed");
 }
 
+// Exercise the real inline validation and accepted draft in the nested editor.
+class DependencyEditProbe final : public wxTimer
+{
+  public:
+    bool accepted = false;
+    void Notify() override
+    {
+        auto* modal = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.dependency.form"), wxDialog);
+        check(modal && modal->IsModal(), "No native dependency edit form");
+        auto* version = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.dependency.version", modal), wxComboBox);
+        auto* error = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.dependency.problem", modal), wxStaticText);
+        auto* ok = modal->FindWindow(wxID_OK);
+        check(version && version->GetValue() == "0.2.0" && error && ok, "Incomplete dependency edit form");
+        auto apply = [&](const char* value) {
+            version->SetValue(value);
+            wxCommandEvent click(wxEVT_BUTTON, wxID_OK);
+            click.SetEventObject(ok);
+            ok->ProcessWindowEvent(click);
+        };
+        capture_window(modal, "-dependency-form");
+        apply("2");
+        check(modal->IsModal() && error->GetLabelText().Contains("does not satisfy"), "Accepted incompatible version");
+        apply("~0.2.0");
+        accepted = modal->GetReturnCode() == wxID_OK;
+    }
+};
+
 // Inspect the actual modal dialog after GTK has laid out and painted it.
 // Close through its button without simulating keyboard or pointer input.
 class DialogCapture final : public wxTimer
 {
   public:
     wxString suffix;
+    bool resized = false;
     bool seen = false;
     void inspect(const wxString& name) {
         suffix = name;
+        resized = false;
         seen = false;
         check(StartOnce(300), "Could not schedule dialog inspection");
     }
@@ -106,15 +135,46 @@ class DialogCapture final : public wxTimer
         }
         auto* owner = suffix == "-details" ? wxGetTopLevelParent(browser_panel) : frame;
         check(dialog && owner && dialog->GetParent() == owner, "Dialog has the wrong owning window");
+        if (std::getenv("BLOCKS_NARROW") && !resized && dialog->GetSize().x > dialog->FromDIP(605)) {
+            resized = true;
+            dialog->SetSize(dialog->FromDIP(595), dialog->GetSize().y);
+            dialog->CentreOnParent();
+            StartOnce(230);
+            return;
+        }
         auto find = [dialog](const char* name) { return wxWindow::FindWindowByName(name, dialog); };
         if (suffix == "-details") {
             auto* text = wxDynamicCast(find("kicad.blocks.details.full"), wxTextCtrl);
             check(text && !text->IsEditable() && text->GetValue().Contains("Block ID") &&
                       text->GetValue().Contains("OUTPUT_VOLTAGE") && text->GetValue().Contains("Current KiCad selection"),
                   "Missing full catalog values");
-        } else if (suffix == "-dependencies") {
+        } else if (suffix == "-dependencies" || suffix == "-toml" || suffix == "-diagnostic" ||
+                   suffix == "-toml-error") {
+            auto* tabs = wxDynamicCast(find("kicad.blocks.library-dependencies.tabs"), wxNotebook);
+            auto* rows = wxDynamicCast(find("kicad.blocks.library-dependencies.rows"), wxListCtrl);
+            auto* status = wxDynamicCast(find("kicad.blocks.library-dependencies.status"), wxStaticText);
+            check(tabs && tabs->GetPageCount() == 3 && rows && status, "Missing dependency views");
             auto* text = wxDynamicCast(find("kicad.blocks.library-dependencies.manifest"), wxTextCtrl);
             auto* link = wxDynamicCast(find("kicad.blocks.library-dependencies.link"), wxButton);
+            if (suffix == "-toml-error") {
+                check(tabs->GetSelection() == 1 && text->GetInsertionPoint() == text->XYToPosition(0, 6),
+                      "Show line missed the invalid dependency");
+                capture_window(dialog, suffix);
+                seen = true;
+                dialog->EndModal(wxID_CANCEL);
+                return;
+            }
+            if (suffix == "-diagnostic") {
+                check(!dialog->FindWindow(wxID_OK)->IsEnabled() && !dialog->FindWindow(wxID_APPLY)->IsEnabled() &&
+                      status->GetLabelText().Contains("does not satisfy"), "No diagnostic for incompatible local version");
+                capture_window(dialog, suffix);
+                auto* locate = find("kicad.blocks.library-dependencies.locate");
+                check(locate && locate->IsShown() && locate->GetLabel().Contains("7"), "Missing dependency location");
+                wxCommandEvent click(wxEVT_BUTTON, locate->GetId());
+                locate->ProcessWindowEvent(click);
+                inspect("-toml-error");
+                return;
+            }
             check(link && link->IsEnabled() && link->GetLabel() == wxString::FromUTF8("Link folder…"),
                   "Missing Link folder action");
             check(text && text->IsEditable() && text->GetValue().Contains("[dependencies]") &&
@@ -123,9 +183,28 @@ class DialogCapture final : public wxTimer
                       text->GetValue().Contains("../support") &&
                       dialog->FindWindow(wxID_APPLY) && dialog->FindWindow(wxID_OK),
                   "Missing path or Git dependency controls");
+            check(rows->GetItemCount() == 2 && rows->GetItemText(0, 0) == "signals" &&
+                  rows->GetItemText(0, 2) == "1.2" && rows->GetItemText(0, 3) == "1.2.0" &&
+                  rows->GetItemText(1, 4) == "Local", "Missing version or source in dependency table");
             capture_window(dialog, suffix);
-            seen = true;
-            dialog->EndModal(wxID_CANCEL);
+            if (suffix == "-dependencies") {
+                auto* edit = find("kicad.blocks.library-dependencies.edit");
+                rows->SetItemState(1, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
+                check(edit && edit->IsEnabled(), "Missing Edit dependency action");
+                DependencyEditProbe probe;
+                probe.StartOnce(300);
+                wxCommandEvent click(wxEVT_BUTTON, edit->GetId());
+                edit->ProcessWindowEvent(click);
+                check(probe.accepted && text->GetValue().Contains("~0.2.0"), "Corrected draft did not reach TOML");
+                tabs->SetSelection(1);
+                inspect("-toml");
+            } else {
+                auto draft = text->GetValue();
+                draft.Replace("0.2.0", "2.0.0");
+                text->SetValue(draft);
+                tabs->SetSelection(0);
+                inspect("-diagnostic");
+            }
             return;
         } else if (suffix == "-picker") {
             auto* rows = wxDynamicCast(find("kicad.blocks.manager.rows"), wxListCtrl);
@@ -540,7 +619,7 @@ void probe(const char* path)
     windows.ui_window_destroy = destroy_window;
     KUA_EditorApi editor{};
     editor.ui_document_get_path = [](uint64_t, char* out, uint32_t n) {
-        return document("/tmp/Power stage.kicad_sch", out, n);
+        return document(std::getenv("BLOCKS_PROJECT"), out, n);
     };
     editor.ui_document_get_identity = [](uint64_t, char* out, uint32_t n) {
         return document("project", out, n);
@@ -584,7 +663,7 @@ void probe(const char* path)
                                               {"KB_PARAM_ENABLE", "true"},
                                               {"KB_PROFILE", applied ? "" : "standard"},
                                               {"KB_LAYOUT", "compact"}};
-        const KUA_SchematicSymbolView symbol{"/tmp/Power stage.kicad_sch", "KBlocks",
+        const KUA_SchematicSymbolView symbol{std::getenv("BLOCKS_PROJECT"), "KBlocks",
                                              std::getenv("BLOCKS_SYMBOL"), "X1", fields, 4};
         return visit(&symbol, context);
     };
@@ -922,6 +1001,12 @@ void probe(const char* path)
     }
     auto* deps = wxWindow::FindWindowByName("kicad.blocks.library-manager.dependencies", library_dialog);
     check(deps && deps->IsEnabled(), "No dependency action for selected library");
+    if (std::getenv("BLOCKS_NARROW")) {
+        library_dialog->SetSize(library_dialog->FromDIP(690), library_dialog->GetSize().y);
+        library_dialog->CentreOnParent();
+        wxYield();
+        wxMilliSleep(100);
+    }
     library_dialog->Update();
     wxYield();
     capture_window(library_dialog, "-libraries");
@@ -962,34 +1047,127 @@ void probe(const char* path)
         }
         check(predicate(), message);
     };
-    // Exercise the real asynchronous review window without committing a block.
-    class ReviewHook final : public wxModalDialogHook
+    // Dispatch the production forms and cancel before any write. Only the
+    // worker's copied data and the two native file choices are fixtures.
+    class ReviewHook final : public wxModalDialogHook, public wxTimer
     {
+        wxDialog* current{};
+        wxString view;
+        bool manager{}, opened{};
       public:
         bool seen = false;
+        explicit ReviewHook(const wxString& screen) : view(screen) { Register(); }
         int Enter(wxDialog* dialog) override
         {
-            check(dialog->GetTitle() == "Create block" && dialog->GetParent() == frame, "Wrong review owner");
-            auto* name = wxDynamicCast(wxWindow::FindWindowByName("name", dialog), wxTextCtrl);
-            auto* root = wxDynamicCast(wxWindow::FindWindowByName("root", dialog), wxChoice);
-            check(name && name->GetValue() == "New power stage" && root && root->GetSelection() == 0,
-                  "Create review lost its source or library");
+            check(dialog->GetParent() == frame, "Wrong review owner");
+            if (auto* file = wxDynamicCast(dialog, wxFileDialog)) {
+                const auto path = wxGetHomeDir() +
+                    (file->HasFlag(wxFD_SAVE) ? "/Power_blocks.kicad_pcb" : "/Compact.kicad_pcb");
+                file->SetPath(path);
+                for (int attempt = 0; attempt < 100 && file->GetPath() != path; ++attempt) {
+                    wxYield();
+                    wxMilliSleep(10);
+                }
+                check(file->GetPath() == path, "File chooser did not select the board fixture");
+                return wxID_OK;
+            }
+            if (auto* directory = wxDynamicCast(dialog, wxDirDialog)) {
+                // Supply the accepted value that a native selection would store.
+                directory->wxDirDialogBase::SetPath(wxGetHomeDir());
+                return wxID_OK;
+            }
+            if (seen)
+                return wxID_CANCEL;
+            current = dialog;
+            manager = current->GetName() == "kicad.blocks.manager";
+            if (manager)
+                check(!opened, "Manager reappeared without its edit form");
+            if (std::getenv("BLOCKS_NARROW"))
+                current->SetSize(current->FromDIP(manager ? 595 : 477), current->GetSize().y);
+            check(StartOnce(280), "Cannot schedule form review");
+            return wxID_NONE;
+        }
+        void Notify() override
+        {
+            check(current && current->IsModal(), "No modal form");
+            auto find = [&](const char* name) { return wxWindow::FindWindowByName(name, current); };
+            if (manager) {
+                auto* edit = find("kicad.blocks.manager.edit");
+                check(edit && edit->IsEnabled(), "Manager has no Edit action");
+                if (view == "-pin-form")
+                    capture_window(current, "-pins");
+                opened = true;
+                wxCommandEvent click(wxEVT_BUTTON, edit->GetId());
+                edit->ProcessWindowEvent(click);
+                return;
+            }
+            if (view == "-create") {
+                auto* name = wxDynamicCast(find("name"), wxTextCtrl);
+                auto* root = wxDynamicCast(find("root"), wxChoice);
+                check(name && name->GetValue() == "New power stage" && root && root->GetSelection() == 0,
+                      "Create review lost its source or library");
+                auto* description = find("description");
+                check(description && description->GetScreenRect().GetBottom() <=
+                          description->GetParent()->GetScreenRect().GetBottom(), "Clipped description field");
+            } else if (view == "-board-form") {
+                check(find("layout") && find("angle") && find("net-2"), "Board form lost a port");
+                capture_window(current, view);
+                view = "-board-review";
+                current->EndModal(wxID_OK);
+                return;
+            } else if (view == "-board-review") {
+                auto* list = wxDynamicCast(find("kicad.blocks.review"), wxListCtrl);
+                check(list && list->GetItemCount() == 3 && list->GetItemText(2, 5) == "VOUT", "Missing mapped net");
+                int width = 0;
+                for (int i = 0; i < list->GetColumnCount(); ++i)
+                    width += list->GetColumnWidth(i);
+                check(width <= list->GetClientSize().x, "Board net heading extends past the review table");
+            } else {
+                check(opened && find(view == "-pin-form" ? "length" :
+                                     view == "-profile-form" ? "param-ENABLE" : "default"), "Incomplete edit form");
+            }
+            capture_window(current, view);
             seen = true;
-            return wxID_CANCEL;
+            current->EndModal(wxID_CANCEL);
         }
     };
+    for (const auto& pair : std::map<std::string, std::string>{{"Parameters…", "-parameter-form"},
+                                                               {"Profiles…", "-profile-form"},
+                                                               {"Facade pin table…", "-pin-form"}}) {
+        ReviewHook review(wxString::FromUTF8(pair.second));
+        manage->choose(command(pair.first.c_str(), true));
+        check(review.seen, "Manager did not open a native edit form");
+    }
+    auto invoke = [](wxMenu* target, const wxString& label) {
+        const int id = target->FindItem(label);
+        check(id != wxNOT_FOUND && target->IsEnabled(id), "Missing active menu item");
+        wxCommandEvent event(wxEVT_MENU, id);
+        target->GetEventHandler()->ProcessEvent(event);
+    };
     {
-        ReviewHook review;
-        review.Register();
-        const int create = menu->FindItem("Create block from selection or sheet");
-        check(create != wxNOT_FOUND, "Missing creation command");
-        wxCommandEvent event(wxEVT_MENU, create);
-        menu->GetEventHandler()->ProcessEvent(event);
+        ReviewHook review("-create");
+        invoke(menu, "Create block from selection or sheet");
         wait_for([&] { return review.seen; }, "No native creation review");
+    }
+    {
+        ReviewHook review("-activity");
+        invoke(library_tools, "Validate registered libraries");
+        auto activity = [] { return wxWindow::FindWindowByName("kicad.blocks.activity"); };
+        wait_for([&] { return activity() && wxWindow::FindWindowByLabel("Operation results", activity()); },
+                 "No completed operation");
+        wxMilliSleep(50);
+        wxYield();
+        capture_window(activity(), "-activity");
+        activity()->Hide();
     }
     notify(true);
     auto find = [](const char* name) { return wxWindow::FindWindowByName(name, properties_panel); };
     wait_for([&] { return find("KB_PARAM_OUTPUT_VOLTAGE") != nullptr; }, "No live Properties fields");
+    {
+        ReviewHook review("-board-form");
+        invoke(menu->FindItem(menu->FindItem("PCB layouts"))->GetSubMenu(), "Apply selected PCB layout");
+        wait_for([&] { return review.seen; }, "No PCB import review");
+    }
     check(properties_category && properties_values.size() == 3 && properties_read_only.size() == 3 &&
               properties_values["kicad_blocks_instance"] == "X1 · Shared" &&
               properties_values["kicad_blocks_revision"].find("Version") == 0 &&

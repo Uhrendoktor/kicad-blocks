@@ -282,7 +282,7 @@ class Preview final : public wxEvtHandler
         title->SetFont(title->GetFont().Bold().Larger());
         title->SetMinSize(owner->FromDIP(wxSize(110, 28)));
         toolbar->Add(title.get(), 1, wxALIGN_CENTER_VERTICAL);
-        navigation = new wxStaticText(owner, wxID_ANY, wxString::FromUTF8("Wheel to zoom  ·  Middle-drag to pan  ·  Double-click to fit"),
+        navigation = new wxStaticText(owner, wxID_ANY, wxString::FromUTF8("Wheel zoom  ·  Middle-drag pan  ·  Home to fit"),
                                       wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
         navigation->SetName("kicad.blocks.navigation");
         navigation->SetToolTip("Use your KiCad mouse settings to zoom and pan. Double-click or press Home to fit.");

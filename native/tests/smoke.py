@@ -23,6 +23,7 @@ with ZipFile(archive) as bundle:
         assert b"tkinter" not in bundle.read(f"kicad_blocks/{name}").lower(), name
 
 sys.path.insert(0, archive)
+from kicad_blocks.dependency_editor import ManifestEditor
 from kicad_blocks.instance import snapshot
 from kicad_blocks.model import parse_parameters, parse_pins
 from kicad_blocks.package_manager import install
@@ -39,6 +40,10 @@ with tempfile.TemporaryDirectory() as home:
         profiles=[{"id": "standard", "name": "Standard 3.3 V", "parameters": {}}],
         layout_files=[{"id": "compact", "name": "Compact", "path": board}],
     )
+    project = Path(home) / "Power stage.kicad_sch"
+    project_catalog = project.parent / ".kicad_blocks" / "KBlocks.kicad_sym"
+    project_catalog.parent.mkdir()
+    project_catalog.write_bytes(buck.symbol_library.read_bytes())
     signals = Path(home) / "signals"
     create_block(signals, "Signal Driver", parse_pins("IN:input, OUT:output"))
     (signals / "kicad-blocks.toml").write_text('[package]\nname = "signals"\nversion = "1.2.0"\n')
@@ -54,6 +59,21 @@ with tempfile.TemporaryDirectory() as home:
         'support = { path = "../support", version = "0.2.0" }\n'
     )
     install(library, allow_local=True)
+
+    # Use the packaged TOML parser and lexer, including a non-ASCII comment.
+    editor = ManifestEditor(library)
+    original = '# Versorgung – µA\n[package]\nname = "power-stages"\nversion = "1.5.0"\n[dependencies]\n'
+    values = {"name": "logic", "kind": "Git", "source": "https://example.org/logic.git",
+              "selector": "tag", "ref": "v1.0", "version": "1"}
+    draft, problem = editor.change(original, "edit", "", values)
+    assert not problem and draft.startswith(original) and 'tag = "v1.0"' in draft
+    assert {style for _, _, style in editor.styles(draft)} == {0, 1, 2, 3}
+    edited, problem = editor.change(draft, "edit", "logic", dict(values, selector="branch", ref="main"))
+    assert not problem and 'branch = "main"' in edited and "tag =" not in edited
+    assert editor.change(edited, "edit", "", values)[0] == edited
+    assert editor.change(edited, "remove", "logic", {}) == (original, "")
+    updated, problem = editor.change(edited, "package", "", {"name": "power-stages", "version": "1.6.0"})
+    assert not problem and 'version = "1.6.0"' in updated and updated.startswith("# Versorgung")
 
     fields = {"KB_PARAM_OUTPUT_VOLTAGE": "3.3", "KB_PARAM_ENABLE": "true",
               "KB_PROFILE": "standard", "KB_LAYOUT": "compact"}
@@ -76,8 +96,19 @@ with tempfile.TemporaryDirectory() as home:
     path.with_suffix('.tmp').write_text(json.dumps(payload))
     path.with_suffix('.tmp').replace(path)
     sys.exit(0)
+if sys.argv[3] in ('apply-pcb-layout', 'validate-libraries'):
+    path = Path(sys.argv[-1])
+    payload = {'ok': True}
+    if sys.argv[3] == 'apply-pcb-layout':
+        payload['board_review'] = [{'reference': 'X1', 'layouts': [{'label': 'Compact'}],
+                                    'preferred': 0, 'pins': ['VIN', 'GND', 'VOUT']}]
+    else:
+        payload['message'] = 'Power stages · Buck Converter\\n3 pins · 1 implementation · 1 PCB layout'
+    path.with_suffix('.tmp').write_text(json.dumps(payload))
+    path.with_suffix('.tmp').replace(path)
+    sys.exit(0)
 if sys.argv[3] == 'instance':
-    assert sys.argv[4:7] == ['/tmp/Power stage.kicad_sch', '/root', 'x1']
+    assert sys.argv[4:7] == [os.environ['BLOCKS_PROJECT'], '/root', 'x1']
     directory = Path(sys.argv[7])
     request = json.loads((directory / 'request.json').read_text())
     path = Path.home() / 'model.json'
@@ -104,7 +135,7 @@ if sys.argv[3] == 'instance':
     )
     recorder.chmod(0o700)
     env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, KICAD_BLOCKS_LIBRARY=str(library),
-               BLOCKS_SYMBOL=buck.manifest["symbol_name"], KICAD_BLOCKS_PYTHON=str(recorder))
+               BLOCKS_PROJECT=str(project), BLOCKS_SYMBOL=buck.manifest["symbol_name"], KICAD_BLOCKS_PYTHON=str(recorder))
     # Launch at each real client size. Resizing the top level and capturing
     # before GTK finishes the configure/paint cycle can crop the previous frame.
     for narrow in (False, True):
@@ -126,7 +157,7 @@ if sys.argv[3] == 'instance':
         expected = {"Adwaita": "light", "Adwaita:dark": "dark"}.get(env.get("GTK_THEME"))
         assert theme in ("light", "dark") and (not expected or theme == expected), theme
         assert args[:-2] == [
-            "-E", archive, "place", "/tmp/Power stage.kicad_sch", "/root", "", str(buck.path),
+            "-E", archive, "place", str(project), "/root", "", str(buck.path),
             buck.manifest["block_id"], buck.manifest["revision"], "",
         ], args
         assert args[-2] == "--result-file", args

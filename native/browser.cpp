@@ -107,6 +107,7 @@ extern "C" KUA_EXTENSION_EXPORT void KUA_BindSchematicUiV1(
 #include "catalog_details.hpp"
 #include "preview.hpp"
 #include "dialogs.hpp"
+#include "dependency_dialog.hpp"
 
 namespace
 {
@@ -188,7 +189,8 @@ struct Browser final : public wxEvtHandler
 
         search = new wxSearchCtrl(parent, wxID_ANY);
         search->SetName("kicad.blocks.search");
-        search->SetDescriptiveText("Search blocks or pins");
+        search->SetDescriptiveText("Find blocks");
+        search->ShowCancelButton(true);
         search->SetToolTip("Find a block, pin or parameter (Ctrl+F). Down moves to the results.");
         search->SetHelpText("Search blocks by name, pin or parameter. Press Down to browse results.");
         search->Bind(wxEVT_TEXT, [send](wxCommandEvent& e) {
@@ -290,6 +292,11 @@ struct Browser final : public wxEvtHandler
         preview->bind(variants.get(), layouts.get(), facade, circuits, assets);
 
         auto* actions = row();
+        auto* libraries = button(actions, "Libraries…", "Manage folders, Git sources and dependencies", [send] {
+            send("libraries", "");
+        });
+        libraries->SetName("kicad.blocks.libraries");
+        actions->AddSpacer(gap);
         manage = new blocks_ui::ActionMenu(parent, "kicad.blocks.manage", "Manage", send);
         manage->SetToolTip("Library folders, implementations, PCB layouts, profiles and publishing");
         manage->add("libraries", "Libraries…");
@@ -469,13 +476,18 @@ struct LayoutManagerDialog final
         auto* body = new wxBoxSizer(wxVERTICAL);
         auto* heading = new wxStaticText(
             window, wxID_ANY,
-            "Manage the stored PCB boards and the implementations that can use them."
+            "Double-click a layout to open it in PCB Editor."
         );
         body->Add(heading, 0, wxEXPAND | wxALL, gap);
 
         rows = new wxListCtrl(window, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                               wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES | wxLC_VRULES);
         rows->SetName("kicad.blocks.layout-manager.rows");
+        rows->Bind(wxEVT_SIZE, [list = rows](wxSizeEvent& event) {
+            if (list)
+                fit_columns(*list.get(), {"Layout", "Available to", "PCB file"});
+            event.Skip();
+        });
         rows->InsertColumn(0, "Layout", wxLIST_FORMAT_LEFT, window->FromDIP(190));
         rows->InsertColumn(1, "Available to", wxLIST_FORMAT_LEFT, window->FromDIP(220));
         rows->InsertColumn(2, "PCB file", wxLIST_FORMAT_LEFT, window->FromDIP(330));
@@ -525,7 +537,7 @@ struct LayoutManagerDialog final
         body->Add(actions, 0, wxEXPAND | wxALL, gap);
 
         auto* assignment = new wxBoxSizer(wxHORIZONTAL);
-        assignment->Add(new wxStaticText(window, wxID_ANY, "Make selected layout available to"),
+        assignment->Add(new wxStaticText(window, wxID_ANY, "Assign to implementation"),
                         0, wxALIGN_CENTER_VERTICAL);
         implementation = new wxChoice(window, wxID_ANY);
         implementation->SetName("kicad.blocks.layout-manager.implementation");
@@ -716,19 +728,30 @@ struct LibraryManagerDialog final
         auto* body = new wxBoxSizer(wxVERTICAL);
         auto* heading = new wxStaticText(
             window, wxID_ANY,
-            "Register shared block folders. Unregistering a folder never deletes its files."
+            "Double-click a library to manage its dependencies."
         );
         body->Add(heading, 0, wxEXPAND | wxALL, gap);
 
         rows = new wxListCtrl(window, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                               wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES | wxLC_VRULES);
         rows->SetName("kicad.blocks.library-manager.rows");
+        rows->Bind(wxEVT_SIZE, [list = rows](wxSizeEvent& event) {
+            if (list)
+                fit_columns(*list.get(), {"Library", "Version", "Blocks", "Use", "Registered folder"});
+            event.Skip();
+        });
         rows->InsertColumn(0, "Library", wxLIST_FORMAT_LEFT, window->FromDIP(170));
         rows->InsertColumn(1, "Version", wxLIST_FORMAT_LEFT, window->FromDIP(90));
         rows->InsertColumn(2, "Blocks", wxLIST_FORMAT_RIGHT, window->FromDIP(70));
         rows->InsertColumn(3, "Use", wxLIST_FORMAT_LEFT, window->FromDIP(145));
         rows->InsertColumn(4, "Registered folder", wxLIST_FORMAT_LEFT, window->FromDIP(390));
         body->Add(rows.get(), 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+
+        auto* path = new wxTextCtrl(window, wxID_ANY, wxEmptyString, wxDefaultPosition,
+                                    wxDefaultSize, wxTE_READONLY);
+        path->SetName("kicad.blocks.library-manager.path");
+        path->SetHint("Select a library to copy its folder path");
+        body->Add(path, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
 
         auto make_button = [&](wxSizer* target, const char* label, const char* name, auto click) {
             auto* control = new wxButton(window, wxID_ANY, wxString::FromUTF8(label));
@@ -755,6 +778,7 @@ struct LibraryManagerDialog final
             if (index != wxNOT_FOUND)
                 emit("library-dependencies", control->GetItemText(index, 4).ToStdString(wxConvUTF8));
         });
+        dependencies->SetToolTip("Edit local and Git dependencies or check required versions");
         body->Add(add_actions, 0, wxEXPAND | wxALL, gap);
 
         auto* selected_actions = new wxBoxSizer(wxHORIZONTAL);
@@ -780,6 +804,7 @@ struct LibraryManagerDialog final
             if (index != wxNOT_FOUND)
                 emit("library-remove", control->GetItemText(index, 4).ToStdString(wxConvUTF8));
         });
+        unregister->SetToolTip("Remove the library from this list and keep its files");
         const wxWeakRef<wxListCtrl> rows_for_default = rows;
         make_default = make_button(selected_actions, "Set default",
                                    "kicad.blocks.library-manager.default",
@@ -802,7 +827,7 @@ struct LibraryManagerDialog final
         body->Add(selected_actions, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
 
         window->SetSizer(body);
-        window->SetSize(parent->FromDIP(wxSize(880, 500)));
+        window->SetSize(parent->FromDIP(wxSize(880, 425)));
         window->CentreOnParent();
         const wxWeakRef<wxDialog> dialog_for_window_close = window;
         window->Bind(wxEVT_CLOSE_WINDOW, [emit = send, dialog_for_window_close](wxCloseEvent& event) {
@@ -819,7 +844,7 @@ struct LibraryManagerDialog final
         const auto row_permissions = permissions;
         const auto deps_button = dependencies;
         refresh_action_states = [row_permissions, rows_for_actions, change_for_actions, deps_button,
-                                  unregister_for_actions, default_for_actions] {
+                                  unregister_for_actions, default_for_actions, folder = wxWeakRef<wxTextCtrl>(path)] {
             auto* control = rows_for_actions.get();
             const long index = control
                 ? control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED)
@@ -828,6 +853,10 @@ struct LibraryManagerDialog final
                                static_cast<size_t>(index) < row_permissions->size();
             const auto flags = valid ? (*row_permissions)[static_cast<size_t>(index)]
                                      : std::tuple<bool, bool, bool>{false, false, false};
+            if (auto* value = folder.get()) {
+                value->ChangeValue(valid ? control->GetItemText(index, 4) : wxString{});
+                value->ShowPosition(0);
+            }
             if (auto* button = deps_button.get())
                 button->Enable(valid);
             if (auto* button = change_for_actions.get())
@@ -837,6 +866,10 @@ struct LibraryManagerDialog final
             if (auto* button = default_for_actions.get())
                 button->Enable(std::get<2>(flags));
         };
+        rows->Bind(wxEVT_LIST_ITEM_ACTIVATED, [emit = send, library_rows](wxListEvent& event) {
+            if (auto* control = library_rows.get())
+                emit("library-dependencies", control->GetItemText(event.GetIndex(), 4).ToStdString(wxConvUTF8));
+        });
         rows->Bind(wxEVT_LIST_ITEM_SELECTED, [refresh = refresh_action_states](wxListEvent&) {
             refresh();
         });
@@ -1706,55 +1739,15 @@ class Editor final : public wxEvtHandler
                    : std::string{};
     }
 
-    /** @brief Edit a library manifest and inspect pinned Git revisions before a worker fetches them. */
+    /** @brief All editor callbacks are synchronous and scoped to this modal dialog. */
     std::pair<std::string, std::string> package_dialog(
-        const std::string& library, const std::string& manifest, const std::string& summary)
+        const std::string& library, const std::string& manifest, const std::string& summary,
+        const py::object& model)
     {
         if (!frame)
             return {};
-        wxDialog dialog(frame.get(), wxID_ANY, "Library dependencies — " + wxString::FromUTF8(library),
-                        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
-        dialog.SetName("kicad.blocks.library-dependencies");
-        const auto gap = dialog.FromDIP(10);
-        auto* body = new wxBoxSizer(wxVERTICAL);
-        auto add_label = [&](const wxString& title) {
-            body->Add(new wxStaticText(&dialog, wxID_ANY, title), 0, wxLEFT | wxRIGHT | wxTOP, gap);
-        };
-        add_label("kicad-blocks.toml");
-        auto* edit = new wxTextCtrl(&dialog, wxID_ANY, wxString::FromUTF8(manifest), wxDefaultPosition,
-                                    wxDefaultSize, wxTE_MULTILINE | wxTE_DONTWRAP);
-        edit->SetName("kicad.blocks.library-dependencies.manifest");
-        edit->SetFont(wxFontInfo(edit->GetFont().GetPointSize()).Family(wxFONTFAMILY_TELETYPE));
-        body->Add(edit, 3, wxEXPAND | wxALL, gap);
-        add_label("Requirements and installed versions");
-        auto* tree = new wxTextCtrl(&dialog, wxID_ANY, wxString::FromUTF8(summary), wxDefaultPosition,
-                                    wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
-        body->Add(tree, 2, wxEXPAND | wxALL, gap);
-        add_label("Local folders stay linked. Install uses locked commits. Update checks Git.");
-        auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-        auto* link = new wxButton(&dialog, wxID_ANY, wxString::FromUTF8("Link folder…"));
-        link->SetName("kicad.blocks.library-dependencies.link");
-        link->SetToolTip("Add a local library path to the manifest for review before saving.");
-        link->Bind(wxEVT_BUTTON, [&dialog](wxCommandEvent&) { dialog.EndModal(wxID_ADD); });
-        buttons->Add(link, 0, wxRIGHT, gap);
-        buttons->AddStretchSpacer();
-        auto* update = new wxButton(&dialog, wxID_APPLY, "Save and update");
-        update->Bind(wxEVT_BUTTON, [&dialog](wxCommandEvent&) { dialog.EndModal(wxID_APPLY); });
-        buttons->Add(update, 0, wxRIGHT, gap);
-        auto* install = new wxButton(&dialog, wxID_OK, "Save and install");
-        install->SetDefault();
-        buttons->Add(install, 0, wxRIGHT, gap);
-        buttons->Add(new wxButton(&dialog, wxID_CANCEL, "Cancel"));
-        body->Add(buttons, 0, wxEXPAND | wxALL, gap);
-        dialog.SetSizer(body);
-        dialog.SetMinSize(dialog.FromDIP(wxSize(560, 400)));
-        dialog.SetSize(dialog.FromDIP(wxSize(760, 550)));
-        dialog.CentreOnParent();
-        const int result = dialog.ShowModal();
-        if (result != wxID_OK && result != wxID_APPLY && result != wxID_ADD)
-            return {};
-        const auto* action = result == wxID_ADD ? "link" : (result == wxID_OK ? "install" : "update");
-        return {action, edit->GetValue().ToStdString(wxConvUTF8)};
+        DependencyDialog dialog(frame.get(), library, manifest, summary, model);
+        return dialog.run();
     }
 
     /** @brief Display copied worker choices in an editor-owned native dialog. */

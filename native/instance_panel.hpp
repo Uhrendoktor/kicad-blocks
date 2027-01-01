@@ -62,6 +62,19 @@ class InstancePanel final : public wxPanel
     wxString reference;
     wxString information;
     blocks_ui::ActionMenu* commands;
+    std::vector<std::pair<long, long>> sections;
+    void show_information(const wxString& prefix = {})
+    {
+        const auto text = prefix + information;
+        if (details->GetValue() == text)
+            return;
+        details->ChangeValue(text);
+        wxTextAttr bold;
+        bold.SetFontWeight(wxFONTWEIGHT_BOLD);
+        for (auto [start, end] : sections)
+            details->SetStyle(start + prefix.size(), end + prefix.size(), bold);
+        details->ShowPosition(0);
+    }
     Strings clean_actions;
     wxStaticText* status;
     wxButton* apply;
@@ -99,7 +112,7 @@ class InstancePanel final : public wxPanel
         book = new wxNotebook(this, wxID_ANY);
         form = page("Block");
         details = new wxTextCtrl(book, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                                 wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP);
+                                 wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP | wxTE_RICH2);
         details->SetName("kicad.blocks.instance.source");
         details->SetMargins(FromDIP(6), FromDIP(4));
         book->AddPage(details, "Source and pins");
@@ -112,6 +125,8 @@ class InstancePanel final : public wxPanel
         footer->Add(commands, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(2));
         revert = button(this, footer, "Revert", "revert");
         apply = button(this, footer, "Apply", "apply");
+        apply->SetToolTip("Write these settings to the selected block");
+        revert->SetToolTip("Discard the unsaved changes for this instance");
         body->Add(footer, 0, wxEXPAND | wxALL, FromDIP(3));
         SetSizer(body);
         SetMinSize(FromDIP(wxSize(165, 220)));
@@ -126,11 +141,7 @@ class InstancePanel final : public wxPanel
         if (!reference.empty())
             label += " " + reference;
         book->SetPageText(0, label);
-        const auto text = message.empty() ? information : wxString::FromUTF8(message) + "\n\n" + information;
-        if (details->GetValue() != text) {
-            details->ChangeValue(text);
-            details->ShowPosition(0);
-        }
+        show_information(message.empty() ? wxString{} : wxString::FromUTF8(message) + "\n\n");
         form->Enable(!busy && writable);
         apply->Enable(!busy && dirty && writable);
         revert->Enable(!busy && dirty);
@@ -222,10 +233,14 @@ class InstancePanel final : public wxPanel
             }
         }
         information = wxString::FromUTF8(title);
-        for (const auto& line : info)
+        sections = {{0, static_cast<long>(information.size())}};
+        for (const auto& line : info) {
+            auto start = static_cast<long>(information.size());
             information += "\n" + wxString::FromUTF8(line);
-        details->ChangeValue(information);
-        details->ShowPosition(0);
+            if (!line.empty() && line.front() == '\n')
+                sections.emplace_back(start + 2, information.size());
+        }
+        show_information();
         form->Layout();
         form->FitInside();
         form->Scroll(0, 0);

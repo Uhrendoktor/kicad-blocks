@@ -23,8 +23,11 @@ class CatalogDetails final : public wxScrolledWindow
     {
         const auto& [title, intro, groups] = content;
         wxString full = wxString::FromUTF8(title + "\n" + intro);
+        std::vector<std::pair<long, long>> headings{{0, static_cast<long>(wxString::FromUTF8(title).size())}};
         for (const auto& [section, entries] : groups) {
+            auto start = static_cast<long>(full.size()) + 2;
             full += "\n\n" + wxString::FromUTF8(section);
+            headings.emplace_back(start, full.size());
             for (const auto& [name, value] : entries)
                 full += "\n" + wxString::FromUTF8(name + "   " + value);
         }
@@ -33,7 +36,11 @@ class CatalogDetails final : public wxScrolledWindow
                         wxDefaultPosition, FromDIP(wxSize(625, 490)), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
         auto* body = new wxBoxSizer(wxVERTICAL);
         auto* text = new wxTextCtrl(&dialog, wxID_ANY, full, wxDefaultPosition, wxDefaultSize,
-                                    wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP);
+                                    wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP | wxTE_RICH2);
+        wxTextAttr bold;
+        bold.SetFontWeight(wxFONTWEIGHT_BOLD);
+        for (auto [start, end] : headings)
+            text->SetStyle(start, end, bold);
         text->SetName("kicad.blocks.details.full");
         text->SetMargins(FromDIP(8), FromDIP(6));
         text->ShowPosition(0);
@@ -98,7 +105,7 @@ class CatalogDetails final : public wxScrolledWindow
         body->Clear(true);
         const auto& [title, intro, groups] = content;
         auto* heading = new wxBoxSizer(wxHORIZONTAL);
-        heading->Add(label(title, true), 1, wxALIGN_CENTER_VERTICAL);
+        heading->Add(label(groups.empty() ? title : "Block information", true), 1, wxALIGN_CENTER_VERTICAL);
         if (!groups.empty()) {
             auto* all = new wxButton(this, wxID_ANY, wxString::FromUTF8("Full details…"),
                                      wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);

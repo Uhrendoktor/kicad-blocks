@@ -11,8 +11,8 @@ _VERSION = re.compile(
     rf"({_NUMBER})(?:\.({_NUMBER})(?:\.({_NUMBER})"
     rf"(?:-({_IDENTIFIERS}))?(?:\+{_IDENTIFIERS})?)?)?"
 )
-_WILDCARD = re.compile(rf"({_NUMBER})(?:\.({_NUMBER}))?\.[*xX]")
-_OPERATOR = re.compile(r"(>=|<=|[=<>~^])?\s*(\S+)")
+_WILDCARD = re.compile(rf"({_NUMBER})(?:\.({_NUMBER}|[*xX]))?\.[*xX]")
+_OPERATOR = re.compile(r"(>=|<=|[=<>~^])? *(\S+)")
 
 
 class _Version(NamedTuple):
@@ -50,17 +50,22 @@ def parse_version(text, *, partial=False):
 
 def parse_requirement(name, text):
     """Validate all comparators before opening a local library or fetching Git."""
-    if isinstance(text, str) and text.strip() in {"*", "x", "X"}:
+    if not isinstance(text, str) or text.count(",") >= 32:
+        raise ValueError(f"Invalid version requirement for {name}. Use up to 32 comma-separated comparisons.")
+    if text.strip(" ") in {"*", "x", "X"}:
         return []
     clauses = []
-    for part in text.split(",") if isinstance(text, str) else [""]:
-        match = _OPERATOR.fullmatch(part.strip())
+    for part in text.split(","):
+        match = _OPERATOR.fullmatch(part.strip(" "))
         if not match:
             raise ValueError(f"Invalid version requirement for {name}: {text!r}.")
         op, value = match.groups()
         wildcard = _WILDCARD.fullmatch(value)
-        if wildcard and op in (None, "="):
-            clauses.append(("=", _Version(_numbers(wildcard.groups()), ())))
+        if wildcard:
+            # With an explicit operator, a wildcard elides the component without
+            # changing the operator. A bare wildcard means prefix equality.
+            minor = wildcard[2] if wildcard[2] not in ("*", "x", "X") else None
+            clauses.append((op or "=", _Version(_numbers((wildcard[1], minor)), ())))
         else:
             try:
                 clauses.append((op or "^", parse_version(value, partial=True)))
@@ -71,6 +76,8 @@ def parse_requirement(name, text):
 
 def _matches(current, op, requested):
     parts = requested.numbers
+    if op == "~" and len(parts) < 3:
+        return current.numbers[:len(parts)] == parts and not current.prerelease
     if op in ("^", "~"):
         # Caret fixes through the first nonzero number. Tilde fixes at most major.minor.
         keep = min(2, len(parts)) if op == "~" else next(
@@ -79,6 +86,9 @@ def _matches(current, op, requested):
         return current.numbers[:keep] == parts[:keep] and current.key >= requested.key
     # Partial comparisons operate on the specified prefix, so >1.2 excludes all 1.2.x.
     actual = _Version(current.numbers[:len(parts)], current.prerelease).key
+    if len(parts) < 3 and actual[0] == parts and current.prerelease:
+        # A partial bound has no prerelease to compare at this prefix.
+        return False
     target = requested.key
     return {"=": actual == target, ">": actual > target, "<": actual < target,
             ">=": actual >= target, "<=": actual <= target}[op]

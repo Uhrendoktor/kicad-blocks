@@ -1,6 +1,7 @@
 __init__.py
 auto_dependencies.py
 composition.py
+dependency_editor.py
 editor_actions.py
 extraction.py
 instance.py

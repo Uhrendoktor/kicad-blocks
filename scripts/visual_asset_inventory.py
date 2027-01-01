@@ -5,10 +5,13 @@ import json
 import sys
 from pathlib import Path
 
-VIEWS = ("", "-narrow", "-source", "-details", "-picker", "-implementations",
-         "-parameters", "-profiles", "-layouts", "-libraries", "-dependencies")
-ASSET_NAMES = frozenset(f"native-browser-{theme}{view}.png"
-                        for theme in ("light", "dark") for view in VIEWS)
+VIEWS = (
+    "", "-source", "-details", "-picker", "-implementations", "-parameters", "-profiles", "-layouts",
+    "-libraries", "-dependencies", "-toml", "-toml-error", "-diagnostic", "-dependency-form",
+    "-create", "-pins", "-pin-form", "-parameter-form", "-profile-form", "-board-form", "-board-review", "-activity",
+)
+ASSET_NAMES = frozenset(f"native-browser-{theme}{width}{view}.png"
+                        for theme in ("light", "dark") for width in ("", "-narrow") for view in VIEWS)
 
 
 def write_manifest(folder: Path, sha: str):

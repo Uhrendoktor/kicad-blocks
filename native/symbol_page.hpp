@@ -105,7 +105,16 @@ class SymbolIntegration final : public wxEvtHandler, public wxEventFilter
             fields->SetColumnWidth(col, wxLIST_AUTOSIZE);
             fields->SetColumnWidth(col, std::max(fields->GetColumnWidth(col), page->FromDIP(col == 1 ? 250 : 155)));
         }
+        fields->SetToolTip("Select a setting to inspect its complete value and symbol field.");
+        auto* value = new wxTextCtrl(page.get(), wxID_ANY, wxEmptyString, wxDefaultPosition,
+                                     wxDefaultSize, wxTE_READONLY);
+        value->SetHint("Select a setting to copy its full value");
+        fields->Bind(wxEVT_LIST_ITEM_SELECTED, [fields, value](wxListEvent& event) {
+            value->ChangeValue(fields->GetItemText(event.GetIndex(), 1));
+            value->ShowPosition(0);
+        });
         body->Add(fields, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        body->Add(value, 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
         auto* prompt = new wxStaticText(page.get(), wxID_ANY,
             "These actions accept your edits and close Symbol Properties first.");
         body->Add(prompt, 0, wxALL, gap);
