@@ -86,7 +86,7 @@ A prerelease needs an explicit requirement for that release series. For example,
 - A package shared by several parents is installed once per root. Every parent must agree on its name and source, including any Git selector. Each version constraint must accept the selected version. Conflicts and cycles stop installation.
 - An updated package can contain a newer revision of a block. If a parent still requires the earlier revision, installation stops. Keep the original commit or deliberately review and republish the parent against the new block. Failed resolution leaves the previous lock in place.
 
-Git snapshots live under `.cache/kicad-blocks/<commit>/<package>`. Keep edits in a working library or a project-local copy. The installer refuses to overwrite a modified snapshot. Preserve your edits before removing a damaged cache and reinstalling. The lockfile describes the entire dependency graph of the top-level library. Nested lockfiles do not override it.
+Git snapshots live under `.cache/kicad-blocks/<commit>/<package>`. If a lockfile does not match the declared Git source, selector or explicit commit, the browser marks dependencies as needing installation instead of loading the inconsistent snapshot. Keep edits in a working library or a project-local copy. The installer refuses to overwrite a modified snapshot. Preserve your edits before removing a damaged cache and reinstalling. The lockfile describes the entire dependency graph of the top-level library. Nested lockfiles do not override it.
 
 ## Command line
 

@@ -248,6 +248,11 @@ def installed_packages(root):
                 if entry["manifest"] != manifest_id(path):
                     raise ValueError(f"Requirements changed for {name}. Install dependencies for {root.name}.")
             else:
+                ref = ref_for(spec)
+                if ((entry["git"], entry["ref"]) != (spec["git"], ref)
+                        or ("rev" in spec and entry["commit"] != ref)):
+                    raise ValueError(f"Git lock for {name} conflicts with its manifest. "
+                                     f"Install dependencies for {root.name}.")
                 path = checkout_path(root, entry)
                 if not path.is_dir():
                     raise FileNotFoundError(f"Missing package {name}. Install dependencies for {root.name}.")
