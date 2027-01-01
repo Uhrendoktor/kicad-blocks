@@ -73,9 +73,16 @@ def placed_fixture(directory, record):
           (sheet_instances (path "/" (page "1"))))\n''', encoding="utf-8",
     )
     project.with_suffix(".kicad_pro").write_text("{}\n", encoding="utf-8")
+    # Keep the live screenshot on the same file format as the pinned KiCad
+    # nightly; otherwise Eeschema shows an "older version" upgrade banner.
+    cli = find_kicad_cli()
+    subprocess.run([cli, "sch", "upgrade", str(project)], timeout=45, check=True)
+    upgraded = project.read_text(encoding="utf-8")
+    if "(version 20250114)" in upgraded:
+        raise RuntimeError("KiCad CLI did not upgrade the live capture schematic format.")
     svg = directory / "validation"
     svg.mkdir()
-    subprocess.run([find_kicad_cli(), "sch", "export", "svg", "--output", str(svg), str(project)],
+    subprocess.run([cli, "sch", "export", "svg", "--output", str(svg), str(project)],
                    timeout=45, check=True)
     if not any(svg.glob("*.svg")):
         raise RuntimeError("The live selection fixture failed KiCad validation.")
