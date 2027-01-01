@@ -53,9 +53,9 @@ source /etc/os-release
 [[ "$(uname -m)" == "x86_64" ]] || die "This installer supports x86_64 only."
 
 DATA_HOME="$HOME/.local/share"
-if [[ -v XDG_DATA_HOME && -n "$XDG_DATA_HOME" ]]; then DATA_HOME="$XDG_DATA_HOME"; fi
+if [[ -n "${XDG_DATA_HOME:-}" ]]; then DATA_HOME="$XDG_DATA_HOME"; fi
 BUILD_ROOT="$HOME/.cache/kicad-blocks-installer"
-if [[ -v KICAD_BLOCKS_BUILD_DIR && -n "$KICAD_BLOCKS_BUILD_DIR" ]]; then BUILD_ROOT="$KICAD_BLOCKS_BUILD_DIR"; fi
+if [[ -n "${KICAD_BLOCKS_BUILD_DIR:-}" ]]; then BUILD_ROOT="$KICAD_BLOCKS_BUILD_DIR"; fi
 STATE_DIR="$DATA_HOME/kicad-blocks"
 STATE_FILE="$STATE_DIR/install-dir"
 SOURCE_DIR="$BUILD_ROOT/source"
@@ -72,7 +72,7 @@ as_root() { sudo "$@"; }
 
 assert_kicad_closed() {
   local process
-  for process in kicad eeschema pcbnew; do
+  for process in kicad kicad-nightly eeschema pcbnew; do
     if pgrep -x "$process" >/dev/null 2>&1; then
       die "Close all KiCad project manager, Eeschema and PCB Editor windows, then run the installer again."
     fi
