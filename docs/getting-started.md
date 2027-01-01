@@ -6,7 +6,7 @@ KiCad Blocks uses one KUA extension and a matching pair of editor proxies. You c
 
 ## Check the supported environment
 
-The full integrated test target is **KiCad 10.99 nightly, Linux x86_64 and CPython 3.12**. CPython 3.13 and 3.14 also run worker import checks. Stable KiCad 10.x does not expose the required schematic IPC plugin surface. Windows/macOS CI wrapper checks are not proof of a production KiCad binary load on those platforms. See [compatibility and test coverage](explanation/compatibility.md).
+The full IPC tests use **KiCad nightly on Linux x86_64 with CPython 3.12**. Stable KiCad 10.x lacks the required schematic IPC plugin surface. Check [tested builds and platform coverage](explanation/compatibility.md) before choosing a proxy pair.
 
 Extract the native source ZIP and work from its root. The ZIP includes the KUA commit in `RELEASE_INFO.json`. Build the extension for the KiCad installation you use. To build directly from a checkout, clone the source first.
 

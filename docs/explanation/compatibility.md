@@ -1,21 +1,19 @@
 # Compatibility and test coverage
 
-This page separates the product's current test evidence from targets that the installer may recognize but that have not yet been validated by the repository's full integration suite.
+Match the compiled Blocks extension, KUA proxies and wxWidgets runtime to the installed KiCad package. The KiCad nightly used for IPC testing can be newer than the build covered by the [live preview gallery](../visual-evidence.md#live-gal-preview-check).
 
 ## Current validated target
 
-| Component | Full integration target |
-| --- | --- |
-| KiCad | 10.99.0 development nightly |
-| Operating system | Linux |
-| CPU architecture | x86_64 |
-| Python | CPython 3.12 |
-| GUI dependencies | C++/wxWidgets matching KiCad, the KUA proxy and the native extension. GAL previews and exact Symbol Editor loading require the [KUA host](../getting-started.md#enable-native-previews). |
-| KiCad interfaces | KUA in Eeschema and PCB Editor, schematic and PCB IPC, KiCad CLI |
+| Check | Environment | Coverage |
+| --- | --- | --- |
+| [KiCad CLI and live IPC](https://github.com/Uhrendoktor/kicad-blocks/actions/runs/53199727676) | Ubuntu 24.04 x86_64, CPython 3.12, nightly `62d137cec8` on 2027-01-01 | KiCad 11.0.0-rc1 exports, netlist and ERC checks, schematic and PCB operations |
+| [KUA inside stock KiCad](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/53069711702) | Ubuntu 26.04 x86_64, CPython 3.13, nightly `984d9ebb91` | Live GAL drawings, pin interaction and Symbol Editor targeting with matching proxies |
+| Standalone native extension | Linux, wxWidgets and Xvfb | Packaged controls, events and screenshots with a test editor |
+| Model and UI contract tests | Windows and macOS | Python checks only. Desktop integration remains open. |
 
 ## Runtime dependency portability
 
-KiCad supplies wxWidgets. The embedded Python environment uses platformdirs and lark. The one-shot worker needs the pinned kicad-python wheel for the target interpreter. Published wheel markers cover Linux x86_64 on CPython 3.12, 3.13 and 3.14. The full stock IPC tests run on 3.12. All three interpreters check dependency imports. The live GAL and Symbol Editor test also runs the native extension with CPython 3.13 on the packaged Ubuntu 26.04 nightly at KiCad revision `984d9ebb91`.
+KiCad supplies wxWidgets. The [embedded environment](../../native/pyproject.toml) uses platformdirs, Lark, Pygments and TOML Kit. The worker needs the [pinned kicad-python wheel](../../native/requirements.txt) for its interpreter. Linux x86_64 CI checks worker imports on CPython 3.12, 3.13 and 3.14.
 
 ## KiCad API boundary
 

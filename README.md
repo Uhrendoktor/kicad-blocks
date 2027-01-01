@@ -10,7 +10,7 @@ The ECC83 example shows the schematic preview beside the selected instance’s P
 
 ## Install
 
-Use the [KUA proxies and Blocks extension](docs/getting-started.md#build-the-kua-extension) compiled for your stock KiCad package and wxWidgets runtime. Installing them requires no KiCad rebuild. The full IPC tests target KiCad 10.99 nightly on Linux x86_64 with CPython 3.12. [Check compatibility](docs/explanation/compatibility.md) before building.
+Use the [KUA proxies and Blocks extension](docs/getting-started.md#build-the-kua-extension) compiled for your stock KiCad package and wxWidgets runtime. Installing them requires no KiCad rebuild. The full IPC tests use KiCad nightly on Linux x86_64 with CPython 3.12. [Check compatibility](docs/explanation/compatibility.md) before building.
 
 ## Work in KiCad
 

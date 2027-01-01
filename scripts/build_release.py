@@ -136,7 +136,7 @@ def build_release_package(
         "kicad_python_commit": lock,
         "dependency_release_tag": expected_tag,
         "supported_runtime": {
-            "kicad": "10.99.0 development nightly",
+            "kicad": "development nightly with matching KUA proxies",
             "os": "Linux x86_64",
             "python": "CPython 3.12, 3.13 and 3.14",
         },

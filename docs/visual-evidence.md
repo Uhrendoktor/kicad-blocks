@@ -40,7 +40,7 @@ These images come from [KUA run 53069711702](https://github.com/Uhrendoktor/kica
 
 The job installs the official Ubuntu 26.04 amd64 KiCad nightly package at revision `984d9ebb91`. It compares both KiCad editor modules byte for byte with their packaged originals before installation and after cleanup. The production proxy test runs all four native renderer factories with the test driver removed.
 
-The later 0.1.4 manifest requirement makes the installer upgrade existing KUA proxies. The native implementation tested here is unchanged.
+These live captures document the linked build. The gallery below follows the latest successful Blocks publication.
 
 For the screenshots, the job enables an extra test entry point in the KUA Eeschema proxy, builds the Blocks test driver with `BLOCKS_LIVE_CAPTURE=ON` and stages the production extension and both proxies in a disposable KiCad install. It validates the one-instance fixture with KiCad CLI, selects X1 through KUA and opens the floating browser from **Place → Functional Block…**. An independent process captures each view and checks the drawings for blank, undersized or repeated content. On each canvas the test sends a wheel event, a middle-button drag and a double-click through Xvfb. It compares drawing bounds before and after each gesture. The test also invokes KiCad’s registered Properties action, visits both pin pages and the KiCad Blocks tab, then cancels. It checks symbol picking, placement, cancellation and Undo. It activates the preview’s **Edit facade** button, checks the exact project symbol and programmatically moves pin 1 and adds a line and an arc in the live editor. It saves through KiCad, publishes to a disposable library and compares the stored pin positions and artwork. Drawing and dragging with a physical mouse remain desktop checks.
 
@@ -72,6 +72,8 @@ For the screenshots, the job enables an extra test entry point in the KUA Eesche
 | Operation results | [Light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-activity.png) | [Dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-activity.png) | [Narrow light](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-narrow-activity.png) | [Narrow dark](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-narrow-activity.png) |
 
 ## Evidence provenance and coverage
+
+The [STUSB4500 example](../examples/stusb4500/README.md) includes the validated schematic and KiCad CLI renders of the sheet and its generated symbol. The [asset manifest](https://github.com/Uhrendoktor/kicad-blocks/blob/docs/previews/previews/manifest.json) records the source commit and hashes for the example and the standalone gallery.
 
 The Blocks workflow captures the packaged wxWidgets browser, managers and forms in both themes at normal and constrained widths. The host supplies sample editor and worker data for the creation, PCB and activity views. It cancels the dialogs before writing any design. The board test supplies file choices without displaying operating system dialogs. The published manifest records source revision and per-file hashes. The KUA workflow captures real drawings in Eeschema.
 
