@@ -76,7 +76,7 @@ class Preview final : public wxEvtHandler
         fitTimer.StartOnce(120);
     }
 
-    void controls(bool) { navigation->Show(!identity.empty()); }
+
 
     Page* current(wxObject* sender)
     {
@@ -161,7 +161,7 @@ class Preview final : public wxEvtHandler
         notice->Wrap(std::max(180, holders[index]->GetClientSize().x - 40));
         notice->Show();
         holders[index]->Layout();
-        controls(false);
+
         panel->Layout();
     }
 
@@ -176,9 +176,16 @@ class Preview final : public wxEvtHandler
         title->SetLabelText(wxString::FromUTF8(std::get<0>(details)));
         title->SetToolTip(wxString::FromUTF8(std::get<0>(details)));
         const auto& groups = std::get<2>(details);
-        auto pins = groups.empty() ? 0 : groups.front().second.size();
-        navigation->SetLabel(wxString::Format("%zu pins   %zu schematics   %zu layouts",
-                                             pins, assets[1].size(), assets[2].size()));
+        navigation->Show(!identity.empty());
+        size_t pins = 0;
+        for (const auto& group : groups)
+            if (group.first.rfind("Connections", 0) == 0)
+                pins = group.second.size();
+        auto count = [](size_t n, const char* noun) {
+            return std::to_string(n) + " " + noun + (n == 1 ? "" : "s");
+        };
+        navigation->SetLabelText(wxString::FromUTF8(count(pins, "pin") + "   " +
+            count(assets[1].size(), "schematic") + "   " + count(assets[2].size(), "layout")));
         const auto intro = wxString::FromUTF8(std::get<1>(details));
         description->SetLabelText(intro);
         description->SetToolTip(intro);
@@ -194,7 +201,7 @@ class Preview final : public wxEvtHandler
         if (index < 0 || index >= 3 || identity.empty()) {
             summary->render(details);
 
-            controls(false);
+
             panel->Layout();
             return;
         }
@@ -255,7 +262,7 @@ class Preview final : public wxEvtHandler
         notices[index]->Hide();
         page.window->Show();
         holders[index]->Layout();
-        controls(true);
+
         panel->Layout();
         (void)page.widget->refresh();
         if (page.autoFit)
@@ -295,9 +302,9 @@ class Preview final : public wxEvtHandler
         navigation->SetName("kicad.blocks.navigation");
         navigation->SetToolTip("Use your KiCad mouse settings to zoom and pan. Double-click or press Home to fit.");
         navigation->SetFont(navigation->GetFont().Smaller());
-        navigation->SetMinSize(owner->FromDIP(wxSize(180, -1)));
+        navigation->SetMinSize(owner->FromDIP(wxSize(205, -1)));
         toolbar->Add(navigation.get(), 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
-        controls(false);
+
         body->Add(toolbar, 0, wxEXPAND);
         description = new wxStaticText(owner, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                                        wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);

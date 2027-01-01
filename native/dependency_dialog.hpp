@@ -245,9 +245,10 @@ class DependencyDialog final : public wxDialog
             selector->Show(remote);
             revision->Show(remote && selector->GetSelection() > 0);
             revision_label->Show(revision->IsShown());
-            tip->SetLabelText(library ? "Use a semantic version such as 1.2.0." :
-                (!remote && !folder ? "Sibling uses the folder named after the package beside this library." :
-                "Use 1.2 for compatible releases, =1.2.0 to pin one release, or leave blank for any version."));
+            requirement->SetToolTip(library ? "Semantic version, e.g. 1.2.0" :
+                "1.2 for compatible releases, =1.2.0 for an exact match");
+            tip->Show(!library && !remote && !folder);
+            tip->SetLabelText("Uses the adjacent folder with this package name.");
             tip->Wrap(child.GetClientSize().x - 4 * gap);
             if (remote && child.GetSize().y < FromDIP(460))
                 child.SetSize(child.GetSize().x, FromDIP(465));
@@ -346,7 +347,7 @@ class DependencyDialog final : public wxDialog
                 return;
             auto key = e.GetKey();
             if (key == '[' || key == '{' || key == ',' ||
-                (key >= 'a' && key <= 'z' && !code->AutoCompActive()))
+                (key >= 'a' && key <= 'z'))
                 complete();
         });
         code->Bind(wxEVT_STC_AUTOCOMP_COMPLETED, [&](wxStyledTextEvent& e) {
@@ -436,10 +437,39 @@ class DependencyDialog final : public wxDialog
         editor_body->Add(suggest, 0, wxLEFT | wxBOTTOM, gap);
         advanced->SetSizer(editor_body);
         book->AddPage(advanced, "kicad-blocks.toml");
-        auto* tree = new wxTextCtrl(book, wxID_ANY, wxs(summary), wxDefaultPosition, wxDefaultSize,
-                                    wxTE_MULTILINE | wxTE_READONLY | wxTE_BESTWRAP);
-        tree->SetMargins(gap, gap);
-        book->AddPage(tree, "Installed versions");
+        auto* installed = new wxPanel(book);
+        auto* graph = new wxBoxSizer(wxVERTICAL);
+        auto [packages, notice] = model.attr("installed")().cast<std::pair<std::vector<Strings>, std::string>>();
+        for (const auto& note : {summary, notice})
+            if (!note.empty())
+                graph->Add(new wxStaticText(installed, wxID_ANY, wxs(note)), 0, wxEXPAND | wxALL, gap);
+        const Strings columns{"Library", "Version", "Commit", "Uses", "Source"};
+        auto* list = new wxListCtrl(installed, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                    wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES);
+        list->SetName("kicad.blocks.installed");
+        for (const auto& column : columns)
+            list->AppendColumn(wxs(column));
+        for (const auto& values : packages) {
+            long row = list->InsertItem(list->GetItemCount(), wxs(values.front()));
+            for (size_t i = 1; i < columns.size(); ++i)
+                list->SetItem(row, i, wxs(values[i]));
+        }
+        list->Bind(wxEVT_SIZE, [list, columns](wxSizeEvent& event) {
+            fit_columns(*list, columns);
+            event.Skip();
+        });
+        auto* location = new wxTextCtrl(installed, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
+        list->Bind(wxEVT_LIST_ITEM_SELECTED, [location, list](wxListEvent& event) {
+            location->ChangeValue(list->GetItemText(event.GetIndex(), 4));
+            location->ShowPosition(0);
+        });
+        if (!packages.empty())
+            list->SetItemState(0, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
+        graph->Add(list, 1, wxALL | wxEXPAND, gap);
+        graph->Add(location, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, gap);
+        location->Show(!packages.empty());
+        installed->SetSizer(graph);
+        book->AddPage(installed, "Installed versions");
         body->Add(book, 1, wxEXPAND | wxALL, gap);
         message = new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE);
         message->SetName("kicad.blocks.library-dependencies.status");

@@ -60,6 +60,25 @@ class ManifestEditor:
     def __init__(self, root):
         self.root = Path(root).resolve()
 
+    def installed(self):
+        """Show the last resolved graph independently of the current draft."""
+        root = packages.package_owner(self.root)
+        try:
+            lock = packages.read_lock(root)
+            rows = []
+            for entry in lock.get("package", []):
+                ref = entry.get("commit", "")[:12]
+                if ref and not packages.checkout_path(root, entry).is_dir():
+                    ref += " (missing)"
+                rows.append([entry["name"], entry["version"] or "—", ref or "Local",
+                             ", ".join(entry["dependencies"]) or "—",
+                             entry.get("path") or f'{entry["git"]}  {entry["ref"]}'])
+            if lock and lock["manifest"] != packages.manifest_id(root):
+                return rows, "Requirements changed since the last install."
+            return rows, "" if rows else "No dependencies installed."
+        except (ValueError, OSError) as exc:
+            return [], str(exc)
+
     def inspect(self, text):
         try:
             if not text.strip():

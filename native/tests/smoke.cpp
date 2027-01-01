@@ -207,7 +207,22 @@ class DialogCapture final : public wxTimer
                 tabs->SetSelection(1);
                 inspect("-toml");
             } else {
+                auto* installed = wxDynamicCast(find("kicad.blocks.installed"), wxListCtrl);
+                check(installed && installed->GetItemCount() == 2, "Incomplete installed graph");
                 auto draft = text->GetText();
+                text->SetFocus();
+                wxStyledTextEvent dwell(wxEVT_STC_DWELLSTART, text->GetId());
+                dwell.SetPosition(text->PositionFromLine(2) + 2);
+                text->ProcessWindowEvent(dwell);
+                check(text->CallTipActive(), "No version tooltip");
+                text->CallTipCancel();
+                text->GotoPos(text->PositionFromLine(4) + 4);
+                wxKeyEvent shortcut(wxEVT_KEY_DOWN);
+                shortcut.m_keyCode = WXK_SPACE;
+                shortcut.SetControlDown(true);
+                text->ProcessWindowEvent(shortcut);
+                check(text->AutoCompActive(), "No completions for [dep");
+                text->AutoCompCancel();
                 draft.Replace("0.2.0", "2.0.0");
                 text->SetText(draft);
                 tabs->SetSelection(0);
@@ -1120,12 +1135,19 @@ void probe(const char* path)
             } else if (view == "-board-form") {
                 check(find("layout") && find("angle") && find("net-2"), "Board form lost a port");
                 capture_window(current, view);
+                auto* rotate = find("kicad.blocks.board.rotate");
+                auto* angle = wxDynamicCast(find("angle"), wxTextCtrl);
+                check(rotate && angle && !angle->IsShown(), "Expected collapsed coordinates");
+                wxCommandEvent click(wxEVT_BUTTON, rotate->GetId());
+                rotate->ProcessWindowEvent(click);
+                check(angle->GetValue() == "90", "Quarter turn not applied");
                 view = "-board-review";
                 current->EndModal(wxID_OK);
                 return;
             } else if (view == "-board-review") {
                 auto* list = wxDynamicCast(find("kicad.blocks.review"), wxListCtrl);
-                check(list && list->GetItemCount() == 3 && list->GetItemText(2, 5) == "VOUT", "Missing mapped net");
+                check(list && list->GetItemCount() == 3 && list->GetItemText(0, 3) == "90" &&
+                          list->GetItemText(2, 5) == "VOUT", "Missing mapped net");
                 int width = 0;
                 for (int i = 0; i < list->GetColumnCount(); ++i)
                     width += list->GetColumnWidth(i);

@@ -68,6 +68,10 @@ with tempfile.TemporaryDirectory() as home:
     draft, problem = editor.change(original, "edit", "", values)
     assert not problem and draft.startswith(original) and 'tag = "v1.0"' in draft
     assert {style for _, _, style in editor.styles(draft)} == {0, 1, 2, 3}
+    runs = editor.styles(draft)
+    assert any(draft.encode()[a:b] == b"version" for a, b, style in runs if style == 1)
+    assert "compatible" in editor.help_for("version", draft)
+    assert "Package version" in editor.help_for("version", "[package]")
     edited, problem = editor.change(draft, "edit", "logic", dict(values, selector="branch", ref="main"))
     assert not problem and 'branch = "main"' in edited and "tag =" not in edited
     assert editor.change(edited, "edit", "", values)[0] == edited

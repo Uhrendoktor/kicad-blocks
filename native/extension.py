@@ -1398,15 +1398,12 @@ def _library_dependencies(value):
     if manifest.is_symlink() or (manifest.exists() and manifest.stat().st_size > 200_000):
         raise ValueError("Choose a local manifest smaller than 200 KB.")
     previous = manifest.read_text(encoding="utf-8") if manifest.exists() else None
-    try:
-        status = packages.describe(path)
-    except ValueError as exc:
-        status = str(exc)
+    status = ""
     initial = previous if previous is not None else packages.manifest_template(path)
     draft = _package_drafts.pop(path, None)
     if draft and draft[0] == previous:
         initial = draft[1]
-        status = "Unsaved requirements from the previous attempt.\n" + status
+        status = "Unsaved requirements from the previous attempt."
     while True:
         action, content = _ui.package_dialog(path.name, initial, status, ManifestEditor(path))
         if action != "link":

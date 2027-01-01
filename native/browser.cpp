@@ -219,6 +219,15 @@ struct Browser final : public wxEvtHandler
         records->AppendColumn("Description", parent->FromDIP(130));
         auto* view = records->GetDataView();
         view->SetRowHeight(view->GetTextExtent("pdI").y + parent->FromDIP(6));
+        view->Bind(wxEVT_SIZE, [view](wxSizeEvent& event) {
+            if (view->GetColumnCount() == 2) {
+                auto* description = view->GetColumn(1);
+                const bool compact = event.GetSize().x < view->FromDIP(310);
+                if (description->IsHidden() != compact)
+                    description->SetHidden(compact);
+            }
+            event.Skip();
+        });
         records->SetToolTip("Enter or double-click to place");
         records->Bind(wxEVT_TREELIST_SELECTION_CHANGED, &Browser::on_selection, this);
         records->Bind(wxEVT_TREELIST_ITEM_ACTIVATED, &Browser::on_activate, this);
@@ -284,6 +293,7 @@ struct Browser final : public wxEvtHandler
             send("libraries", "");
         });
         libraries->SetName("kicad.blocks.libraries");
+        libraries->SetMinSize(parent->FromDIP(wxSize(98, 34)));
         actions->AddSpacer(gap);
         manage = new blocks_ui::ActionMenu(parent, "kicad.blocks.manage", "Manage", send);
         manage->SetToolTip("Library folders, implementations, PCB layouts, profiles and publishing");

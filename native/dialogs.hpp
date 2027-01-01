@@ -298,6 +298,8 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
         auto* rotate = new wxButton(scroll, wxID_ANY, wxString::FromUTF8("↶  Rotate 90°"));
         auto* direction = new wxStaticText(scroll, wxID_ANY, wxString::FromUTF8("→  0°"));
         auto* advanced = new wxCheckBox(scroll, wxID_ANY, "Exact coordinates");
+        rotate->SetName("kicad.blocks.board.rotate");
+        advanced->SetName("kicad.blocks.board.precision");
         transform->Add(rotate, 0, wxALIGN_CENTER_VERTICAL);
         transform->Add(direction, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
         transform->AddStretchSpacer();
