@@ -239,5 +239,3 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 # Global cleanup runner revision 1.
-
-# Execute cleanup after the successful dry-run inventory.
