@@ -40,6 +40,10 @@ with tempfile.TemporaryDirectory() as home:
         profiles=[{"id": "standard", "name": "Standard 3.3 V", "parameters": {}}],
         layout_files=[{"id": "compact", "name": "Compact", "path": board}],
     )
+    project = Path(home) / "Power stage.kicad_sch"
+    project_catalog = project.parent / ".kicad_blocks" / "KBlocks.kicad_sym"
+    project_catalog.parent.mkdir()
+    project_catalog.write_bytes(buck.symbol_library.read_bytes())
     signals = Path(home) / "signals"
     create_block(signals, "Signal Driver", parse_pins("IN:input, OUT:output"))
     (signals / "kicad-blocks.toml").write_text('[package]\nname = "signals"\nversion = "1.2.0"\n')
@@ -92,8 +96,19 @@ with tempfile.TemporaryDirectory() as home:
     path.with_suffix('.tmp').write_text(json.dumps(payload))
     path.with_suffix('.tmp').replace(path)
     sys.exit(0)
+if sys.argv[3] in ('apply-pcb-layout', 'validate-libraries'):
+    path = Path(sys.argv[-1])
+    payload = {'ok': True}
+    if sys.argv[3] == 'apply-pcb-layout':
+        payload['board_review'] = [{'reference': 'X1', 'layouts': [{'label': 'Compact'}],
+                                    'preferred': 0, 'pins': ['VIN', 'GND', 'VOUT']}]
+    else:
+        payload['message'] = 'Power stages · Buck Converter\\n3 pins · 1 implementation · 1 PCB layout'
+    path.with_suffix('.tmp').write_text(json.dumps(payload))
+    path.with_suffix('.tmp').replace(path)
+    sys.exit(0)
 if sys.argv[3] == 'instance':
-    assert sys.argv[4:7] == ['/tmp/Power stage.kicad_sch', '/root', 'x1']
+    assert sys.argv[4:7] == [os.environ['BLOCKS_PROJECT'], '/root', 'x1']
     directory = Path(sys.argv[7])
     request = json.loads((directory / 'request.json').read_text())
     path = Path.home() / 'model.json'
@@ -120,7 +135,7 @@ if sys.argv[3] == 'instance':
     )
     recorder.chmod(0o700)
     env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, KICAD_BLOCKS_LIBRARY=str(library),
-               BLOCKS_SYMBOL=buck.manifest["symbol_name"], KICAD_BLOCKS_PYTHON=str(recorder))
+               BLOCKS_PROJECT=str(project), BLOCKS_SYMBOL=buck.manifest["symbol_name"], KICAD_BLOCKS_PYTHON=str(recorder))
     # Launch at each real client size. Resizing the top level and capturing
     # before GTK finishes the configure/paint cycle can crop the previous frame.
     for narrow in (False, True):
@@ -142,7 +157,7 @@ if sys.argv[3] == 'instance':
         expected = {"Adwaita": "light", "Adwaita:dark": "dark"}.get(env.get("GTK_THEME"))
         assert theme in ("light", "dark") and (not expected or theme == expected), theme
         assert args[:-2] == [
-            "-E", archive, "place", "/tmp/Power stage.kicad_sch", "/root", "", str(buck.path),
+            "-E", archive, "place", str(project), "/root", "", str(buck.path),
             buck.manifest["block_id"], buck.manifest["revision"], "",
         ], args
         assert args[-2] == "--result-file", args

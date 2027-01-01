@@ -10,4 +10,4 @@ target_link_libraries(blocks_gui PRIVATE wxWidgets::wxWidgets ${CMAKE_DL_LIBS})
 add_dependencies(blocks_gui kicad_blocks_native)
 add_test(NAME browser COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/smoke.py"
     "$<TARGET_FILE:blocks_gui>" "$<TARGET_FILE:kicad_blocks_native>")
-set_tests_properties(browser PROPERTIES TIMEOUT 30)
+set_tests_properties(browser PROPERTIES TIMEOUT 60)

@@ -619,7 +619,7 @@ void probe(const char* path)
     windows.ui_window_destroy = destroy_window;
     KUA_EditorApi editor{};
     editor.ui_document_get_path = [](uint64_t, char* out, uint32_t n) {
-        return document("/tmp/Power stage.kicad_sch", out, n);
+        return document(std::getenv("BLOCKS_PROJECT"), out, n);
     };
     editor.ui_document_get_identity = [](uint64_t, char* out, uint32_t n) {
         return document("project", out, n);
@@ -663,7 +663,7 @@ void probe(const char* path)
                                               {"KB_PARAM_ENABLE", "true"},
                                               {"KB_PROFILE", applied ? "" : "standard"},
                                               {"KB_LAYOUT", "compact"}};
-        const KUA_SchematicSymbolView symbol{"/tmp/Power stage.kicad_sch", "KBlocks",
+        const KUA_SchematicSymbolView symbol{std::getenv("BLOCKS_PROJECT"), "KBlocks",
                                              std::getenv("BLOCKS_SYMBOL"), "X1", fields, 4};
         return visit(&symbol, context);
     };
@@ -1047,34 +1047,112 @@ void probe(const char* path)
         }
         check(predicate(), message);
     };
-    // Exercise the real asynchronous review window without committing a block.
-    class ReviewHook final : public wxModalDialogHook
+    // Dispatch the production forms and cancel before any write. Only the
+    // worker's copied data and the two native file choices are fixtures.
+    class ReviewHook final : public wxModalDialogHook, public wxTimer
     {
+        wxDialog* current{};
+        wxString view;
+        bool manager{}, opened{};
       public:
         bool seen = false;
+        explicit ReviewHook(const wxString& screen) : view(screen) { Register(); }
         int Enter(wxDialog* dialog) override
         {
-            check(dialog->GetTitle() == "Create block" && dialog->GetParent() == frame, "Wrong review owner");
-            auto* name = wxDynamicCast(wxWindow::FindWindowByName("name", dialog), wxTextCtrl);
-            auto* root = wxDynamicCast(wxWindow::FindWindowByName("root", dialog), wxChoice);
-            check(name && name->GetValue() == "New power stage" && root && root->GetSelection() == 0,
-                  "Create review lost its source or library");
+            check(dialog->GetParent() == frame, "Wrong review owner");
+            if (auto* file = wxDynamicCast(dialog, wxFileDialog)) {
+                file->SetPath(wxGetHomeDir() + (file->HasFlag(wxFD_SAVE) ? "/Power_blocks.kicad_pcb" : "/Compact.kicad_pcb"));
+                return wxID_OK;
+            }
+            if (auto* directory = wxDynamicCast(dialog, wxDirDialog)) {
+                directory->SetPath(wxGetHomeDir());
+                return wxID_OK;
+            }
+            if (seen)
+                return wxID_CANCEL;
+            current = dialog;
+            manager = current->GetName() == "kicad.blocks.manager";
+            if (manager)
+                check(!opened, "Manager reappeared without its edit form");
+            if (std::getenv("BLOCKS_NARROW"))
+                current->SetSize(current->FromDIP(manager ? 595 : 477), current->GetSize().y);
+            check(StartOnce(280), "Cannot schedule form review");
+            return wxID_NONE;
+        }
+        void Notify() override
+        {
+            check(current && current->IsModal(), "No modal form");
+            auto find = [&](const char* name) { return wxWindow::FindWindowByName(name, current); };
+            if (manager) {
+                auto* edit = find("kicad.blocks.manager.edit");
+                check(edit && edit->IsEnabled(), "Manager has no Edit action");
+                if (view == "-pin-form")
+                    capture_window(current, "-pins");
+                opened = true;
+                wxCommandEvent click(wxEVT_BUTTON, edit->GetId());
+                edit->ProcessWindowEvent(click);
+                return;
+            }
+            if (view == "-create") {
+                auto* name = wxDynamicCast(find("name"), wxTextCtrl);
+                auto* root = wxDynamicCast(find("root"), wxChoice);
+                check(name && name->GetValue() == "New power stage" && root && root->GetSelection() == 0,
+                      "Create review lost its source or library");
+            } else if (view == "-board-form") {
+                check(find("layout") && find("angle") && find("net-2"), "Board form lost a port");
+                capture_window(current, view);
+                view = "-board-review";
+                current->EndModal(wxID_OK);
+                return;
+            } else if (view == "-board-review") {
+                auto* list = wxDynamicCast(find("kicad.blocks.review"), wxListCtrl);
+                check(list && list->GetItemCount() == 3 && list->GetItemText(2, 5) == "VOUT", "Missing mapped net");
+            } else {
+                check(opened && find(view == "-pin-form" ? "length" :
+                                     view == "-profile-form" ? "param-ENABLE" : "default"), "Incomplete edit form");
+            }
+            capture_window(current, view);
             seen = true;
-            return wxID_CANCEL;
+            current->EndModal(wxID_CANCEL);
         }
     };
+    for (const auto& pair : std::map<std::string, std::string>{{"Parameters…", "-parameter-form"},
+                                                               {"Profiles…", "-profile-form"},
+                                                               {"Facade pin table…", "-pin-form"}}) {
+        ReviewHook review(wxString::FromUTF8(pair.second));
+        manage->choose(command(pair.first.c_str(), true));
+        check(review.seen, "Manager did not open a native edit form");
+    }
+    auto invoke = [](wxMenu* target, const wxString& label) {
+        const int id = target->FindItem(label);
+        check(id != wxNOT_FOUND && target->IsEnabled(id), "Missing active menu item");
+        wxCommandEvent event(wxEVT_MENU, id);
+        target->GetEventHandler()->ProcessEvent(event);
+    };
     {
-        ReviewHook review;
-        review.Register();
-        const int create = menu->FindItem("Create block from selection or sheet");
-        check(create != wxNOT_FOUND, "Missing creation command");
-        wxCommandEvent event(wxEVT_MENU, create);
-        menu->GetEventHandler()->ProcessEvent(event);
+        ReviewHook review("-create");
+        invoke(menu, "Create block from selection or sheet");
         wait_for([&] { return review.seen; }, "No native creation review");
+    }
+    {
+        ReviewHook review("-activity");
+        invoke(library_tools, "Validate registered libraries");
+        auto activity = [] { return wxWindow::FindWindowByName("kicad.blocks.activity", frame); };
+        wait_for([&] { return activity() && wxWindow::FindWindowByLabel("Operation results", activity()); },
+                 "No completed operation");
+        wxMilliSleep(50);
+        wxYield();
+        capture_window(activity(), "-activity");
+        activity()->Hide();
     }
     notify(true);
     auto find = [](const char* name) { return wxWindow::FindWindowByName(name, properties_panel); };
     wait_for([&] { return find("KB_PARAM_OUTPUT_VOLTAGE") != nullptr; }, "No live Properties fields");
+    {
+        ReviewHook review("-board-form");
+        invoke(menu->FindItem(menu->FindItem("PCB layouts"))->GetSubMenu(), "Apply selected PCB layout");
+        wait_for([&] { return review.seen; }, "No PCB import review");
+    }
     check(properties_category && properties_values.size() == 3 && properties_read_only.size() == 3 &&
               properties_values["kicad_blocks_instance"] == "X1 · Shared" &&
               properties_values["kicad_blocks_revision"].find("Version") == 0 &&
