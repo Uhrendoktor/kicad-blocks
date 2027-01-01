@@ -2,19 +2,21 @@
 
 ## Install (one command)
 
-The installer supports **Ubuntu 26.04 on 64-bit x86_64**. Open a terminal and paste:
+The installer supports **Ubuntu 26.04 on 64-bit x86_64**. It assumes KiCad is already installed. Open a terminal and paste:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh | bash
 ```
 
-Run it as your normal desktop user, **not** with `sudo`. It asks for your password when system changes are needed. Close all KiCad windows first.
+Run it as your normal desktop user, **not** with `sudo`. Close all KiCad windows first.
 
-The installer automatically installs the tested KiCad Nightly package when it is not already present, builds the matching KUA editor proxies and KiCad Blocks extension, installs the worker's Python dependencies, and registers the extension with KiCad. It does not rebuild KiCad itself. The native proxy build is substantial and can take a while; it needs an internet connection, a C++ build toolchain and temporary disk space.
+The installer checks for the exact supported KiCad Nightly build, its matching wxWidgets 3.4 development files, the C++ build tools, KiCad development libraries and the required Python environment. It checks everything before making changes and prints **all missing or incompatible dependencies together**. It does not install KiCad, system packages or Python packages. Install missing dependencies yourself, then rerun the same command.
 
-The installer will not replace a different KiCad Nightly version already installed. It supports the exact build listed below; it does not support stable KiCad 10.x, Windows or macOS.
+After the checks pass, the installer downloads pinned source code, builds the matching KUA proxies and Blocks extension, then installs the extension into your existing KiCad directory. The native build can take a while and needs temporary disk space. Sudo is requested only for the final write into KiCad's plugin directory.
 
-To update or repair the installation, run the same command again. To remove KiCad Blocks, run:
+The currently supported target is KiCad Nightly package `202612241626+984d9ebb91~194~ubuntu26.04.1`. Stable KiCad, other KiCad builds, Windows and macOS are not currently supported by this installer. To check dependencies without building or installing, run the downloaded script with `--check`.
+
+To update or repair the extension, run the same installation command again. To remove KiCad Blocks, run:
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh) --uninstall
