@@ -1,12 +1,26 @@
 # Install and set up KiCad Blocks
 
-## Installation status
+## Install (one command)
 
-KiCad Blocks is currently a **developer preview**. There is not yet a complete prebuilt installer or a one-command installation for ordinary users.
+The installer supports **Ubuntu 26.04 on 64-bit x86_64**. Open a terminal and paste:
 
-The project publishes source code and its Python worker dependency, but not the complete set of matching native binaries. A working installation needs both KUA editor proxies and the compiled Blocks extension, built for the exact same KiCad package and wxWidgets runtime. It cannot currently be installed as a normal KiCad Plugin and Content Manager add-on.
+```bash
+curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh | bash
+```
 
-This is why the previous instructions involved CMake, C++ and matching KiCad source: they describe a developer build, not a normal user installation. The [developer build guide](development/native-build.md) preserves those instructions.
+Run it as your normal desktop user, **not** with `sudo`. It asks for your password when system changes are needed. Close all KiCad windows first.
+
+The installer automatically installs the tested KiCad Nightly package when it is not already present, builds the matching KUA editor proxies and KiCad Blocks extension, installs the worker's Python dependencies, and registers the extension with KiCad. It does not rebuild KiCad itself. The native proxy build is substantial and can take a while; it needs an internet connection, a C++ build toolchain and temporary disk space.
+
+The installer will not replace a different KiCad Nightly version already installed. It supports the exact build listed below; it does not support stable KiCad 10.x, Windows or macOS.
+
+To update or repair the installation, run the same command again. To remove KiCad Blocks, run:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh) --uninstall
+```
+
+The uninstaller removes Blocks but leaves the shared KUA proxies in place so other KUA extensions are not broken.
 
 ## Current tested environment
 
