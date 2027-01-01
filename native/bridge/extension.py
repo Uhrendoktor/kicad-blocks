@@ -1091,9 +1091,11 @@ def _manage_facade_geometry():
         numbers = {"x": "X (mm)", "y": "Y (mm)", "angle": "Angle (°)", "length": "Length (mm)"}
         values = _ui.form(
             f"Pin geometry — {row['name']} ({row['number']})",
-            f"Project facade · {symbol_name}",
+            "",
             [(key, label, label, []) for key, label in numbers.items()],
             {key: row[key] for key in numbers}, "Save pin",
+            [(p["number"], p["name"], *(float(p[k]) for k in numbers), p is row)
+             for p in rows if p["unit"] == row["unit"]],
         )
         if values is None:
             continue

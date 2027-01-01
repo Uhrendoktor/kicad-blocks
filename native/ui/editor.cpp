@@ -106,6 +106,7 @@ extern "C" KUA_EXTENSION_EXPORT void KUA_BindSchematicUiV1(
 #include "editor/editor_menus.hpp"
 #include "common/action_menu.hpp"
 #include "editor/instance_panel.hpp"
+#include "library/pin_placement.hpp"
 #include "common/dialogs.hpp"
 #include "library/catalog_details.hpp"
 #include "library/preview.hpp"
@@ -818,9 +819,9 @@ class Editor final : public wxEvtHandler
 
     std::optional<Values> form(const std::string& title, const std::string& intro,
                                const std::vector<Field>& fields, const Values& initial,
-                               const std::string& accept)
+                               const std::string& accept, const PinContext& pins)
     {
-        return edit_form(frame.get(), title, intro, fields, initial, accept);
+        return edit_form(frame.get(), title, intro, fields, initial, accept, pins);
     }
 
     bool review(const std::string& title, const std::string& intro, const Strings& columns,
@@ -989,7 +990,8 @@ void kua_bind_plugin(py::module_& module)
         .def("values", &Editor::values)
         .def("set_values", &Editor::set_values)
         .def("manage", &Editor::manage)
-        .def("form", &Editor::form)
+        .def("form", &Editor::form, py::arg("title"), py::arg("intro"), py::arg("fields"),
+             py::arg("initial"), py::arg("accept"), py::arg("pins") = PinContext{})
         .def("review", &Editor::review)
         .def("report", &Editor::report)
         .def("save_board", &Editor::save_board)

@@ -189,7 +189,7 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
 
 std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const std::string& intro,
                                 const std::vector<Field>& fields, const Values& initial,
-                                const std::string& accept)
+                                const std::string& accept, const PinContext& pins)
 {
     if (!owner || owner->IsBeingDeleted())
         return {};
@@ -211,14 +211,15 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
     std::map<std::string, std::function<std::string()>> read;
     wxBoxSizer* parameter = nullptr;
     const bool board = initial.count("layout") && initial.count("angle");
-    auto* precision = board ? new wxFlexGridSizer(2, gap, gap) : nullptr;
+    const bool pin = !pins.empty();
+    auto* precision = (board || pin) ? new wxFlexGridSizer(2, gap, gap) : nullptr;
     if (precision)
         precision->AddGrowableCol(1);
     for (const auto& [key, label, tip, options] : fields) {
         auto* name = new wxStaticText(scroll, wxID_ANY, wxEmptyString);
         name->SetLabelText(wxString::FromUTF8(label));
         name->Wrap(dialog.FromDIP(178));
-        const bool position = board && (key == "x" || key == "y" || key == "angle");
+        const bool position = precision && (key == "x" || key == "y" || key == "angle" || key == "length");
         auto* target = position ? precision : grid;
         const bool compact = parameter && key == "type";
         if (!compact)
@@ -271,11 +272,20 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
     if (precision) {
         auto* transform = new wxBoxSizer(wxHORIZONTAL);
         auto* angle = wxDynamicCast(wxWindow::FindWindowByName("angle", scroll), wxTextCtrl);
+        if (pin) {
+            auto field = [scroll](const char* name) {
+                return wxDynamicCast(wxWindow::FindWindowByName(name, scroll), wxTextCtrl);
+            };
+            auto* placement = new PinPlacement(scroll, pins, field("x"), field("y"), angle, field("length"));
+            contents->Add(placement, 1, wxEXPAND | wxBOTTOM, gap);
+        }
         auto* rotate = new wxButton(scroll, wxID_ANY, wxString::FromUTF8("↶  Rotate 90°"));
         auto* direction = new wxStaticText(scroll, wxID_ANY, wxString::FromUTF8("→  0°"));
         auto* advanced = new wxCheckBox(scroll, wxID_ANY, "Exact coordinates");
-        rotate->SetName("kicad.blocks.board.rotate");
-        advanced->SetName("kicad.blocks.board.precision");
+        if (pin)
+            direction->SetLabelText(wxString::FromUTF8("Pin  ") + angle->GetValue() + wxString::FromUTF8("°"));
+        rotate->SetName(pin ? "kicad.blocks.pin.rotate" : "kicad.blocks.board.rotate");
+        advanced->SetName(pin ? "kicad.blocks.pin.precision" : "kicad.blocks.board.precision");
         transform->Add(rotate, 0, wxALIGN_CENTER_VERTICAL);
         transform->Add(direction, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
         transform->AddStretchSpacer();
@@ -290,13 +300,13 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
         });
         rotate->Bind(wxEVT_BUTTON, [angle](wxCommandEvent&) {
             double value = 0;
-            if (angle->GetValue().ToDouble(&value))
-                angle->SetValue(wxString::Format("%g", std::fmod(value + 90, 360)));
+            if (angle->GetValue().ToCDouble(&value))
+                angle->SetValue(wxString::FromCDouble(std::fmod(value + 90, 360)));
         });
         angle->Bind(wxEVT_TEXT, [angle, direction, scroll](wxCommandEvent&) {
             double value = 0;
             wxString label;
-            if (angle->GetValue().ToDouble(&value)) {
+            if (angle->GetValue().ToCDouble(&value)) {
                 const char* arrow = value == 0 ? "→ " : value == 90 ? "↑ " :
                                     value == 180 ? "← " : value == 270 ? "↓ " : "";
                 label = wxString::FromUTF8(arrow) + angle->GetValue() + wxString::FromUTF8("°");
@@ -326,6 +336,8 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
     });
     if (!fields.empty()) {
         auto* first = wxWindow::FindWindowByName(wxString::FromUTF8(std::get<0>(fields.front())), scroll);
+        if (pin)
+            first = wxWindow::FindWindowByName("kicad.blocks.pin-position", scroll);
         if (first) {
             first->SetFocus();
             if (auto* entry = wxDynamicCast(first, wxTextCtrl))

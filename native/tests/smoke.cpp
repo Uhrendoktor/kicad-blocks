@@ -1173,6 +1173,22 @@ void probe(const char* path)
                                      view == "-profile-form" ? "param-ENABLE" : "default"), "Incomplete edit form");
             }
             capture_window(current, view);
+            if (view == "-pin-form") {
+                auto* position = find("kicad.blocks.pin-position");
+                auto* x = wxDynamicCast(find("x"), wxTextCtrl);
+                auto* angle = wxDynamicCast(find("angle"), wxTextCtrl);
+                check(position && x && angle && !x->IsShown(), "Expected an interactive pin diagram");
+                double before = 0, after = 0;
+                check(x->GetValue().ToCDouble(&before), "Missing initial pin coordinate");
+                wxKeyEvent nudge(wxEVT_CHAR_HOOK);
+                nudge.m_keyCode = WXK_RIGHT;
+                position->ProcessWindowEvent(nudge);
+                check(x->GetValue().ToCDouble(&after) && std::abs(after - before - 1.27) < 0.001,
+                      "Pin did not move one grid step");
+                nudge.m_keyCode = 'R';
+                position->ProcessWindowEvent(nudge);
+                check(angle->GetValue() == "90", "Pin did not rotate");
+            }
             seen = true;
             current->EndModal(wxID_CANCEL);
         }
