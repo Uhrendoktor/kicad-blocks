@@ -213,7 +213,7 @@ Broken manifests are reported as validation errors rather than silently skipped.
 | --- | --- |
 | Default shared library folder | `~/Documents/KiCad/Blocks` |
 | Override for new blocks | `KICAD_BLOCKS_LIBRARY=/path/to/library` |
-| Persisted library preferences | `platformdirs` user config path: Linux `~/.config/kicad-blocks/settings.json`, macOS `~/Library/Application Support/kicad-blocks/settings.json`, Windows `%LOCALAPPDATA%\\kicad-blocks\\settings.json` |
+| Persisted library preferences | `platformdirs` user config path: Linux `~/.config/kicad-blocks/settings.json`, macOS `~/Library/Application Support/kicad-blocks/settings.json`, Windows `%LOCALAPPDATA%\kicad-blocks\settings.json` |
 | Appearance | Controls inherit the editor’s wxWidgets theme. |
 | IPC worker interpreter | `KICAD_BLOCKS_PYTHON` overrides the build interpreter for worker commands only. |
 | Project-local assets | `<project>/.kicad_blocks/` |
