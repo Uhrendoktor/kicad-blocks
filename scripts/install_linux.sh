@@ -70,6 +70,11 @@ PROXY_DIR="$BUILD_ROOT/kua-proxies"
 BLOCKS_BUILD="$BUILD_ROOT/blocks-build"
 WX_BUILD_CONFIG="$KUA_BUILD/kua-wx-build-config.json"
 PYTHON="${KICAD_BLOCKS_PYTHON:-$(command -v python3 || true)}"
+if [[ -n "$PYTHON" && -x "$PYTHON" ]]; then
+  PYTHON_SCRIPTS="$("$PYTHON" -c 'import sysconfig; print(sysconfig.get_path("scripts"))' 2>/dev/null || true)"
+  if [[ -n "$PYTHON_SCRIPTS" && -d "$PYTHON_SCRIPTS" ]]; then PATH="$PYTHON_SCRIPTS:$PATH"; fi
+fi
+export PATH
 
 MISSING=""
 add_missing() {
@@ -188,6 +193,13 @@ check_prerequisites() {
   for command_name in dpkg-query find git cmake ninja c++ nm readelf wx-config pkg-config pgrep sudo sha256sum sed head uv; do
     need_command "$command_name"
   done
+  if command -v uv >/dev/null 2>&1; then
+    local uv_version
+    uv_version="$(uv --version 2>/dev/null | awk '{print $2}' || true)"
+    if [[ "$uv_version" != "0.13.15" ]]; then
+      add_missing "uv command: expected version 0.13.15 (found ${uv_version:-unavailable})"
+    fi
+  fi
 
   if command -v dpkg-query >/dev/null 2>&1; then
     local actual_kicad
