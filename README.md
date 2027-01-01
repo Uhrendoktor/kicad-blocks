@@ -10,7 +10,7 @@ The ECC83 example shows the schematic preview beside the selected instance’s P
 
 ## Install
 
-KiCad Blocks is currently a developer preview. **A complete prebuilt installer and one-command installation are not available yet.** The native extension and both KUA editor proxies must match the installed KiCad package and wxWidgets runtime. See the [installation status](docs/getting-started.md) before attempting a [developer source build](docs/development/native-build.md).
+For **Ubuntu 26.04 x86_64**, install with one command: `curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh | bash`. The installer installs the tested KiCad Nightly build, compiles the matching KUA proxies and Blocks extension, and installs them. This is a local native build, not a precompiled package; it requires sudo access, an internet connection and a C++ toolchain. Other operating systems and KiCad builds are not currently supported. See the [installation guide](docs/getting-started.md) for details.
 
 ## Work in KiCad
 
