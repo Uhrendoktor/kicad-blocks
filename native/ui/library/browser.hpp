@@ -11,16 +11,10 @@ namespace
  */
 struct Browser final : public wxEvtHandler
 {
-    Send dispatch;
     wxWeakRef<wxPanel> panel;
     wxWeakRef<wxSearchCtrl> search;
-    struct BlockRow final : public wxClientData {
-        explicit BlockRow(int row) : index(row) {}
-        int index;
-    };
-    wxWeakRef<wxTreeListCtrl> records;
-    bool updating = false;
-    wxWeakRef<wxStaticText> result_count;
+    wxWeakRef<wxSearchCtrl> library_filter;
+    wxWeakRef<LibraryNavigator> navigator;
     wxWeakRef<CatalogDetails> summary;
     wxWeakRef<wxChoice> variants;
     wxWeakRef<wxChoice> layouts;
@@ -34,7 +28,7 @@ struct Browser final : public wxEvtHandler
     std::string selected_key;
 
     Browser(wxPanel* parent, const Send& send, const KUA_HostApi* host,
-            kua::editor_frame_handle frame, kua::window_handle token) : dispatch(send), panel(parent)
+            kua::editor_frame_handle frame, kua::window_handle token) : panel(parent)
     {
         const auto gap = parent->FromDIP(7);
         auto* body = new wxBoxSizer(wxVERTICAL);
@@ -43,79 +37,36 @@ struct Browser final : public wxEvtHandler
         auto* right = new wxBoxSizer(wxVERTICAL);
         left->SetMinSize(parent->FromDIP(wxSize(215, -1)));
         right->SetMinSize(parent->FromDIP(wxSize(355, -1)));
-        columns->Add(left, 2, wxEXPAND | wxRIGHT, gap);
-        columns->Add(right, 3, wxEXPAND);
-        body->Add(columns, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
+        columns->Add(left, 4, wxEXPAND | wxRIGHT, gap);
+        columns->Add(right, 5, wxEXPAND);
+
         auto row = [&] {
             auto* s = new wxBoxSizer(wxHORIZONTAL);
             body->Add(s, 0, wxEXPAND | wxALL, gap);
             return s;
         };
         auto button = [&](wxSizer* s, const char* text, const char* tip, auto click) {
-            auto* b = new wxButton(parent, wxID_ANY, wxString::FromUTF8(text), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+            auto* b = new wxButton(parent, wxID_ANY, wxString::FromUTF8(text), wxDefaultPosition, wxDefaultSize);
             b->SetToolTip(tip);
             b->Bind(wxEVT_BUTTON, [click](wxCommandEvent&) { click(); });
             s->Add(b, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
             return b;
         };
 
-        search = new wxSearchCtrl(parent, wxID_ANY);
-        search->SetName("kicad.blocks.search");
-        search->SetDescriptiveText("Find blocks");
-        search->ShowCancelButton(true);
-        search->SetToolTip("Find a block, pin or parameter (Ctrl+F). Down moves to the results.");
-        search->SetHelpText("Search blocks by name, pin or parameter. Press Down to browse results.");
-        search->Bind(wxEVT_TEXT, [send](wxCommandEvent& e) {
-            send("search", e.GetString().ToStdString(wxConvUTF8));
-        });
-        auto* tools = new wxBoxSizer(wxHORIZONTAL);
-        left->Add(tools, 0, wxEXPAND | wxBOTTOM, gap);
-        tools->Add(search.get(), 1, wxALIGN_CENTER_VERTICAL);
-        const auto icon = wxArtProvider::GetBitmap(wxART_REFRESH, wxART_BUTTON, parent->FromDIP(wxSize(16, 16)));
-        wxButton* refresh = icon.IsOk()
-            ? new wxBitmapButton(parent, wxID_ANY, icon, wxDefaultPosition, parent->FromDIP(wxSize(34, 34)))
-            : new wxButton(parent, wxID_ANY, "Refresh", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-        refresh->SetName("Refresh libraries");
-        refresh->SetToolTip("Reload all registered libraries");
-        refresh->Bind(wxEVT_BUTTON, [send](wxCommandEvent&) { send("refresh", ""); });
-        tools->Add(refresh, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
-
-        result_count = new wxStaticText(parent, wxID_ANY, "0 blocks");
-        result_count->SetName("kicad.blocks.result-count");
-        tools->Add(result_count.get(), 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
-        records = new wxTreeListCtrl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTL_SINGLE);
-        records->SetName("kicad.blocks.records");
-        records->AppendColumn("Library / Block", parent->FromDIP(159));
-        records->AppendColumn("Description", parent->FromDIP(130));
-        auto* view = records->GetDataView();
-        view->SetRowHeight(view->GetTextExtent("pdI").y + parent->FromDIP(6));
-        view->Bind(wxEVT_SIZE, [view](wxSizeEvent& event) {
-            if (view->GetColumnCount() == 2) {
-                auto* description = view->GetColumn(1);
-                const bool compact = event.GetSize().x < view->FromDIP(310);
-                if (description->IsHidden() != compact)
-                    description->SetHidden(compact);
-            }
-            event.Skip();
-        });
-        records->SetToolTip("Enter or double-click to place");
-        records->Bind(wxEVT_TREELIST_SELECTION_CHANGED, &Browser::on_selection, this);
-        records->Bind(wxEVT_TREELIST_ITEM_ACTIVATED, &Browser::on_activate, this);
-        parent->Bind(wxEVT_CHAR_HOOK, [filter = search, list = records](wxKeyEvent& event) {
+        navigator = new LibraryNavigator(parent, send);
+        search = navigator->search;
+        library_filter = navigator->filter;
+        left->Add(navigator.get(), 1, wxEXPAND);
+        parent->Bind(wxEVT_CHAR_HOOK, [filter = search](wxKeyEvent& event) {
             if (filter && event.GetModifiers() == wxMOD_CMD && event.GetKeyCode() == 'F') {
                 filter->SetFocus();
                 filter->SelectAll();
-            } else if (filter && list && list->GetFirstItem().IsOk() && event.GetKeyCode() == WXK_DOWN &&
-                       !event.HasAnyModifiers() && filter->HasFocus()) {
-                list->GetDataView()->SetFocus();
             } else {
                 event.Skip();
             }
         });
-        records->SetMinSize(parent->FromDIP(wxSize(120, 55)));
-        left->Add(records.get(), 1, wxEXPAND);
-        summary = new CatalogDetails(parent);
-        preview = std::make_unique<Preview>(host, frame, token, parent, right, summary.get(), gap);
+        summary = new CatalogDetails(parent, send);
+        preview = std::make_unique<Preview>(host, frame, token, parent, left, right, summary.get(), gap);
 
         auto* assets = new wxBoxSizer(wxHORIZONTAL);
         assets->AddStretchSpacer();
@@ -163,7 +114,8 @@ struct Browser final : public wxEvtHandler
             send("libraries", "");
         });
         libraries->SetName("kicad.blocks.libraries");
-        libraries->SetMinSize(parent->FromDIP(wxSize(98, 34)));
+        libraries->SetBitmap(wxArtProvider::GetBitmap(wxART_FOLDER_OPEN, wxART_BUTTON));
+        libraries->SetMinSize(parent->FromDIP(wxSize(121, 36)));
         actions->AddSpacer(gap);
         manage = new blocks_ui::ActionMenu(parent, "kicad.blocks.manage", "Manage", send);
         manage->SetToolTip("Library folders, implementations, PCB layouts, profiles and publishing");
@@ -177,37 +129,34 @@ struct Browser final : public wxEvtHandler
         manage->add("manage-profiles", "Profiles…");
         manage->separator();
         manage->add("publish", "Publish…");
+        manage->SetMinSize(parent->FromDIP(wxSize(96, 36)));
         actions->Add(manage.get(), 0, wxALIGN_CENTER_VERTICAL);
+        auto* refresh = new wxBitmapButton(parent, wxID_ANY, wxArtProvider::GetBitmap(wxART_REFRESH, wxART_BUTTON),
+                                            wxDefaultPosition, parent->FromDIP(wxSize(38, 36)));
+        refresh->SetToolTip("Reload libraries");
+        refresh->SetName("Refresh libraries");
+        refresh->Bind(wxEVT_BUTTON, [send](wxCommandEvent&) { send("refresh", ""); });
+        actions->Add(refresh, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
+        actions->Add(new wxStaticLine(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLI_VERTICAL),
+                     0, wxEXPAND | wxLEFT | wxTOP | wxBOTTOM, gap);
         auto* create = button(actions, "Create block…", "Create from the current sheet or selection", [send] { send("create-block", ""); });
-        create->SetMinSize(wxSize(create->GetTextExtent(create->GetLabelText()).x + parent->FromDIP(32),
-                                  parent->FromDIP(34)));
+        create->SetName("kicad.blocks.create");
+        create->SetBitmap(wxArtProvider::GetBitmap(wxART_NEW, wxART_BUTTON));
+        create->SetBitmapMargins(parent->FromDIP(6), 0);
+        create->SetMinSize(wxSize(create->GetTextExtent(create->GetLabelText()).x + parent->FromDIP(66),
+                                  parent->FromDIP(36)));
         actions->AddStretchSpacer();
         place = button(actions, "Place block", "Register the facade and place it in Eeschema", [send] {
             send("place", "");
         });
         place->SetBitmap(wxArtProvider::GetBitmap(wxART_PLUS, wxART_BUTTON));
-        place->SetMinSize(parent->FromDIP(wxSize(112, 31)));
+        place->SetMinSize(parent->FromDIP(wxSize(128, 36)));
+        body->Add(new wxStaticLine(parent), 0, wxEXPAND);
+        body->Add(columns, 1, wxEXPAND | wxALL, gap);
 
         parent->SetSizer(body);
         parent->SetMinSize(parent->FromDIP(wxSize(590, 420)));
         parent->Layout();
-    }
-
-    void on_selection(wxTreeListEvent&)
-    {
-        if (updating || !records || !records->GetSelection().IsOk())
-            return;
-        auto* data = static_cast<BlockRow*>(records->GetItemData(records->GetSelection()));
-        dispatch("select", std::to_string(data ? data->index : -1));
-    }
-
-    void on_activate(wxTreeListEvent& event)
-    {
-        if (records && event.GetItem().IsOk() && event.GetItem() == records->GetSelection() &&
-            records->GetItemData(event.GetItem()) && place && place->IsEnabled())
-            dispatch("place", "");
-        else
-            event.Skip();
     }
 
     /** @brief Whether the KUA-owned panel still has a live native window. */
@@ -225,48 +174,6 @@ struct Browser final : public wxEvtHandler
     {
         if (auto* control = search.get())
             control->SetFocus();
-    }
-
-    /** @brief Replace the visible block rows and apply the Python-selected row index. */
-    void results(const Strings& labels, int index, const Strings& roots, const std::vector<int>& groups,
-                 const Strings& descriptions)
-    {
-        if (!records || labels.size() != groups.size())
-            return;
-        wxWindowUpdateLocker lock(records.get());
-        updating = true;
-        records->DeleteAllItems();
-        const auto top = records->GetRootItem();
-        std::vector<wxTreeListItem> folders;
-        for (const auto& root : roots) {
-            const auto folder = records->AppendItem(top, wxString::FromUTF8(root));
-            folders.push_back(folder);
-        }
-        wxTreeListItem target;
-        for (size_t i = 0; i < labels.size(); ++i) {
-            if (groups[i] < 0 || static_cast<size_t>(groups[i]) >= folders.size())
-                continue;
-            const auto item = records->AppendItem(folders[groups[i]], wxString::FromUTF8(labels[i]), -1, -1,
-                                                  new BlockRow(static_cast<int>(i)));
-            if (i < descriptions.size())
-                records->SetItemText(item, 1, wxString::FromUTF8(descriptions[i]));
-            if (static_cast<int>(i) == index)
-                target = item;
-        }
-        for (const auto& folder : folders)
-            records->Expand(folder);
-        if (target.IsOk()) {
-            records->Select(target);
-            records->EnsureVisible(target);
-        } else {
-            records->UnselectAll();
-        }
-        updating = false;
-        if (auto* count = result_count.get()) {
-            const char* suffix = labels.size() == 1 ? " block" : " blocks";
-            count->SetLabel(wxString::FromUTF8(std::to_string(labels.size()) + suffix));
-            count->GetParent()->Layout();
-        }
     }
 
     /**

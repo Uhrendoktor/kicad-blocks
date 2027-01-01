@@ -3,8 +3,15 @@
     "title": "Library browser",
     "source": "ui/library/browser.hpp",
     "marker": "Browser final",
-    "task": "Search libraries, expand folders and place a block",
+    "task": "Filter library and block columns and place a block",
     "image": "native-browser"
+  },
+  {
+    "title": "Library tree",
+    "source": "ui/library/navigator.hpp",
+    "marker": "LibraryNavigator final",
+    "task": "Expand libraries and inspect a block while browsing",
+    "image": "tree"
   },
   {
     "title": "Preview tabs",

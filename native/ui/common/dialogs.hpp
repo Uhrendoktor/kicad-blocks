@@ -2,6 +2,7 @@
 
 // Dialogs stay parented to the invoking editor. Python sees only stable
 // field keys and copied values, including the IDs behind choice labels.
+#include "field_strip.hpp"
 #include <cmath>
 #include <wx/checkbox.h>
 #include <wx/gauge.h>
@@ -92,10 +93,7 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
         else
             event.Skip();
     });
-    auto* detail = new wxTextCtrl(&dialog, wxID_ANY, {}, wxDefaultPosition,
-                                  dialog.FromDIP(wxSize(100, 76)), wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP | wxTE_RICH2);
-    detail->SetName("kicad.blocks.manager.detail");
-    detail->SetMargins(dialog.FromDIP(8), dialog.FromDIP(6));
+    auto* detail = new FieldStrip(&dialog, columns, actions.empty() ? static_cast<int>(columns.size() - 1) : 0);
     body->Add(detail, 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
     auto* tools = new wxWrapSizer(wxHORIZONTAL);
     std::vector<wxButton*> buttons;
@@ -129,35 +127,7 @@ RowResult manage_rows(wxWindow* owner, const std::string& title, const Strings& 
             buttons[i]->Enable(std::find(allowed.begin(), allowed.end(), -1) != allowed.end() ||
                                std::find(allowed.begin(), allowed.end(), selected) != allowed.end());
         }
-        wxString description;
-        if (selected == wxNOT_FOUND) {
-            if (rows.empty())
-                description = "No entries yet.";
-            else if (!list->GetItemCount())
-                description = "No matching rows. Clear the filter to show all entries.";
-            else
-                description = "Select a row to see its details.";
-        } else if (actions.empty()) {
-            description = wxString::FromUTF8(rows[selected].back());
-        } else {
-            description = wxString::FromUTF8(rows[selected].front());
-            for (size_t i = 1; i < columns.size(); ++i) {
-                const auto& cell = rows[selected][i];
-                if (cell.empty())
-                    continue;
-                if (columns[i] == "Folder" || columns[i] == "Description" || cell.size() > 60)
-                    description += "\n" + wxString::FromUTF8(cell);
-                else
-                    description += wxString::FromUTF8("   ·   " + columns[i] + " " + cell);
-            }
-        }
-        detail->ChangeValue(description);
-        if (selected != wxNOT_FOUND && !actions.empty()) {
-            wxTextAttr style;
-            style.SetFontWeight(wxFONTWEIGHT_BOLD);
-            detail->SetStyle(0, wxString::FromUTF8(rows[selected].front()).size(), style);
-        }
-        detail->ShowPosition(0);
+        detail->select(selected == wxNOT_FOUND ? Strings{} : rows[selected]);
     };
     list->Bind(wxEVT_LIST_ITEM_SELECTED, [&](wxListEvent&) { refresh(); });
     list->Bind(wxEVT_LIST_ITEM_DESELECTED, [&](wxListEvent&) { refresh(); });
@@ -256,7 +226,13 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
         auto it = initial.find(key);
         const auto value = it == initial.end() ? std::string{} : it->second;
         wxWindow* control;
-        if (options.empty()) {
+        if (board && key.rfind("net-", 0) == 0) {
+            auto* combo = new wxComboBox(scroll, wxID_ANY, wxString::FromUTF8(value));
+            for (const auto& option : options)
+                combo->Append(wxString::FromUTF8(option.second));
+            read[key] = [combo] { return combo->GetValue().ToStdString(wxConvUTF8); };
+            control = combo;
+        } else if (options.empty()) {
             auto* text = new wxTextCtrl(scroll, wxID_ANY, wxString::FromUTF8(value));
             if (key.rfind("param-", 0) == 0)
                 text->SetHint(wxString::FromUTF8(tip));
@@ -397,19 +373,11 @@ bool review_changes(wxWindow* owner, const std::string& title, const std::string
     }
     fit_columns(*changes, columns);
     body->Add(changes, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
-    auto* detail = new wxTextCtrl(&dialog, wxID_ANY, {}, wxDefaultPosition, dialog.FromDIP(wxSize(-1, 62)),
-                                  wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP);
-    detail->SetMargins(gap, gap / 2);
+    auto* detail = new FieldStrip(&dialog, columns, static_cast<int>(columns.size() - 1));
     body->Add(detail, 0, wxEXPAND | wxALL, gap);
-    changes->Bind(wxEVT_LIST_ITEM_SELECTED, [columns, changes, detail](wxListEvent& event) {
-        wxString value;
-        for (size_t i = 0; i < columns.size(); ++i) {
-            if (i)
-                value += wxString::FromUTF8("   ·   ");
-            value += wxString::FromUTF8(columns[i]) + " " + changes->GetItemText(event.GetIndex(), i);
-        }
-        detail->ChangeValue(value);
-        detail->ShowPosition(0);
+    changes->Bind(wxEVT_LIST_ITEM_SELECTED, [&rows, detail](wxListEvent& event) {
+        if (event.GetIndex() >= 0 && static_cast<size_t>(event.GetIndex()) < rows.size())
+            detail->select(rows[event.GetIndex()]);
     });
     changes->SetItemState(0, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
     dialog.SetMinSize(dialog.FromDIP(wxSize(460, 315)));

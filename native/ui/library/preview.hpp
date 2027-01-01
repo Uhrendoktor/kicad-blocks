@@ -48,7 +48,7 @@ class Preview final : public wxEvtHandler
     wxWeakRef<wxStaticText> title;
     std::array<wxWeakRef<wxPanel>, 3> holders;
     std::array<wxWeakRef<wxStaticText>, 3> notices;
-    wxWeakRef<wxStaticText> navigation, description;
+    wxWeakRef<wxStaticText> navigation, description, library, ports;
     wxBoxSizer* facadeRow = nullptr;
     wxBoxSizer* circuitRow = nullptr;
     wxBoxSizer* boardRow = nullptr;
@@ -178,9 +178,31 @@ class Preview final : public wxEvtHandler
         const auto& groups = std::get<2>(details);
         navigation->Show(!identity.empty());
         size_t pins = 0;
-        for (const auto& group : groups)
-            if (group.first.rfind("Connections", 0) == 0)
-                pins = group.second.size();
+        wxString pin_names, origin;
+        for (const auto& [section, entries] : groups) {
+            if (section.rfind("Connections", 0) == 0) {
+                pins = entries.size();
+                for (const auto& entry : entries) {
+                    if (!pin_names.empty())
+                        pin_names += wxString::FromUTF8("   ·   ");
+                    pin_names += wxString::FromUTF8(entry.first);
+                }
+            } else if (section == "Source") {
+                for (const auto& [key, value] : entries) {
+                    if (key == "Library")
+                        origin = wxString::FromUTF8(value);
+                    if (key == "Version")
+                        origin += wxString::FromUTF8("   ·   v" + value);
+                }
+            }
+        }
+        auto display = [](wxStaticText* line, const wxString& value) {
+            line->SetLabelText(value);
+            line->SetToolTip(value);
+            line->Show(!value.empty());
+        };
+        display(library.get(), origin);
+        display(ports.get(), pin_names);
         auto count = [](size_t n, const char* noun) {
             return std::to_string(n) + " " + noun + (n == 1 ? "" : "s");
         };
@@ -287,29 +309,27 @@ class Preview final : public wxEvtHandler
 
   public:
     Preview(const KUA_HostApi* api, kua::editor_frame_handle frame, kua::window_handle token,
-            wxPanel* owner, wxBoxSizer* body, CatalogDetails* info, int gap)
+            wxPanel* owner, wxBoxSizer* left, wxBoxSizer* body, CatalogDetails* info, int gap)
         : host(api), client(api, frame), parent(token), panel(owner), summary(info)
     {
         Bind(wxEVT_TIMER, &Preview::fit_visible, this, fitTimer.GetId());
-        auto* toolbar = new wxBoxSizer(wxHORIZONTAL);
-        title = new wxStaticText(owner, wxID_ANY, "Block", wxDefaultPosition, wxDefaultSize,
-                                 wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
-        title->SetFont(title->GetFont().Bold().Larger());
-        title->SetMinSize(owner->FromDIP(wxSize(110, 28)));
-        toolbar->Add(title.get(), 1, wxALIGN_CENTER_VERTICAL);
-        navigation = new wxStaticText(owner, wxID_ANY, " ",
-                                      wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
-        navigation->SetName("kicad.blocks.navigation");
+        left->Add(new wxStaticLine(owner), 0, wxEXPAND | wxTOP | wxBOTTOM, gap);
+        auto line = [owner, left](const char* name, bool heading = false) {
+            auto* text = new wxStaticText(owner, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                          wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
+            text->SetName(name);
+            if (heading)
+                text->SetFont(text->GetFont().Bold().Larger());
+            text->SetMinSize(wxSize(owner->FromDIP(90), text->GetCharHeight() + owner->FromDIP(5)));
+            left->Add(text, 0, wxEXPAND | wxLEFT | wxRIGHT, owner->FromDIP(4));
+            return text;
+        };
+        title = line("kicad.blocks.title", true);
+        description = line("kicad.blocks.description");
+        library = line("kicad.blocks.library-version");
+        ports = line("kicad.blocks.ports");
+        navigation = line("kicad.blocks.navigation");
         navigation->SetToolTip("Use your KiCad mouse settings to zoom and pan. Double-click or press Home to fit.");
-        navigation->SetFont(navigation->GetFont().Smaller());
-        navigation->SetMinSize(owner->FromDIP(wxSize(205, -1)));
-        toolbar->Add(navigation.get(), 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
-
-        body->Add(toolbar, 0, wxEXPAND);
-        description = new wxStaticText(owner, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
-                                       wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
-        description->SetMinSize(wxSize(-1, owner->GetCharHeight() + gap / 2));
-        body->Add(description.get(), 0, wxEXPAND | wxBOTTOM, gap);
         selector = new wxNotebook(owner, wxID_ANY);
         selector->SetName("kicad.blocks.preview");
         const char* labels[] = {"Facade", "Schematic", "PCB", "Details"};

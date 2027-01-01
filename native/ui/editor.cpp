@@ -111,6 +111,7 @@ extern "C" KUA_EXTENSION_EXPORT void KUA_BindSchematicUiV1(
 #include "library/preview.hpp"
 #include "library/dependency_dialog.hpp"
 #include "common/choices.hpp"
+#include "library/navigator.hpp"
 #include "library/browser.hpp"
 #include "library/layout_manager.hpp"
 #include "library/library_manager.hpp"
@@ -644,10 +645,10 @@ class Editor final : public wxEvtHandler
 
     /** @brief Replace visible rows with the Python service's filtered result snapshot. */
     void results(const Strings& labels, int index, const Strings& roots, const std::vector<int>& groups,
-                 const Strings& descriptions)
+                 const Strings& descriptions, int scope)
     {
-        if (browser)
-            browser->results(labels, index, roots, groups, descriptions);
+        if (browser && browser->alive())
+            browser->navigator->results(labels, index, roots, groups, descriptions, scope);
     }
 
     /** @brief Replace the detail text and available implementation/layout choices. */
@@ -780,12 +781,14 @@ class Editor final : public wxEvtHandler
 
     void clear_search()
     {
-        if (browser && browser->search)
+        if (browser && browser->search) {
             browser->search->ChangeValue("");
+            browser->library_filter->ChangeValue("");
+        }
     }
 
     void render(const std::string& title, const std::vector<Field>& fields, const Values& values,
-                const Strings& info, const Choices& actions, const Strings& summary, bool editable)
+                const std::vector<DetailGroup>& info, const Choices& actions, const Strings& summary, bool editable)
     {
         if (block) {
             show_selection_properties(host, editor_frame, summary);

@@ -5,7 +5,6 @@
 
 namespace
 {
-using DetailGroup = std::pair<std::string, Choices>;
 using CatalogInfo = std::tuple<std::string, std::string, std::vector<DetailGroup>>;
 
 // Keep descriptions, labels and values distinct. In particular, never infer
@@ -15,6 +14,7 @@ class CatalogDetails final : public wxScrolledWindow
     CatalogInfo content;
     wxString selection;
     const int gap;
+    Send send;
 
     void show_all()
     {
@@ -46,13 +46,14 @@ class CatalogDetails final : public wxScrolledWindow
             text->SetFont(GetFont().Bold());
         text->SetLabelText(wxString::FromUTF8(value));
         text->SetToolTip(wxString::FromUTF8(value));
+        text->SetMinSize(wxSize(FromDIP(38), text->GetCharHeight() + FromDIP(2)));
         return text;
     }
 
   public:
-    explicit CatalogDetails(wxPanel* owner)
+    CatalogDetails(wxPanel* owner, const Send& dispatch)
         : wxScrolledWindow(owner, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxBORDER_NONE),
-          gap(FromDIP(8))
+          gap(FromDIP(7)), send(dispatch)
     {
         SetName("kicad.blocks.details");
         SetMinSize(FromDIP(wxSize(120, 75)));
@@ -74,26 +75,69 @@ class CatalogDetails final : public wxScrolledWindow
         auto* body = GetSizer();
         body->Clear(true);
         const auto& groups = std::get<2>(content);
-        if (!groups.empty()) {
-            auto* all = new wxButton(this, wxID_ANY, wxString::FromUTF8("Full details…"),
-                                     wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-            all->SetMinSize(FromDIP(wxSize(98, 31)));
-            all->SetName("kicad.blocks.details.open");
-            all->SetToolTip("Read and copy full values, paths and KiCad selection IDs");
-            all->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { show_all(); });
-            body->Add(all, 0, wxALIGN_RIGHT | wxALL, gap);
-        }
+        auto group = [&](const std::string& key) -> const Choices& {
+            static const Choices empty;
+            for (const auto& entry : groups)
+                if (entry.first == key)
+                    return entry.second;
+            return empty;
+        };
+        auto heading = [&](const std::string& section, const char* text, const char* command) {
+            auto* row = new wxBoxSizer(wxHORIZONTAL);
+            row->Add(label(section, true), 1, wxALIGN_CENTER_VERTICAL);
+            auto* button = new wxButton(this, wxID_ANY, wxString::FromUTF8(text), wxDefaultPosition,
+                                        wxDefaultSize, wxBU_EXACTFIT);
+            button->SetMinSize(wxSize(button->GetTextExtent(button->GetLabelText()).x + 4 * gap, FromDIP(30)));
+            button->SetName("kicad.blocks.details." + wxString::FromUTF8(command));
+            button->Bind(wxEVT_BUTTON, [dispatch = send, command](wxCommandEvent&) { dispatch(command, ""); });
+            row->Add(button, 0, wxLEFT, gap);
+            body->Add(row, 0, wxEXPAND | wxALL, gap);
+        };
+        const auto& numbers = group("Pin numbers");
+        const auto& types = group("Parameter types");
         for (const auto& [section, entries] : groups) {
             if (entries.empty())
                 continue;
-            body->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
-            body->Add(label(section, true), 0, wxEXPAND | wxALL, gap);
-            for (const auto& [name, value] : entries) {
+            const bool pins = section.rfind("Connections", 0) == 0;
+            const bool parameters = section == "Parameter defaults";
+            if (pins)
+                heading(section, "Edit facade…", "edit-facade");
+            else if (parameters)
+                heading(section, "Edit parameters…", "manage-parameters");
+            else if (section == "Schematics")
+                heading(section, "Implementations…", "manage-implementations");
+            else if (section == "PCB layouts")
+                heading(section, "Manage layouts…", "manage-layouts");
+            else if (section.rfind("Profiles", 0) == 0)
+                heading(section, "Edit profiles…", "manage-profiles");
+            else
+                continue; // IDs, paths and validation metadata remain available in Full details.
+            for (size_t i = 0; i < entries.size(); ++i) {
+                const auto& [name, value] = entries[i];
                 auto* row = new wxBoxSizer(wxHORIZONTAL);
-                row->Add(label(name), 2, wxEXPAND | wxRIGHT, gap);
-                row->Add(label(value), 3, wxEXPAND);
+                auto* key = new wxBoxSizer(wxHORIZONTAL);
+                if (pins && i < numbers.size()) {
+                    auto* number = label(numbers[i].first);
+                    number->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_HOTLIGHT));
+                    key->Add(number, 0, wxALIGN_CENTER_VERTICAL);
+                }
+                key->Add(label(name), 1, wxALIGN_CENTER_VERTICAL);
+                row->Add(key, 2, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+                row->Add(label(value), parameters ? 1 : 3, wxALIGN_CENTER_VERTICAL);
+                if (parameters) {
+                    auto* type = label(i < types.size() ? types[i].second : "");
+                    row->Add(type, 2, wxALIGN_CENTER_VERTICAL);
+                }
                 body->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
             }
+            body->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        }
+        if (!groups.empty()) {
+            auto* all = new wxButton(this, wxID_ANY, wxString::FromUTF8("Full details…"));
+            all->SetName("kicad.blocks.details.open");
+            all->SetToolTip("Search and copy values, paths and selection IDs");
+            all->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { show_all(); });
+            body->Add(all, 0, wxALIGN_RIGHT | wxALL, gap);
         }
         Layout();
         FitInside();
