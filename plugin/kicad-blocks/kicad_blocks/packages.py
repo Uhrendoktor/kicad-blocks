@@ -11,13 +11,14 @@ import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .versions import check_version, parse_requirement, parse_version
+
 MANIFEST = "kicad-blocks.toml"
 LOCK = "kicad-blocks.lock"
 CACHE = Path(".cache/kicad-blocks")
 MAX_PACKAGES = 128
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}")
-_VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", re.ASCII)
 
 
 def _read(path: Path) -> dict:
@@ -67,23 +68,24 @@ def ref_for(spec):
     return ("refs/heads/" if key == "branch" else "refs/tags/") + value
 
 
-def check_version(name, version, requirement):
-    """Check a package's declared stable version, without guessing Git tags."""
-    if not isinstance(requirement, str) or not re.fullmatch(r"[=~^]?\d+(\.\d+){0,2}", requirement, re.ASCII):
-        raise ValueError(f"Invalid version requirement for {name}. Use e.g. 1.2, ^1.2.3, ~1.2 or =1.2.3.")
-    if not version:
-        raise ValueError(f"{name} needs a [package] version to check {requirement}.")
-    current = tuple(map(int, version.split(".")))
-    components = tuple(map(int, requirement.lstrip("=~^").split(".")))
-    minimum = components + (0,) * (3 - len(components))
-    if requirement.startswith("="):
-        keep = len(components)
-    elif requirement.startswith("~"):
-        keep = min(2, len(components))
-    else:
-        keep = next((i + 1 for i, n in enumerate(components) if n), len(components))
-    if current < minimum or current[:keep] != minimum[:keep]:
-        raise ValueError(f"{name} {version} does not satisfy {requirement}. Select a compatible library version.")
+def _folder_name(root):
+    name = re.sub(r"[^A-Za-z0-9_-]+", "-", root.name).lstrip("-_")[:64]
+    return check_name(name or "library")
+
+
+def manifest_template(root, version="0.1.0"):
+    """Use one starter manifest for the native editor and command line."""
+    parse_version(version)
+    return (f'[package]\nname = "{_folder_name(root)}"\nversion = "{version}"\n\n[dependencies]\n'
+            '# control = { path = "../control", version = "0.3" }\n'
+            '# power = { git = "https://github.com/owner/power.git", version = "1.2" }\n')
+
+
+def init(root, version="0.1.0"):
+    root = Path(root).expanduser().resolve(strict=True)
+    text = manifest_template(root, version)
+    with (root / MANIFEST).open("x", encoding="utf-8") as file:
+        file.write(text)
 
 
 def read_package(root: Path, text=None) -> tuple[dict, dict]:
@@ -97,13 +99,17 @@ def read_package(root: Path, text=None) -> tuple[dict, dict]:
         raise ValueError(f"Expected [package] and [dependencies] tables in {path}.")
     if "package" in data:
         check_name(package.get("name"))
-        if "version" in package and (not isinstance(package["version"], str)
-                                     or not _VERSION.fullmatch(package["version"])):
-            raise ValueError(f"Expected a stable version such as 1.0.0 in {path}.")
+        if "version" in package:
+            try:
+                parse_version(package["version"])
+            except ValueError as exc:
+                raise ValueError(f"Invalid [package] version in {path}. {exc}") from exc
     for name, spec in deps.items():
         check_name(name)
         if not isinstance(spec, dict) or ("git" in spec) == ("path" in spec):
             raise ValueError(f"{name} in {path} needs exactly one source, git or path.")
+        if "version" in spec:
+            parse_requirement(name, spec["version"])
         if "path" in spec:
             raw = spec["path"]
             if (not isinstance(raw, str) or not raw.strip() or any(ord(c) < 32 for c in raw)
@@ -193,19 +199,21 @@ def link_folder(root, text, destination):
     require_editable(target)
     meta, deps = read_package(root, text)
     package, _ = read_package(target)
-    fallback = re.sub(r"[^A-Za-z0-9_-]+", "-", target.name).lstrip("-_")[:64]
-    name = check_name(package.get("name", fallback))
+    name = package.get("name") or _folder_name(target)
     if name in deps or name == meta.get("name"):
         raise ValueError(f"{name} already appears in this manifest. Edit its existing entry.")
-    path = relative_path(root, target)
-    entry = f"{name} = {{ path = {json.dumps(path, ensure_ascii=False)} }}\n"
+    spec = {"path": relative_path(root, target)}
+    if "version" in package:
+        spec["version"] = package["version"]
+    fields = ", ".join(f"{key} = {json.dumps(value, ensure_ascii=False)}" for key, value in spec.items())
+    entry = f"{name} = {{ {fields} }}\n"
     section = re.search(r"(?m)^[ \t]*\[[ \t]*dependencies[ \t]*\][ \t]*(?:#.*)?$", text)
     if section:
         index = section.end()
         draft = text[:index] + "\n" + entry + text[index:].removeprefix("\n")
     else:
         draft = text.rstrip() + "\n\n[dependencies]\n" + entry
-    if read_package(root, draft) != (meta, {**deps, name: {"path": path}}):
+    if read_package(root, draft) != (meta, {**deps, name: spec}):
         raise ValueError("Add the path manually under [dependencies].")
     return draft
 
@@ -243,12 +251,17 @@ def installed_packages(root):
                 path = checkout_path(root, entry)
                 if not path.is_dir():
                     raise FileNotFoundError(f"Missing package {name}. Install dependencies for {root.name}.")
+            if "version" in spec:
+                check_version(name, entry["version"], spec["version"])
             if name in found:
                 if found[name] != path:
                     raise ValueError(f"Conflicting installed paths for {name}.")
                 continue
+            package, children = read_package(path)
+            if package.get("version", "") != entry["version"]:
+                raise ValueError(f"Version changed for {name}. Install dependencies for {root.name}.")
             found[name] = path
-            visit(path, read_package(path)[1])
+            visit(path, children)
 
     visit(root, read_package(root)[1])
     return found
@@ -302,8 +315,9 @@ def describe(root):
     root = package_owner(root)
     meta, deps = read_package(root)
     data = read_lock(root)
+    direct = [f"{name} {spec.get('version', '')}".strip() for name, spec in sorted(deps.items())]
     lines = [f"{meta.get('name', root.name)} {meta.get('version', '')}".strip(),
-             "Direct dependencies — " + (", ".join(sorted(deps)) or "none")]
+             "Direct requirements — " + (", ".join(direct) or "none")]
     if (deps or data) and data.get("manifest") != manifest_id(root):
         lines.append("The manifest has changed or needs installation.")
     for entry in data.get("package", []):

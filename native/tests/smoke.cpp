@@ -118,7 +118,8 @@ class DialogCapture final : public wxTimer
             check(link && link->IsEnabled() && link->GetLabel() == wxString::FromUTF8("Link folder…"),
                   "Missing Link folder action");
             check(text && text->IsEditable() && text->GetValue().Contains("[dependencies]") &&
-                      text->GetValue().Contains("v1.2.0") &&
+                      text->GetValue().Contains("[package]") && text->GetValue().Contains("1.5.0") &&
+                      text->GetValue().Contains("v1.2.0") && text->GetValue().Contains("0.2.0") &&
                       text->GetValue().Contains("../support") &&
                       dialog->FindWindow(wxID_APPLY) && dialog->FindWindow(wxID_OK),
                   "Missing path or Git dependency controls");
@@ -895,15 +896,16 @@ void probe(const char* path)
         wxListCtrl
     );
     wxListItem library_column;
-    const bool has_four_columns =
+    const bool has_five_columns =
         library_rows &&
         library_rows->GetColumn(0, library_column) &&
         library_rows->GetColumn(1, library_column) &&
         library_rows->GetColumn(2, library_column) &&
-        library_rows->GetColumn(3, library_column);
-    check(library_dialog && library_dialog->IsShown() && has_four_columns &&
-              library_rows->GetItemCount() >= 1,
-          "Native library manager did not display registered folders in a four-column table");
+        library_rows->GetColumn(3, library_column) &&
+        library_rows->GetColumn(4, library_column);
+    check(library_dialog && library_dialog->IsShown() && has_five_columns &&
+              library_rows->GetItemCount() >= 1 && library_rows->GetItemText(0, 1) == "1.5.0",
+          "Native library manager did not display the registered library version");
     check(wxWindow::FindWindowByName("kicad.blocks.library-manager.add", library_dialog) &&
               wxWindow::FindWindowByName("kicad.blocks.library-manager.create", library_dialog) &&
               wxWindow::FindWindowByName("kicad.blocks.library-manager.git", library_dialog) &&

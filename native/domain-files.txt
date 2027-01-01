@@ -15,3 +15,4 @@ pcb_placement.py
 properties.py
 repository.py
 sexpr.py
+versions.py

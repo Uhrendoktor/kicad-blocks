@@ -78,7 +78,7 @@ const KUA_SchematicUiV1* schematic_ui{};
 using Strings = std::vector<std::string>;
 using Command = std::tuple<std::string, std::string, std::string>;
 using LayoutRow = std::tuple<std::string, std::string, std::string, bool>;
-using LibraryRow = std::tuple<std::string, std::string, std::string, std::string, bool, bool, bool>;
+using LibraryRow = std::tuple<std::string, std::string, std::string, std::string, std::string, bool, bool, bool>;
 using Send = std::function<void(const std::string&, const std::string&)>;
 
 } // namespace
@@ -724,9 +724,10 @@ struct LibraryManagerDialog final
                               wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES | wxLC_VRULES);
         rows->SetName("kicad.blocks.library-manager.rows");
         rows->InsertColumn(0, "Library", wxLIST_FORMAT_LEFT, window->FromDIP(170));
-        rows->InsertColumn(1, "Blocks", wxLIST_FORMAT_RIGHT, window->FromDIP(70));
-        rows->InsertColumn(2, "Use", wxLIST_FORMAT_LEFT, window->FromDIP(145));
-        rows->InsertColumn(3, "Registered folder", wxLIST_FORMAT_LEFT, window->FromDIP(390));
+        rows->InsertColumn(1, "Version", wxLIST_FORMAT_LEFT, window->FromDIP(90));
+        rows->InsertColumn(2, "Blocks", wxLIST_FORMAT_RIGHT, window->FromDIP(70));
+        rows->InsertColumn(3, "Use", wxLIST_FORMAT_LEFT, window->FromDIP(145));
+        rows->InsertColumn(4, "Registered folder", wxLIST_FORMAT_LEFT, window->FromDIP(390));
         body->Add(rows.get(), 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
 
         auto make_button = [&](wxSizer* target, const char* label, const char* name, auto click) {
@@ -752,7 +753,7 @@ struct LibraryManagerDialog final
                 return;
             const auto index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
             if (index != wxNOT_FOUND)
-                emit("library-dependencies", control->GetItemText(index, 3).ToStdString(wxConvUTF8));
+                emit("library-dependencies", control->GetItemText(index, 4).ToStdString(wxConvUTF8));
         });
         body->Add(add_actions, 0, wxEXPAND | wxALL, gap);
 
@@ -766,7 +767,7 @@ struct LibraryManagerDialog final
                 return;
             const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
             if (index != wxNOT_FOUND)
-                emit("library-change", control->GetItemText(index, 3).ToStdString(wxConvUTF8));
+                emit("library-change", control->GetItemText(index, 4).ToStdString(wxConvUTF8));
         });
         const wxWeakRef<wxListCtrl> rows_for_remove = rows;
         unregister = make_button(selected_actions, "Unregister",
@@ -777,7 +778,7 @@ struct LibraryManagerDialog final
                 return;
             const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
             if (index != wxNOT_FOUND)
-                emit("library-remove", control->GetItemText(index, 3).ToStdString(wxConvUTF8));
+                emit("library-remove", control->GetItemText(index, 4).ToStdString(wxConvUTF8));
         });
         const wxWeakRef<wxListCtrl> rows_for_default = rows;
         make_default = make_button(selected_actions, "Set default",
@@ -788,7 +789,7 @@ struct LibraryManagerDialog final
                 return;
             const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
             if (index != wxNOT_FOUND)
-                emit("library-default", control->GetItemText(index, 3).ToStdString(wxConvUTF8));
+                emit("library-default", control->GetItemText(index, 4).ToStdString(wxConvUTF8));
         });
         const wxWeakRef<wxDialog> dialog_for_close = window;
         selected_actions->AddStretchSpacer();
@@ -857,7 +858,7 @@ struct LibraryManagerDialog final
         const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
         return index == wxNOT_FOUND
                    ? std::string{}
-                   : control->GetItemText(index, 3).ToStdString(wxConvUTF8);
+                   : control->GetItemText(index, 4).ToStdString(wxConvUTF8);
     }
 
     void update(const std::vector<LibraryRow>& values, const std::string& selected)
@@ -876,11 +877,12 @@ struct LibraryManagerDialog final
             control->SetItem(item, 1, wxString::FromUTF8(std::get<1>(row)));
             control->SetItem(item, 2, wxString::FromUTF8(std::get<2>(row)));
             control->SetItem(item, 3, wxString::FromUTF8(std::get<3>(row)));
-            permissions->emplace_back(std::get<4>(row), std::get<5>(row), std::get<6>(row));
-            if (std::get<3>(row) == selected)
+            control->SetItem(item, 4, wxString::FromUTF8(std::get<4>(row)));
+            permissions->emplace_back(std::get<5>(row), std::get<6>(row), std::get<7>(row));
+            if (std::get<4>(row) == selected)
                 control->SetItemState(item, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
         }
-        fit_columns(*control, {"Library", "Blocks", "Use", "Registered folder"});
+        fit_columns(*control, {"Library", "Version", "Blocks", "Use", "Registered folder"});
         if (refresh_action_states)
             refresh_action_states();
     }
@@ -1724,7 +1726,7 @@ class Editor final : public wxEvtHandler
         edit->SetName("kicad.blocks.library-dependencies.manifest");
         edit->SetFont(wxFontInfo(edit->GetFont().GetPointSize()).Family(wxFONTFAMILY_TELETYPE));
         body->Add(edit, 3, wxEXPAND | wxALL, gap);
-        add_label("Installed packages and locked Git commits");
+        add_label("Requirements and installed versions");
         auto* tree = new wxTextCtrl(&dialog, wxID_ANY, wxString::FromUTF8(summary), wxDefaultPosition,
                                     wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
         body->Add(tree, 2, wxEXPAND | wxALL, gap);

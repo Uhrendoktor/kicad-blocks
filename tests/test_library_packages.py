@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "plugin/kicad-blocks"))
 
 from kicad_blocks import editor_actions
 from kicad_blocks.model import parse_pins
-from kicad_blocks.package_manager import clone, install
+from kicad_blocks.package_manager import clone, install, main
 from kicad_blocks.packages import (
     CACHE,
     LOCK,
@@ -28,6 +28,7 @@ from kicad_blocks.packages import (
     needs_install,
     package_owner,
     read_lock,
+    read_package,
 )
 from kicad_blocks.repository import (
     add_dependency,
@@ -210,8 +211,9 @@ def test_native_add_and_edit_through_worker(tmp_path, monkeypatch):
     register.assert_called_once_with(folder)
     before = (folder / MANIFEST).read_text()
     block(tmp_path / "local", "Sensor")
+    (tmp_path / "local" / MANIFEST).write_text('[package]\nname = "local"\nversion = "2.3.4"\n')
     draft = before.replace("1.0.0", "1.1.0")
-    edited = draft.replace("[dependencies]", '[dependencies]\nlocal = { path = "../local" }')
+    edited = draft.replace("[dependencies]", '[dependencies]\nlocal = { path = "../local", version = "2.3.4" }')
     ui.directory_dialog.side_effect = ["", str(tmp_path / "local")]
     ui.package_dialog.side_effect = [("link", draft), ("link", draft), ("update", edited)]
     command("library-dependencies", str(folder))
@@ -223,6 +225,7 @@ def test_native_add_and_edit_through_worker(tmp_path, monkeypatch):
     browser["_poll_workers"]()
     assert (folder / MANIFEST).read_text() == edited
     assert installed_roots(folder) == [folder, tmp_path / "local"]
+    assert "Direct requirements — local 2.3.4" in describe(folder)
     ui.error.assert_not_called()
     ui.directory_dialog.side_effect = None
     ui.prompt.return_value = (True, "https://example.org/chips.git")
@@ -352,4 +355,101 @@ def test_link_folder_preserves_draft_and_uses_declared_name(tmp_path):
     (folder / MANIFEST).unlink()
     result = link_folder(app, '[package]\nname="app"', folder)
     assert tomllib.loads(result)["dependencies"] == {"Power-stages": {"path": "../Power stages"}}
+
+
+
+def test_versioned_init_and_local_compatibility(tmp_path):
+    app, source = tmp_path / "Motor Drive", tmp_path / "Power Modules"
+    app.mkdir()
+    source.mkdir()
+    main(["init", str(app)])
+    main(["init", str(source), "--version", "1.3.2"])
+    assert read_package(app) == ({"name": "Motor-Drive", "version": "0.1.0"}, {})
+    before = (app / MANIFEST).read_text()
+    draft = link_folder(app, before, source)
+    assert 'Power-Modules = { path = "../Power Modules", version = "1.3.2" }' in draft
+    install(app, manifest_text=draft, original=before, offline=True)
+    assert read_lock(app)["package"][0]["version"] == "1.3.2"
+    child = source / MANIFEST
+    child.write_text(child.read_text().replace("1.3.2", "1.5.0"))
+    assert needs_install(app)
+    with pytest.raises(ValueError, match="would change"):
+        install(app, locked=True, offline=True)
+    install(app, offline=True)
+    assert "Direct requirements — Power-Modules 1.3.2" in describe(app)
+    assert "Power-Modules 1.5.0" in describe(app)
+    child.write_text(child.read_text().replace("1.5.0", "2.0.0"))
+    with pytest.raises(ValueError, match="2.0.0 does not satisfy 1.3.2"):
+        install(app, offline=True)
+    assert read_lock(app)["package"][0]["version"] == "1.5.0"
+
+
+def test_stricter_nested_requirement_unlocks_only_affected_git_package(tmp_path):
+    app, first, second, git_dep, other = (tmp_path / n for n in ("app", "first", "second", "shared", "other"))
+    for folder in (app, first, second):
+        folder.mkdir()
+    package(git_dep, version="1.0.0")
+    original_other = package(other)
+    (app / MANIFEST).write_text('[package]\nname="app"\nversion="1.0.0"\n[dependencies]\n'
+                                'first={path="../first"}\nsecond={path="../second"}\n' + dep(other))
+    for folder in (first, second):
+        (folder / MANIFEST).write_text("[dependencies]\n" + dep(git_dep, ', version = "1"'))
+    install(app, allow_local=True)
+    latest = package(git_dep, version="1.5.0")
+    package(other, version="1.1.0")
+    (second / MANIFEST).write_text("[dependencies]\n" + dep(git_dep, ', version = ">=1.4, <2"'))
+    with pytest.raises(ValueError, match="does not satisfy"):
+        install(app, allow_local=True, offline=True)
+    with pytest.raises(ValueError, match="does not satisfy"):
+        install(app, allow_local=True, locked=True)
+    resolved = install(app, allow_local=True)["package"]
+    assert {row["name"]: row["commit"] for row in resolved if "git" in row} == {
+        "other": original_other, "shared": latest,
+    }
+    install(app, allow_local=True, locked=True, offline=True)
+    previous = (app / LOCK).read_bytes()
+    package(git_dep, version="2.0.0")
+    (second / MANIFEST).write_text("[dependencies]\n" + dep(git_dep, ', version = "2"'))
+    with pytest.raises(ValueError, match="does not satisfy"):
+        install(app, allow_local=True)
+    assert previous == (app / LOCK).read_bytes()
+
+
+@pytest.mark.parametrize("version, requirement, accepted", [
+    ("1.5.2", "1.2", True), ("2.0.0", "^1.2.3", False),
+    ("0.3.9", "0.3", True), ("0.4.0", "0.3", False),
+    ("0.0.2", "^0.0.1", False), ("0.0.2", "0.0", True),
+    ("1.2.0", "~1.2.1", False), ("1.3.0", "~1.2", False),
+    ("1.3.0", "=1.2", False), ("1.2.9", "=1.2", True),
+    ("1.2.3+board.3", "=1.2.3+board.7", True), ("1.2.4", "=1.2.3", False),
+    ("1.2.3", "1.2.*", True), ("1.3.0", "1.2.*", False), ("1.7.0", "1.x", True),
+    ("1.2.9", ">1.2", False), ("1.2.9", "<=1.2", True), ("1.3.0", ">1.2", True),
+    ("1.2.9", ">= 1.2, < 1.3", True), ("1.3.0", ">=1.2,<1.3", False),
+    ("1.2.3-rc.2", "1.2", False), ("1.2.3-rc.2", "*", False),
+    ("1.2.3-rc.10", "^1.2.3-rc.2", True), ("1.2.4-rc.1", "1.2.3-rc.1", False),
+    ("1.2.3", "1.2.3-rc.2", True), ("1.2.3-rc.1", "=1.2.3-rc.1", True),
+])
+def test_version_requirements(version, requirement, accepted):
+    from kicad_blocks.versions import check_version
+
+    if accepted:
+        check_version("test", version, requirement)
+    else:
+        with pytest.raises(ValueError, match="does not satisfy"):
+            check_version("test", version, requirement)
+
+
+@pytest.mark.parametrize("version", ['"01.2.3"', '"1.0.0-01"', '"1.2"', '"v1.0.0"', '1.2', 'false'])
+def test_invalid_library_version(tmp_path, version):
+    with pytest.raises(ValueError, match="package.*version"):
+        read_package(tmp_path, f'[package]\nname="app"\nversion={version}')
+
+
+@pytest.mark.parametrize("requirement", ['"1.0 || 2"', '4', '""', '"1.2,"', '"^01.2"', '" >= 1.2.3-01"'])
+def test_invalid_version_requirements_rejected_before_fetch(tmp_path, monkeypatch, requirement):
+    monkeypatch.setattr(subprocess, "run", Mock(side_effect=AssertionError))
+    (tmp_path / MANIFEST).write_text('[dependencies]\nlib = {git="https://example.org/lib",version=' + requirement + '}')
+    with pytest.raises(ValueError, match="Invalid version requirement"):
+        install(tmp_path)
+    assert not (tmp_path / LOCK).exists()
 
