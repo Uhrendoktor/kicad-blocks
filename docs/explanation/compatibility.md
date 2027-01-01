@@ -1,6 +1,6 @@
 # Compatibility and test coverage
 
-Match the compiled Blocks extension, KUA proxies and wxWidgets runtime to the installed KiCad package. The KiCad nightly used for IPC testing can be newer than the build covered by the [live preview gallery](../visual-evidence.md#live-gal-preview-check).
+The checks below describe test coverage, not an end-user installer. A complete prebuilt KiCad Blocks package is not currently published. Any native installation must match the compiled Blocks extension, KUA proxies and wxWidgets runtime to the installed KiCad package.
 
 ## Current validated target
 
