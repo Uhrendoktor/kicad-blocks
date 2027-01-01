@@ -1,6 +1,6 @@
 # Compatibility and test coverage
 
-The checks below describe test coverage, not an end-user installer. A complete prebuilt KiCad Blocks package is not currently published. Any native installation must match the compiled Blocks extension, KUA proxies and wxWidgets runtime to the installed KiCad package.
+A one-command bootstrap installer is available for Ubuntu 26.04 x86_64. It builds the native extension and KUA proxies locally for the tested KiCad nightly package; it is not a precompiled, cross-platform package. Any native installation must match the compiled Blocks extension, KUA proxies and wxWidgets runtime to the installed KiCad package.
 
 ## Current validated target
 
