@@ -73,36 +73,39 @@ def paginate(path: str, collection_key: str | None = None):
             raise CleanupError(f"{path}: pagination exceeded 10,000 records")
 
 
-def iso_date(value: str) -> date:
-    return date.fromisoformat(value[:10])
-
-
 def timestamp(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
 
 
-def completed_runs_for_range(start: date, end: date, depth: int = 0):
-    """Enumerate all completed runs in a date window, splitting before the 1,000-result cap."""
-    if depth > 16:
+def timestamp_text(value: datetime) -> str:
+    return value.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def completed_runs_for_range(start: datetime, end: datetime, depth: int = 0):
+    """Enumerate every completed run, recursively splitting UTC time windows below the API cap."""
+    if depth > 32:
         raise CleanupError(f"Actions run inventory split too deeply for {start}..{end}")
+    start_text, end_text = timestamp_text(start), timestamp_text(end)
     query = (
         f"repos/{FULL_NAME}/actions/runs?status=completed"
-        f"&created={start.isoformat()}..{end.isoformat()}"
+        f"&created={start_text}..{end_text}"
     )
     first = api("GET", f"{query}&per_page=1&page=1")
     if not isinstance(first, dict) or not isinstance(first.get("total_count"), int):
-        raise CleanupError(f"GitHub returned an invalid run count for {start}..{end}")
+        raise CleanupError(f"GitHub returned an invalid run count for {start_text}..{end_text}")
     total = first["total_count"]
     if total == 0:
         return []
     if total > MAX_RESULTS_PER_QUERY:
-        if start >= end:
+        span_seconds = int((end - start).total_seconds())
+        if span_seconds <= 1:
             raise CleanupError(
-                f"{total} completed runs fall on {start}; API cap prevents complete enumeration"
+                f"{total} completed runs fall within {start_text}..{end_text}; "
+                "API cap prevents complete enumeration"
             )
-        midpoint = start + timedelta(days=(end - start).days // 2)
+        midpoint = start + timedelta(seconds=span_seconds // 2)
         return completed_runs_for_range(start, midpoint, depth + 1) + completed_runs_for_range(
-            midpoint + timedelta(days=1), end, depth + 1
+            midpoint + timedelta(seconds=1), end, depth + 1
         )
 
     collected = []
@@ -111,7 +114,7 @@ def completed_runs_for_range(start: date, end: date, depth: int = 0):
         payload = api("GET", f"{query}&per_page={PAGE_SIZE}&page={page}")
         runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
         if not isinstance(runs, list):
-            raise CleanupError(f"GitHub returned an invalid run page for {start}..{end}")
+            raise CleanupError(f"GitHub returned an invalid run page for {start_text}..{end_text}")
         collected.extend(runs)
         if len(runs) < PAGE_SIZE:
             break
@@ -119,8 +122,37 @@ def completed_runs_for_range(start: date, end: date, depth: int = 0):
     by_id = {run.get("id"): run for run in collected if isinstance(run.get("id"), int)}
     if len(by_id) != total:
         raise CleanupError(
-            f"Incomplete completed-run inventory for {start}..{end}: "
+            f"Incomplete completed-run inventory for {start_text}..{end_text}: "
             f"expected {total}, received {len(by_id)}"
+        )
+    return list(by_id.values())
+
+
+
+def completed_runs_inventory(start: datetime, end: datetime):
+    """Use one full repository listing below 1,000 results; otherwise split UTC windows."""
+    query = f"repos/{FULL_NAME}/actions/runs?status=completed"
+    first = api("GET", f"{query}&per_page=1&page=1")
+    if not isinstance(first, dict) or not isinstance(first.get("total_count"), int):
+        raise CleanupError("GitHub returned an invalid completed-run total_count")
+    total = first["total_count"]
+    if total > MAX_RESULTS_PER_QUERY:
+        return completed_runs_for_range(start, end)
+    collected = []
+    page = 1
+    while len(collected) < total:
+        payload = api("GET", f"{query}&per_page={PAGE_SIZE}&page={page}")
+        runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+        if not isinstance(runs, list):
+            raise CleanupError("GitHub returned an invalid completed-run page")
+        collected.extend(runs)
+        if len(runs) < PAGE_SIZE:
+            break
+        page += 1
+    by_id = {run.get("id"): run for run in collected if isinstance(run.get("id"), int)}
+    if len(by_id) != total:
+        raise CleanupError(
+            f"Incomplete completed-run inventory: expected {total}, received {len(by_id)}"
         )
     return list(by_id.values())
 
@@ -336,8 +368,8 @@ def main():
         raise SystemExit("--max-run-deletions must be positive")
 
     metadata = api("GET", f"repos/{FULL_NAME}")
-    start = iso_date(metadata["created_at"])
-    end = datetime.now(timezone.utc).date()
+    start = timestamp(metadata["created_at"])
+    end = datetime.now(timezone.utc).replace(microsecond=0)
     report = {
         "repository": FULL_NAME,
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -364,7 +396,7 @@ def main():
 
         active_heads, active_shas = active_run_refs()
         workflows = current_workflow_paths()
-        completed_runs = completed_runs_for_range(start, end)
+        completed_runs = completed_runs_inventory(start, end)
         branch_report = branch_inventory(open_heads, open_bases, active_heads, args.dry_run)
         run_candidates = select_run_candidates(
             completed_runs, open_heads, open_shas, active_heads, active_shas, workflows
@@ -391,3 +423,5 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 # Trigger a new dry-run after fixing checkout expression escaping.
+
+# Trigger dry-run after adding sub-day run inventory windows.
