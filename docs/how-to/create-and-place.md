@@ -42,7 +42,7 @@ The browser searches all registered libraries. A folder that contains no valid `
 
 To maintain named presets for a library block, select it in the native browser and choose **Manage → Profiles…**. Add, edit or remove profiles that link an implementation variant, typed parameter overrides and a PCB layout. Removing a profile does not rewrite fields on instances that already use it.
 
-On the matching overlay the browser hides and KiCad picks up the facade at the cursor. Click to place, press Escape to cancel or use Undo after placing. With stock IPC the facade is inserted at sheet center and selected for **Move**.
+On the matching KUA host the browser hides and KiCad picks up the facade at the cursor. Click to place, press Escape to cancel or use Undo after placing. With IPC-only placement the facade is inserted at sheet center and selected for **Move**.
 
 The project receives a combined `KBlocks.kicad_sym` catalog and `.kicad_blocks/` metadata. The shared library stays in its original folder; implementation schematics are not copied into the parent project.
 

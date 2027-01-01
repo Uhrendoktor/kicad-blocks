@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run from the KUA workspace after building the two injected KIFACEs and proxies.
+# Run from the KUA workspace with stock KiCad and the KUA test proxies.
 set -eu
 test "${GITHUB_ACTIONS:-}" = true
 kua="$(pwd)"

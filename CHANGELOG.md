@@ -16,6 +16,7 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 
 ### Changed
 
+- Use the original KiCad package with matching compiled KUA proxies for native previews, interactive pin assignments and the Symbol Editor. All KUA extensions share one proxy installation.
 - Place hidden fields below the body of newly generated symbols so block metadata stays clear of the drawing when KiCad displays hidden fields.
 - Replace the standalone Python UI and installer with the KUA extension. The floating library browser groups blocks by library and uses separate preview tabs.
 
