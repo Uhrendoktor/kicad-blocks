@@ -2,7 +2,7 @@
 
 Turn a circuit selection or a hierarchical sheet into a reusable block. Place it as a symbol, wire its pins in KiCad and open the schematic behind it to edit the circuit. Each placement can have its own parameters, implementation and PCB layout.
 
-[Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Documentation](docs/README.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md)
+[Install status](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Documentation](docs/README.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md)
 
 The ECC83 example shows the schematic preview beside the selected instance’s Properties panel. Switch tabs to inspect the [facade](docs/live-kicad/facade-dock.png) or [routed board](docs/live-kicad/pcb-dock.png).
 
@@ -10,7 +10,7 @@ The ECC83 example shows the schematic preview beside the selected instance’s P
 
 ## Install
 
-Use the [KUA proxies and Blocks extension](docs/getting-started.md#build-the-kua-extension) compiled for your stock KiCad package and wxWidgets runtime. Installing them requires no KiCad rebuild. The full IPC tests use KiCad nightly on Linux x86_64 with CPython 3.12. [Check compatibility](docs/explanation/compatibility.md) before building.
+KiCad Blocks is currently a developer preview. **A complete prebuilt installer and one-command installation are not available yet.** The native extension and both KUA editor proxies must match the installed KiCad package and wxWidgets runtime. See the [installation status](docs/getting-started.md) before attempting a [developer source build](docs/development/native-build.md).
 
 ## Work in KiCad
 
