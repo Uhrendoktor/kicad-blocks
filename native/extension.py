@@ -1670,7 +1670,7 @@ def _board_form(rows):
     output = _ui.save_board(str(board.with_name(board.stem + "_blocks.kicad_pcb")))
     if not output or not _ui.review(
         "Review PCB layouts", f"Create a separate board copy of {board.name} at {output}",
-        ["Instance", "Layout", "Anchor (mm)", "Angle (°)", "Pin", "Board net"], summary, "Create copy",
+        ["Ref", "Layout", "Anchor (mm)", "Angle (°)", "Pin", "Board net"], summary, "Create copy",
     ):
         return None
     return {"board": str(board), "output": output, "entries": entries, "review": rows}

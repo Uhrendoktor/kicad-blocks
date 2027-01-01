@@ -21,9 +21,12 @@ void fit_columns(wxListCtrl& list, const Strings& columns)
     int available = list.GetClientSize().x - gap;
     int total = 0;
     std::vector<int> widths, minima;
+    // At narrow widths recover padding before resorting to horizontal scrolling.
+    const int padding = available > 0 && available < static_cast<int>(columns.size()) * list.FromDIP(110)
+                            ? list.FromDIP(18) : 3 * gap;
     for (size_t i = 0; i < columns.size(); ++i) {
         list.SetColumnWidth(i, wxLIST_AUTOSIZE);
-        int heading = list.GetTextExtent(wxString::FromUTF8(columns[i])).GetWidth() + 3 * gap;
+        int heading = list.GetTextExtent(wxString::FromUTF8(columns[i])).GetWidth() + padding;
         minima.push_back(heading);
         widths.push_back(std::max(heading, list.GetColumnWidth(i) + gap));
         total += widths.back();
@@ -241,6 +244,8 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
         wxWindow* control;
         if (options.empty()) {
             auto* text = new wxTextCtrl(scroll, wxID_ANY, wxString::FromUTF8(value));
+            if (key.rfind("param-", 0) == 0)
+                text->SetHint(wxString::FromUTF8(tip));
             read[key] = [text] { return text->GetValue().ToStdString(wxConvUTF8); };
             control = text;
         } else {
@@ -390,12 +395,18 @@ class Results final
             window->SetSizer(body);
             window->CentreOnParent();
         }
-        heading->SetLabel(running ? "In progress" : "Operation results");
+        if (!running)
+            heading->SetLabel("Operation results");
+        else if (!message.empty())
+            heading->SetLabelText(wxString::FromUTF8(message));
+        else if (!busy->IsShown())
+            heading->SetLabel("In progress");
         busy->Show(running);
         if (running)
             busy->Pulse();
         if (!message.empty()) {
-            text->AppendText(wxString::FromUTF8(message) + "\n\n");
+            if (!running)
+                text->AppendText(wxString::FromUTF8(message) + "\n\n");
             dialog->Show();
         }
         dialog->Layout();

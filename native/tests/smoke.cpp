@@ -1118,6 +1118,10 @@ void probe(const char* path)
             } else if (view == "-board-review") {
                 auto* list = wxDynamicCast(find("kicad.blocks.review"), wxListCtrl);
                 check(list && list->GetItemCount() == 3 && list->GetItemText(2, 5) == "VOUT", "Missing mapped net");
+                int width = 0;
+                for (int i = 0; i < list->GetColumnCount(); ++i)
+                    width += list->GetColumnWidth(i);
+                check(width <= list->GetClientSize().x, "Board net heading extends past the review table");
             } else {
                 check(opened && find(view == "-pin-form" ? "length" :
                                      view == "-profile-form" ? "param-ENABLE" : "default"), "Incomplete edit form");
