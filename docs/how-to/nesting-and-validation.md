@@ -2,6 +2,8 @@
 
 Child blocks are composed through ordinary schematic symbols. There is no separate nesting command and no manual pin-map form.
 
+For children in other repositories, [declare the library dependencies](git-libraries.md) first. The package manager installs the libraries and resolves nested block IDs even when the original folder layout changes.
+
 ## Add a child block to an implementation
 
 1. Open the parent block with **Open Block Implementation**.

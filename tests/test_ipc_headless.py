@@ -870,6 +870,20 @@ def verify_installed_libraries(work, cli, parent, child, leaf):
     from kicad_blocks.packages import installed_roots
     from kicad_blocks.repository import list_blocks, resolve_dependency_occurrences
 
+    # Exercise the production HTTPS transport against the public project,
+    # separate from the local repositories that supply the schematic fixtures.
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        import time
+
+        from kicad_blocks.package_manager import _fetch
+
+        upstream = work / "https-checkout"
+        commit = "ceef0f335feddf0e3b2e56bc3ea0e2869f44abf3"
+        assert _fetch(upstream, "https://github.com/Uhrendoktor/kicad-blocks.git",
+                      commit, time.monotonic() + 75) == commit
+        assert (upstream / "native/kua-plugin.toml").is_file()
+        print("Verified HTTPS fetch of an exact public Git commit.")
+
     sources = work / "git sources"
     dependency = None
     for name, record in (("filter", leaf), ("power", child), ("drive", parent)):
@@ -898,6 +912,10 @@ def verify_installed_libraries(work, cli, parent, child, leaf):
     assert [item.instance_path for item in resolve_dependency_occurrences(detected["block"])] == [
         ("B1", "B9"), ("B1",), ("B2", "B9"), ("B2",), (),
     ]
+    from kicad_blocks.operations import validate_block_tree
+
+    reports = validate_block_tree(detected["block"], work / "dependency-erc", cli)
+    assert len(reports) == 5
     install(dest, locked=True, offline=True, allow_local=True)
     print("Git libraries passed offline KiCad dependency discovery after relocation.")
 

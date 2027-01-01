@@ -2,6 +2,8 @@
 
 Turn selected schematic circuit items or a hierarchical sheet into a reusable circuit. Place a standard KiCad symbol in each project and keep the editable schematic, variants and PCB layouts together in a shared library.
 
+Choose **Manage → Libraries… → Add from Git…** to install an external library and its dependencies. Library authors can [declare Git sources in `kicad-blocks.toml`](docs/how-to/git-libraries.md) and commit the generated lockfile.
+
 [What a block means](docs/explanation/block-concept.md) · [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md) · [Documentation](docs/README.md)
 
 Choose **Place → Functional Block…** to place a circuit or **View → Functional Block Library** to search across libraries in a floating window. The [KUA host](docs/getting-started.md#enable-native-previews) shows **Facade**, **Schematic**, **PCB** and **Details** tabs. Manage folders in **Preferences → Manage KiCad Blocks Libraries** in Eeschema or its project manager while Eeschema is open.

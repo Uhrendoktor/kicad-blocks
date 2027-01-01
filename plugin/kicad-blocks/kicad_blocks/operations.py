@@ -18,6 +18,7 @@ from .model import (
     slugify,
     substitute_parameter_templates,
 )
+from .packages import implementation_input
 from .repository import (
     BlockOccurrence,
     BlockRecord,
@@ -60,13 +61,16 @@ def _implementation_for_export(
 ) -> Path:
     """Materialize a parameter-expanded schematic without touching library assets."""
     record = occurrence.record
-    source = Path(record.implementation)
+    source = implementation_input(record, temporary_directory / f"package-{index}")
     content = source.read_text(encoding="utf-8")
     overrides = root_parameter_values if not occurrence.instance_path else None
     rendered = substitute_parameter_templates(
         content, record.manifest.get("parameters", []), overrides
     )
     if rendered == content:
+        return source
+    if source != record.implementation:
+        source.write_text(rendered, encoding="utf-8")
         return source
     output = temporary_directory / (
         f"{index:03d}_{slugify(record.name)}_{record.manifest['block_id'][:8]}.kicad_sch"

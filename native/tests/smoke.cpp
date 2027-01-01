@@ -912,9 +912,11 @@ void probe(const char* path)
     wxYield();
     wxMilliSleep(100);
     wxYield();
-    capture_window(library_dialog, "-libraries");
     auto* deps = wxWindow::FindWindowByName("kicad.blocks.library-manager.dependencies", library_dialog);
     check(deps && deps->IsEnabled(), "No dependency action for selected library");
+    library_dialog->Update();
+    wxYield();
+    capture_window(library_dialog, "-libraries");
     capture_dialog.inspect("-dependencies");
     wxCommandEvent show_dependencies(wxEVT_BUTTON, deps->GetId());
     deps->ProcessWindowEvent(show_dependencies);

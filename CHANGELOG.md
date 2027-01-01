@@ -6,6 +6,7 @@ Changes are grouped by project version. Items under **Unreleased** describe chan
 
 ### Added
 
+- Install Git libraries from the native library manager. Declare nested dependencies in `kicad-blocks.toml`, lock their commits and restore them on another machine.
 - Draw facades and move pins in KiCad’s Symbol Editor directly from block creation, the library preview, Tools or the symbol context menu. Keep the optional numeric pin table in Manage.
 - Preview saved project artwork and preserve unpublished drawings when rebuilding the catalog for other blocks.
 - Open the floating browser from Place and View. Find creation, configuration, updates, recursive reports and layout placement beside the corresponding KiCad actions.

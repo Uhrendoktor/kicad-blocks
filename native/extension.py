@@ -33,6 +33,7 @@ _visible = []
 _selected = None
 _search_query = ""
 _workers = []
+_package_drafts = {}
 _symbol_edits = {}
 _saved_facades = {}
 _layout_manager_target = None
@@ -344,6 +345,7 @@ def on_editor_reset():
     for directory, _result_file, _started, _args in _workers:
         directory.cleanup()
     _workers.clear()
+    _package_drafts.clear()
     _symbol_edits.clear()
     _saved_facades.clear()
     if _ui is not None:
@@ -412,8 +414,11 @@ def _search(query, *, reload=False):
     names = [root.name for root in roots]
     titles = [name if name and names.count(name) == 1 else str(path)
               for path, name in zip(roots, names, strict=True)]
-    titles = [f"{title} (dependency)" if packages.package_owner(folder) != folder else title
-              for title, folder in zip(titles, roots, strict=True)]
+    for index, folder in enumerate(roots):
+        owner = packages.package_owner(folder)
+        if owner != folder:
+            suffix = f" · {owner.name}" if names.count(folder.name) > 1 else ""
+            titles[index] = f"{folder.name} (Git){suffix}"
     _ui.results([r.name for r in _visible], _visible.index(selected) if selected else -1,
                 titles, [roots.index(r.path.parent.resolve()) for r in _visible])
     _select(selected, reload=reload)
@@ -1390,12 +1395,20 @@ def _library_dependencies(value):
     except ValueError as exc:
         status = str(exc)
     template = ('[dependencies]\n# power = { git = "https://github.com/owner/power.git", tag = "v1.0.0" }\n')
-    action, content = _ui.package_dialog(path.name, previous if previous is not None else template, status)
+    initial = previous if previous is not None else template
+    draft = _package_drafts.pop(path, None)
+    if draft and draft[0] == previous:
+        initial = draft[1]
+        status = "Unsaved requirements from the previous attempt.\n" + status
+    action, content = _ui.package_dialog(path.name, initial, status)
     if action in ("install", "update"):
+        _package_drafts[path] = (previous, content)
         _start_package(action + "-dependencies", path, manifest=content, original=previous)
 
 
 def _finish_package(path, request):
+    if "manifest" in request:
+        _package_drafts.pop(path, None)
     if request.get("replace"):
         _replace_library(Path(request["replace"]), path)
         return

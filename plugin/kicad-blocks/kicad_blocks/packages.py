@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -172,6 +173,17 @@ def installed_roots(root, *, strict=True):
         if strict:
             raise
         return [root]
+
+
+def implementation_input(record, scratch):
+    """Keep KiCad's project and session side effects out of the verified package tree."""
+    source = record.implementation
+    if package_owner(record.path.parent) == record.path.parent:
+        return source
+    # Keep the sheet hierarchy intact. Copying a single .kicad_sch breaks
+    # relative sheet references when KiCad opens the temporary project.
+    shutil.copytree(record.path, scratch)
+    return scratch / source.relative_to(record.path)
 
 
 def require_editable(root):
