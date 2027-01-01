@@ -80,7 +80,7 @@ The Blocks workflow captures the packaged wxWidgets browser, managers and forms 
 
 ## Regenerate the visual evidence locally
 
-Configure the [standalone test host](getting-started.md#build-the-kua-extension), then run the packaged test on a desktop or virtual display.
+Configure the [standalone test host](development/native-build.md#build-the-kua-extension), then run the packaged test on a desktop or virtual display.
 
 ```sh
 GTK_THEME=Adwaita BLOCKS_SCREENSHOT="$PWD/native-browser-light.png" xvfb-run -a -s "-screen 0 2880x1920x24" ctest --test-dir build/native --output-on-failure
