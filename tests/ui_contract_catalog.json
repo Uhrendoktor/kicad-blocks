@@ -116,21 +116,21 @@
     "source": "extension.py",
     "marker": "def _creation_form",
     "task": "Review the circuit and open the new facade in Symbol Editor",
-    "image": null
+    "image": "create"
   },
   {
     "title": "Facade pin table",
     "source": "extension.py",
     "marker": "def _manage_facade_geometry",
     "task": "Adjust pin location, length and angle",
-    "image": null
+    "image": "pins"
   },
   {
     "title": "PCB import",
     "source": "extension.py",
     "marker": "def _board_form",
     "task": "Review board copy, ports and transforms",
-    "image": null
+    "image": "board-form"
   },
   {
     "title": "PCB Editor",
@@ -144,6 +144,41 @@
     "source": "dialogs.hpp",
     "marker": "Results final",
     "task": "Inspect reports and errors",
-    "image": null
+    "image": "activity"
+  },
+  {
+    "title": "Parameter form",
+    "source": "extension.py",
+    "marker": "def _parameter_details",
+    "task": "Edit a parameter name, type, default and description",
+    "image": "parameter-form"
+  },
+  {
+    "title": "Profile form",
+    "source": "extension.py",
+    "marker": "def _profile_details",
+    "task": "Set overrides for a named configuration",
+    "image": "profile-form"
+  },
+  {
+    "title": "Pin geometry",
+    "source": "extension.py",
+    "marker": "Pin geometry —",
+    "task": "Edit the location, angle and length of one facade pin",
+    "image": "pin-form"
+  },
+  {
+    "title": "PCB review",
+    "source": "dialogs.hpp",
+    "marker": "bool review_changes(",
+    "task": "Check board nets and layout coordinates before creating a copy",
+    "image": "board-review"
+  },
+  {
+    "title": "Manifest error location",
+    "source": "dependency_dialog.hpp",
+    "marker": "problem_line",
+    "task": "Jump to a marked declaration",
+    "image": "toml-error"
   }
 ]

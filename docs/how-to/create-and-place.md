@@ -22,10 +22,10 @@ Creation registers a project symbol library and leaves the source schematic inta
 
 ## Register an existing library
 
-Choose **Preferences → Manage KiCad Blocks Libraries…** or open **View → Functional Block Library** and choose **Manage → Libraries…**.
+Choose **Preferences → Manage KiCad Blocks Libraries…** or open **View → Functional Block Library** and choose **Libraries…**.
 
 - Choose **Add from Git…** to [install an external library and its dependencies](git-libraries.md).
-- Choose **Dependencies…** to link a local folder, edit the selected library’s manifest or update its locked commits.
+- Double-click a library or choose **Dependencies…** to link a local folder, add a Git dependency or update its locked commits. **Edit library…** changes the package name and version.
 - Choose **Add library** to register an existing folder.
 - Choose **Create library** to create an empty folder.
 - Choose **Change folder** to point a registration at another location.

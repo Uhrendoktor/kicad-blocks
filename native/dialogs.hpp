@@ -226,8 +226,8 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
     auto* contents = new wxBoxSizer(wxVERTICAL);
     auto* instructions = new wxStaticText(scroll, wxID_ANY, wxEmptyString);
     instructions->SetLabelText(wxString::FromUTF8(intro));
-    instructions->Wrap(dialog.FromDIP(480));
-    contents->Add(instructions, 0, wxEXPAND | wxBOTTOM, gap);
+    instructions->Wrap(dialog.FromDIP(411));
+    contents->Add(instructions, 0, wxEXPAND | wxBOTTOM, gap * 2);
     auto* grid = new wxFlexGridSizer(2, gap, gap);
     grid->AddGrowableCol(1);
     std::map<std::string, std::function<std::string()>> read;
@@ -270,8 +270,18 @@ std::optional<Values> edit_form(wxWindow* owner, const std::string& title, const
     dialog.FindWindow(wxID_OK)->SetLabel(wxString::FromUTF8(accept));
     body->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
     dialog.SetSizer(body);
+    // Include the wrapped source and facade pins in the natural height.
+    // Large pin sets can scroll, while the action row always stays in view.
+    const int height = contents->CalcMin().y + buttons->CalcMin().y + 6 * gap;
     dialog.SetMinSize(dialog.FromDIP(wxSize(425, 235)));
-    dialog.SetSize(dialog.FromDIP(wxSize(570, std::clamp(125 + static_cast<int>(fields.size()) * 50, 260, 530))));
+    dialog.SetClientSize(dialog.FromDIP(570), std::clamp(height, dialog.FromDIP(240), dialog.FromDIP(560)));
+    scroll->Bind(wxEVT_SIZE, [scroll, instructions, intro](wxSizeEvent& event) {
+        instructions->SetLabelText(wxString::FromUTF8(intro));
+        instructions->Wrap(std::max(scroll->FromDIP(260), scroll->GetClientSize().x - scroll->FromDIP(12)));
+        scroll->Layout();
+        scroll->FitInside();
+        event.Skip();
+    });
     if (!fields.empty()) {
         auto* first = wxWindow::FindWindowByName(wxString::FromUTF8(std::get<0>(fields.front())), scroll);
         if (first) {
@@ -301,11 +311,15 @@ bool review_changes(wxWindow* owner, const std::string& title, const std::string
     auto* body = new wxBoxSizer(wxVERTICAL);
     auto* label = new wxStaticText(&dialog, wxID_ANY, {});
     label->SetLabelText(wxString::FromUTF8(intro));
-    label->Wrap(dialog.FromDIP(630));
+    label->Wrap(dialog.FromDIP(435));
     body->Add(label, 0, wxEXPAND | wxALL, gap);
     auto* changes = new wxListCtrl(&dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                    wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES);
     changes->SetName("kicad.blocks.review");
+    changes->Bind(wxEVT_SIZE, [changes, columns](wxSizeEvent& event) {
+        fit_columns(*changes, columns);
+        event.Skip();
+    });
     for (size_t i = 0; i < columns.size(); ++i)
         changes->InsertColumn(i, wxString::FromUTF8(columns[i]));
     for (const auto& cells : rows) {
@@ -316,7 +330,23 @@ bool review_changes(wxWindow* owner, const std::string& title, const std::string
             changes->SetItem(row, i, wxString::FromUTF8(cells[i]));
     }
     fit_columns(*changes, columns);
-    body->Add(changes, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    body->Add(changes, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+    auto* detail = new wxTextCtrl(&dialog, wxID_ANY, {}, wxDefaultPosition, dialog.FromDIP(wxSize(-1, 62)),
+                                  wxTE_READONLY | wxTE_MULTILINE | wxTE_BESTWRAP);
+    detail->SetMargins(gap, gap / 2);
+    body->Add(detail, 0, wxEXPAND | wxALL, gap);
+    changes->Bind(wxEVT_LIST_ITEM_SELECTED, [columns, changes, detail](wxListEvent& event) {
+        wxString value;
+        for (size_t i = 0; i < columns.size(); ++i) {
+            if (i)
+                value += wxString::FromUTF8("   ·   ");
+            value += wxString::FromUTF8(columns[i]) + " " + changes->GetItemText(event.GetIndex(), i);
+        }
+        detail->ChangeValue(value);
+        detail->ShowPosition(0);
+    });
+    changes->SetItemState(0, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
+    dialog.SetMinSize(dialog.FromDIP(wxSize(460, 315)));
     auto* buttons = dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL);
     dialog.FindWindow(wxID_OK)->SetLabel(wxString::FromUTF8(accept));
     dialog.FindWindow(wxID_CANCEL)->SetFocus();

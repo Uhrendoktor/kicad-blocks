@@ -1061,11 +1061,19 @@ void probe(const char* path)
         {
             check(dialog->GetParent() == frame, "Wrong review owner");
             if (auto* file = wxDynamicCast(dialog, wxFileDialog)) {
-                file->SetPath(wxGetHomeDir() + (file->HasFlag(wxFD_SAVE) ? "/Power_blocks.kicad_pcb" : "/Compact.kicad_pcb"));
+                const auto path = wxGetHomeDir() +
+                    (file->HasFlag(wxFD_SAVE) ? "/Power_blocks.kicad_pcb" : "/Compact.kicad_pcb");
+                file->SetPath(path);
+                for (int attempt = 0; attempt < 100 && file->GetPath() != path; ++attempt) {
+                    wxYield();
+                    wxMilliSleep(10);
+                }
+                check(file->GetPath() == path, "File chooser did not select the board fixture");
                 return wxID_OK;
             }
             if (auto* directory = wxDynamicCast(dialog, wxDirDialog)) {
-                directory->SetPath(wxGetHomeDir());
+                // Supply the accepted value that a native selection would store.
+                directory->wxDirDialogBase::SetPath(wxGetHomeDir());
                 return wxID_OK;
             }
             if (seen)
@@ -1098,6 +1106,9 @@ void probe(const char* path)
                 auto* root = wxDynamicCast(find("root"), wxChoice);
                 check(name && name->GetValue() == "New power stage" && root && root->GetSelection() == 0,
                       "Create review lost its source or library");
+                auto* description = find("description");
+                check(description && description->GetScreenRect().GetBottom() <=
+                          description->GetParent()->GetScreenRect().GetBottom(), "Clipped description field");
             } else if (view == "-board-form") {
                 check(find("layout") && find("angle") && find("net-2"), "Board form lost a port");
                 capture_window(current, view);
@@ -1137,7 +1148,7 @@ void probe(const char* path)
     {
         ReviewHook review("-activity");
         invoke(library_tools, "Validate registered libraries");
-        auto activity = [] { return wxWindow::FindWindowByName("kicad.blocks.activity", frame); };
+        auto activity = [] { return wxWindow::FindWindowByName("kicad.blocks.activity"); };
         wait_for([&] { return activity() && wxWindow::FindWindowByLabel("Operation results", activity()); },
                  "No completed operation");
         wxMilliSleep(50);

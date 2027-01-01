@@ -20,8 +20,13 @@ Generated from the screen catalog. See the [gallery](visual-evidence.md) for lig
 | Parameters | Edit typed defaults and declarations | [extension.py](../native/extension.py) | parameters |
 | Profiles | Bind parameter, implementation and layout overrides | [extension.py](../native/extension.py) | profiles |
 | PCB layouts | Create, import, assign or open boards | [browser.cpp](../native/browser.cpp) | layouts |
-| Create Block | Review the circuit and open the new facade in Symbol Editor | [extension.py](../native/extension.py) | — |
-| Facade pin table | Adjust pin location, length and angle | [extension.py](../native/extension.py) | — |
-| PCB import | Review board copy, ports and transforms | [extension.py](../native/extension.py) | — |
+| Create Block | Review the circuit and open the new facade in Symbol Editor | [extension.py](../native/extension.py) | create |
+| Facade pin table | Adjust pin location, length and angle | [extension.py](../native/extension.py) | pins |
+| PCB import | Review board copy, ports and transforms | [extension.py](../native/extension.py) | board-form |
 | PCB Editor | Move an imported group with native placement | [extension.py](../native/extension.py) | — |
-| Operation results | Inspect reports and errors | [dialogs.hpp](../native/dialogs.hpp) | — |
+| Operation results | Inspect reports and errors | [dialogs.hpp](../native/dialogs.hpp) | activity |
+| Parameter form | Edit a parameter name, type, default and description | [extension.py](../native/extension.py) | parameter-form |
+| Profile form | Set overrides for a named configuration | [extension.py](../native/extension.py) | profile-form |
+| Pin geometry | Edit the location, angle and length of one facade pin | [extension.py](../native/extension.py) | pin-form |
+| PCB review | Check board nets and layout coordinates before creating a copy | [dialogs.hpp](../native/dialogs.hpp) | board-review |
+| Manifest error location | Jump to a marked declaration | [dependency_dialog.hpp](../native/dependency_dialog.hpp) | toml-error |

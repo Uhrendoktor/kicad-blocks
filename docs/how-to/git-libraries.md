@@ -4,13 +4,28 @@ A library can declare the other block libraries it uses in `kicad-blocks.toml`. 
 
 ## Set the library version
 
-**Manage → Libraries… → Create library…** writes a `kicad-blocks.toml` file with a package name, an initial version of `0.1.0` and a dependencies table. Select the library and choose **Dependencies…** to edit it. The library manager shows the declared version. You choose when to change that version. Each block keeps its own revision for checking schematic and layout changes.
+Open **Libraries…** in the floating browser. **Create library…** writes a new manifest with version `0.1.0`. Double-click the library or select it and choose **Dependencies…**. Use **Edit library…** to change its package name and version. Keep the existing name if other libraries already depend on it. Each block keeps its own revision for checking schematic and layout changes.
 
-Older libraries still work without a manifest. To version one, choose **Dependencies…** and review the new draft. If you already have a dependencies-only file, add the `[package]` section shown below above the existing table. Use the same package name as existing consumers.
+Older libraries still work without a manifest. Opening **Dependencies…** prepares a draft for them. If a library already has dependencies but no version, **Edit library…** adds the package details.
+
+## Manage dependencies without writing TOML
+
+1. On **Dependencies**, choose **Link folder…** for a local library or **Add Git…** for a remote dependency. For Git, enter the package name and public HTTPS repository URL. Leave **Default branch** selected or specify a tag, branch or full commit ID.
+2. Double-click a row to edit it. **Required version** accepts a Cargo requirement. With a known installed version, the menu offers compatible, exact and patch-level choices. Leave it blank for an unversioned folder or Git repository.
+3. Compare **Requires** and **Installed**. Select a row to see its source and any conflict. **Needs attention** prevents saving until the problem is fixed. **Check on install**, **Download needed** and **Refresh needed** indicate a Git check that requires the installer.
+4. Choose **Save and install** to reuse compatible commits. **Save and update** revisits all Git sources. **Remove** edits the draft and keeps the library files on disk.
+
+**Installed versions** shows the last installed dependency graph, including indirect dependencies. Both editable tabs share one draft. **Cancel** discards it. If installation fails, reopen **Dependencies…** to correct the draft while the original manifest remains unchanged.
+
+### Edit the manifest directly
+
+Open **kicad-blocks.toml** to edit the same declarations as text. Use **Ctrl+Space** or **Suggest keys and examples** after a partial key. Under `[dependencies]`, type a package name and request suggestions for sibling, folder and Git entries. Inside an inline table, the suggestions omit keys that conflict with an existing source or revision.
+
+The editor checks syntax, package fields, local versions and the existing lock file as you type. When a line can be identified, **Show line** takes you to the underlined declaration. These checks do not contact Git. Saving starts the full dependency and nested block checks. To keep large drafts responsive, syntax colouring is limited to 50,000 characters.
 
 ## Link a local folder
 
-Open **Manage → Libraries…** in the floating browser. Select your library and choose **Dependencies… → Link folder…**. Pick the other library’s root folder. The draft includes its relative path and declared version. You can also edit the TOML directly. For example, these settings link `drive` to a sibling folder whose package is named `power` and declares version `1.4.2`.
+Open **Libraries…** in the floating browser. Select your library and choose **Dependencies… → Link folder…**. Pick the other library’s root folder. The draft includes its relative path and declared version. You can also edit the TOML directly. For example, these settings link `drive` to a sibling folder whose package is named `power` and declares version `1.4.2`.
 
 ```toml
 [package]
@@ -25,11 +40,18 @@ Choose **Save and install**. The browser lists blocks from both folders. Refresh
 
 Each path is relative to the manifest containing it. If `power/kicad-blocks.toml` declares `filter = { path = "../filter" }`, KiCad Blocks looks for `filter` next to `power`. The top-level lock tracks the resolved paths and dependency declarations. Local block files stay editable. Existing parent blocks still check the revision of each child.
 
+For a versioned library in the adjacent folder with the same name, use the short form below or choose **Sibling** in the edit form. Here `power = "1.2"` means `power = { path = "../power", version = "1.2" }`. KiCad Blocks looks beside the declaring library. It has no central registry. Use an explicit `path` for any other location.
+
+```toml
+[dependencies]
+power = "1.2"
+```
+
 For portability, share the whole folder layout together. Local manifests also accept absolute paths, which depend on your machine. A downloaded Git library can use a relative path to a subfolder in its repository. For a dependency outside the checkout, publish that dependency separately and use its Git URL.
 
 ## Use someone else's library
 
-1. Open **Preferences → Manage KiCad Blocks Libraries** in Eeschema or **Manage → Libraries…** in the floating browser.
+1. Open **Preferences → Manage KiCad Blocks Libraries** in Eeschema or **Libraries…** in the floating browser.
 2. Choose **Add from Git…**, enter the repository's HTTPS URL and select a parent directory. KiCad Blocks creates a new folder named after the repository. An existing folder is never overwritten.
 3. After the worker finishes, expand the library in the browser. The installed child libraries appear with a **(Git)** label. Place blocks as usual. The project catalog includes their facades.
 
@@ -39,7 +61,7 @@ Select the top-level library and choose **Dependencies…** to see its direct re
 
 ## Declare dependencies
 
-Choose **Dependencies…** and edit the TOML in the top pane. For example, a motor-drive library might use a tagged power stage and a local control library. Replace the example URL and path with your own.
+Choose **Dependencies… → kicad-blocks.toml**. For example, a motor-drive library might use a tagged power stage and a local control library. Replace the example URL and path with your own.
 
 ```toml
 [package]
@@ -51,7 +73,7 @@ power = { git = "https://github.com/example/power.git", tag = "v1.4.0", version 
 control = { path = "../control", version = ">=0.3.2, <0.5" }
 ```
 
-Choose **Save and install**. Commit both `kicad-blocks.toml` and the generated `kicad-blocks.lock` with the library. Keep the existing `KBlocks.kicad_sym` catalog and all `.kicad_block` directories under version control. The local download cache is disposable. Each dependency points to a library root. Choose exactly one of `git` and `path` for each entry. Both accept an optional `version` requirement if the library declares its version in `[package]`.
+Choose **Save and install**. Commit both `kicad-blocks.toml` and the generated `kicad-blocks.lock` with the library. Keep the existing `KBlocks.kicad_sym` catalog and all `.kicad_block` directories under version control. The local download cache is disposable. Each dependency points to a library root. For an explicit source, choose either `git` or `path`. Both accept an optional `version` requirement if the library declares its version in `[package]`.
 
 Add the declared child facade to an implementation and publish it as described in [nested blocks](nesting-and-validation.md). The TOML declares where packages come from. KiCad's saved schematic still determines which blocks occur, which pins are connected and how often a component appears in the recursive BOM.
 
@@ -59,6 +81,7 @@ Add the declared child facade to an implementation and publish it as described i
 
 | Requirement | Resolution |
 | --- | --- |
+| `power = "1.2"` | Check the version of the sibling library in `../power`. |
 | `path` | Read the local library directly. Git selectors do not apply. |
 | `git` alone | Follow the remote default branch on first install and update. |
 | `branch = "main"` | Follow that branch on first install and update. |
@@ -77,7 +100,7 @@ Use at most one of `branch`, `tag` and `rev`. If a dependency declares a package
 | `=1.4.2` | Exactly 1.4.2 |
 | `>=1.2, <1.5` | At least 1.2.0 and below 1.5.0 |
 
-A prerelease needs an explicit requirement for that release series. For example, `1.4.2-rc.1` accepts `1.4.2-rc.2` and `1.4.2`, and excludes `1.4.3-rc.1`. Build metadata such as `+board.3` has no effect on comparisons. A version requirement needs a declared package version. Each dependency also needs a source because KiCad Blocks has no central registry.
+A prerelease needs an explicit requirement for that release series. For example, `1.4.2-rc.1` accepts `1.4.2-rc.2` and `1.4.2`, and excludes `1.4.3-rc.1`. Build metadata such as `+board.3` has no effect on comparisons. A version requirement needs a declared package version. A version check applies to the selected source. It does not search remote tags for a matching version.
 
 ### Install versus update
 
