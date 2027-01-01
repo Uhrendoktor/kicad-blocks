@@ -10,7 +10,7 @@ The ECC83 example shows the schematic preview beside the selected instance’s P
 
 ## Install
 
-For **Ubuntu 26.04 x86_64**, install with one command: `curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh | bash`. The installer installs the tested KiCad Nightly build, compiles the matching KUA proxies and Blocks extension, and installs them. This is a local native build, not a precompiled package; it requires sudo access, an internet connection and a C++ toolchain. Other operating systems and KiCad builds are not currently supported. See the [installation guide](docs/getting-started.md) for details.
+For **Ubuntu 26.04 x86_64**, install with one command: `curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh | bash`. KiCad must already be installed. The installer checks the exact supported KiCad build and all native/Python build prerequisites together, then builds and installs the extension. It does **not** install KiCad or any dependencies; missing requirements are listed for the user to install manually. See the [installation guide](docs/getting-started.md) for details.
 
 ## Work in KiCad
 
