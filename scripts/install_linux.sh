@@ -78,7 +78,7 @@ WX_BUILD_CONFIG="$KUA_BUILD/kua-wx-build-config.json"
 PYTHON="${KICAD_BLOCKS_PYTHON:-$(command -v python3 || true)}"
 
 if [[ -n "$PYTHON" && -x "$PYTHON" ]]; then
-  PYTHON_SCRIPTS="$("$PYTHON" -c 'import sysconfig; print(sysconfig.get_path("scripts"))' 2>/dev/null || true)"
+  PYTHON_SCRIPTS="$("$PYTHON" -B -c 'import sysconfig; print(sysconfig.get_path("scripts"))' 2>/dev/null || true)"
   if [[ -n "$PYTHON_SCRIPTS" && -d "$PYTHON_SCRIPTS" ]]; then PATH="$PYTHON_SCRIPTS:$PATH"; fi
 fi
 export PATH
@@ -134,12 +134,12 @@ assert_kicad_closed() {
 
 check_python_environment() {
   if [[ -z "$PYTHON" || ! -x "$PYTHON" ]]; then
-    add_missing "Python: a runnable CPython 3.12+ interpreter (or set KICAD_BLOCKS_PYTHON)"
+    add_missing "Python environment: CPython 3.12+ with kicad-python==0.9.0.dev0, platformdirs, lark, tomlkit, pygments, litgen==0.23.0, srcml-caller==0.6.1, pybind11==3.1.0, uv==0.13.15, Python.h and the embed library (set KICAD_BLOCKS_PYTHON to its interpreter)"
     return
   fi
 
   local report
-  if report="$("$PYTHON" - <<'PY' 2>&1
+  if report="$("$PYTHON" -B - <<'PY' 2>&1
 from importlib import import_module, metadata
 from pathlib import Path
 import sys
@@ -213,7 +213,7 @@ check_prerequisites() {
     add_missing "Supported architecture: x86_64 (found $(uname -m))"
   fi
 
-  for command_name in dpkg dpkg-query grep find git cmake ninja cc c++ nm readelf wx-config pkg-config pgrep sudo sha256sum sed head dirname id uname uv; do
+  for command_name in dpkg dpkg-query grep find git cmake ninja cc c++ nm readelf wx-config pkg-config pgrep sudo sha256sum sed head dirname id uname uv msgfmt glslangValidator protoc swig; do
     need_command "$command_name"
   done
   if command -v uv >/dev/null 2>&1; then
@@ -242,13 +242,6 @@ check_prerequisites() {
     local package
     local build_packages="
 ca-certificates
-build-essential
-cmake
-ninja-build
-git
-gettext
-pkg-config
-glslang-tools
 libbz2-dev
 libcairo2-dev
 libglu1-mesa-dev
@@ -275,8 +268,6 @@ libgit2-dev
 libsecret-1-dev
 libnng-dev
 libprotobuf-dev
-protobuf-compiler
-swig
 libzstd-dev
 libspnav-dev
 libpoppler-glib-dev
