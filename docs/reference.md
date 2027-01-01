@@ -65,6 +65,8 @@ The **Add PCB layout** dialog supports two starting modes: **Create a new empty 
 
 ## Block and project files
 
+An optional [library manifest](how-to/git-libraries.md) named `kicad-blocks.toml` and the generated `kicad-blocks.lock` live at the root beside the symbol catalog. The lockfile records local paths, exact Git commits and package relationships. Nested blocks resolve by block ID within that installed graph. A dependency on another installed package records its package name in place of a local cache path.
+
 A shared library root contains one facade catalog and one directory per block. A typical library looks like this:
 
 ~~~text
@@ -152,7 +154,7 @@ Applying a profile writes the profile, variant, parameter, and layout fields to 
 
 A parent implementation contains child blocks as ordinary facade symbols. Open the parent implementation, use KiCad's normal **Add Symbol** command to place a facade from the registered `KBlocks` catalog, wire it normally, and save. No separate nesting command or manual child-pin mapping is required.
 
-On block creation, publish, local-copy creation or synchronization, and before recursive BOM/ERC export or registered-library validation, KiCad Blocks exports the saved default implementation's KiCad XML netlist and reconciles `manifest.dependencies` against the facade symbols present in that schematic. It identifies each child by its `KBlocks` library symbol ID, then maps manifest pin names to actual net names using the facade pin numbers from the child manifest. It records the child reference, position in millimetres, rotation (0°, 90°, 180°, or 270°), stable occurrence ID, relative library path, revision, and pin map.
+On block creation, publish, local-copy creation or synchronization, and before recursive BOM/ERC export or registered-library validation, KiCad Blocks exports the saved default implementation's KiCad XML netlist and reconciles `manifest.dependencies` against the facade symbols present in that schematic. It identifies each child by its `KBlocks` library symbol ID, then maps manifest pin names to actual net names using the facade pin numbers from the child manifest. It records the child reference, position in millimetres, rotation (0°, 90°, 180°, or 270°), stable occurrence ID, package name or relative library path, revision, and pin map.
 
 A pin absent from the netlist is recorded as `null` and stays electrically unconnected. KiCad Blocks never guesses a net by matching pin names. Removing a child facade removes its dependency on the next reconciliation. Unregistered child facades, unannotated references, mismatched facade pin numbers, and dependency cycles are reported as errors. Existing occurrence IDs are retained when a child block remains at the same reference.
 

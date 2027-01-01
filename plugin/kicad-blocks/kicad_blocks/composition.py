@@ -18,11 +18,13 @@ from .model import (
     sha256_file,
     transform_symbol_point_to_schematic,
 )
+from .packages import installed_roots, package_owner
 from .repository import (
     BlockRecord,
     _dependency_path,
     _record,
     atomic_write,
+    dependency_family,
     list_blocks,
     read_manifest,
     refresh_library_block,
@@ -271,9 +273,9 @@ def compose_block_implementation(
     kicad_cli: str | Path,
 ) -> dict[str, Any]:
     """Recursively compose dependency facade instances into parent implementations."""
-    root = Path(library_root).expanduser().resolve()
+    root = dependency_family(Path(library_root).expanduser().resolve())
     cli = str(kicad_cli)
-    records = {item.manifest["block_id"]: item for item in list_blocks(root)}
+    records = {item.manifest["block_id"]: item for folder in installed_roots(root) for item in list_blocks(folder)}
     records[block.manifest["block_id"]] = block
     visiting: set[str] = set()
     completed: set[str] = set()
@@ -299,7 +301,7 @@ def compose_block_implementation(
             compose(child)
             direct.append((dependency, child))
 
-        if direct:
+        if direct and package_owner(current.path.parent) == current.path.parent:
             refreshed_manifest = read_manifest(current.path)
             revised_dependencies = []
             for dependency in refreshed_manifest.get("dependencies", []):

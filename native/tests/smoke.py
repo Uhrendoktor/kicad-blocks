@@ -25,6 +25,7 @@ with ZipFile(archive) as bundle:
 sys.path.insert(0, archive)
 from kicad_blocks.instance import snapshot
 from kicad_blocks.model import parse_parameters, parse_pins
+from kicad_blocks.package_manager import install
 from kicad_blocks.repository import create_block
 
 with tempfile.TemporaryDirectory() as home:
@@ -38,7 +39,20 @@ with tempfile.TemporaryDirectory() as home:
         profiles=[{"id": "standard", "name": "Standard 3.3 V", "parameters": {}}],
         layout_files=[{"id": "compact", "name": "Compact", "path": board}],
     )
-    create_block(Path(home) / "Documents" / "KiCad" / "Blocks", "Signal Driver", parse_pins("IN:input, OUT:output"))
+    signals = Path(home) / "signals"
+    create_block(signals, "Signal Driver", parse_pins("IN:input, OUT:output"))
+    (signals / "kicad-blocks.toml").write_text('[package]\nname = "signals"\nversion = "1.2.0"\n')
+    for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "Signal library"], ["tag", "v1.2.0"]):
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=tests@example.invalid",
+                        "-c", "commit.gpgSign=false", *args], cwd=signals, check=True)
+    support = Path(home) / "support"
+    support.mkdir()
+    (support / "kicad-blocks.toml").write_text('[package]\nname = "support"\nversion = "0.2.0"\n')
+    (library / "kicad-blocks.toml").write_text(
+        f'[dependencies]\nsignals = {{ git = "{signals.as_uri()}", tag = "v1.2.0" }}\n'
+        'support = { path = "../support" }\n'
+    )
+    install(library, allow_local=True)
 
     fields = {"KB_PARAM_OUTPUT_VOLTAGE": "3.3", "KB_PARAM_ENABLE": "true",
               "KB_PROFILE": "standard", "KB_LAYOUT": "compact"}

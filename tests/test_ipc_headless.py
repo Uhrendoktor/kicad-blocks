@@ -860,6 +860,85 @@ def main() -> None:
             "zero hierarchical sheets and no copied child schematic."
         )
 
+        verify_installed_libraries(Path(temp), cli, parent, child, leaf)
+
+
+def verify_installed_libraries(work, cli, parent, child, leaf):
+    """Relocate a real schematic tree through three Git packages, then drop its sources."""
+    from kicad_blocks.auto_dependencies import synchronize_block_dependencies
+    from kicad_blocks.package_manager import clone, install
+    from kicad_blocks.packages import installed_roots
+    from kicad_blocks.repository import list_blocks, resolve_dependency_occurrences
+
+    # Exercise the production HTTPS transport against the public project,
+    # separate from the local repositories that supply the schematic fixtures.
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        import time
+
+        from kicad_blocks.package_manager import _fetch
+
+        upstream = work / "https-checkout"
+        commit = "ceef0f335feddf0e3b2e56bc3ea0e2869f44abf3"
+        assert _fetch(upstream, "https://github.com/Uhrendoktor/kicad-blocks.git",
+                      commit, time.monotonic() + 75) == commit
+        assert (upstream / "native/kua-plugin.toml").is_file()
+        print("Verified HTTPS fetch of an exact public Git commit.")
+
+    sources = work / "git sources"
+    dependency = None
+    for name, record in (("filter", leaf), ("power", child), ("drive", parent)):
+        repo = sources / name
+        repo.mkdir(parents=True)
+        shutil.copytree(record.path, repo / record.path.name,
+                        ignore=shutil.ignore_patterns("sym-lib-table", ".kicad_blocks", "*.kicad_prl"))
+        shutil.copyfile(record.path / "block.kicad_sym", repo / "KBlocks.kicad_sym")
+        text = f'[package]\nname = "{name}"\nversion = "1.0.0"\n[dependencies]\n'
+        if dependency:
+            text += f'{dependency.name} = {{ git = "{dependency.as_uri()}", version = "1" }}\n'
+        (repo / "kicad-blocks.toml").write_text(text, encoding="utf-8")
+        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "Library"]):
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=tests@example.invalid",
+                            "-c", "commit.gpgSign=false", *args], cwd=repo, check=True)
+        dependency = repo
+    dest = clone((sources / "drive").as_uri(), work / "installation", allow_local=True)
+    # Resolve the same live design from plain sibling folders, with only
+    # one root lock and no access to the authoring repositories.
+    for name, child_name in (("drive", "power"), ("power", "filter"), ("filter", None)):
+        folder = sources / name
+        shutil.rmtree(folder / ".git")
+        text = f'[package]\nname = "{name}"\nversion = "1.0.0"\n[dependencies]\n'
+        if child_name:
+            text += f'{child_name} = {{ path = "../{child_name}", version = "1" }}\n'
+        (folder / "kicad-blocks.toml").write_text(text, encoding="utf-8")
+    install(sources / "drive", offline=True)
+    workspace = sources.rename(work / "local workspace")
+    drive = workspace / "drive"
+    install(drive, offline=True, locked=True)
+    for name, count in (("power", 1), ("drive", 2)):
+        record = list_blocks(workspace / name)[0]
+        result = synchronize_block_dependencies(record, [drive], cli)
+        assert result["count"] == count
+        assert all("package" in item for item in result["block"].manifest["dependencies"])
+        assert len(resolve_dependency_occurrences(result["block"], drive)) == (5 if name == "drive" else 2)
+    install(drive, offline=True, locked=True)
+    print("Local path libraries passed offline KiCad dependency discovery after relocation.")
+    shutil.rmtree(workspace)
+    dest = dest.rename(work / "relocated")
+    install(dest, locked=True, offline=True, allow_local=True)
+    roots = installed_roots(dest)
+    by_name = {folder.name: list_blocks(folder)[0] for folder in roots}
+    detected = synchronize_block_dependencies(by_name["relocated"], [dest], cli)
+    assert detected["count"] == 2
+    assert synchronize_block_dependencies(by_name["power"], [dest], cli)["count"] == 1
+    assert [item.instance_path for item in resolve_dependency_occurrences(detected["block"])] == [
+        ("B1", "B9"), ("B1",), ("B2", "B9"), ("B2",), (),
+    ]
+    from kicad_blocks.operations import validate_block_tree
+
+    reports = validate_block_tree(detected["block"], work / "dependency-erc", cli)
+    assert len(reports) == 5
+    install(dest, locked=True, offline=True, allow_local=True)
+    print("Git libraries passed offline KiCad dependency discovery after relocation.")
 
 
 if __name__ == "__main__":

@@ -209,15 +209,24 @@ def synchronize_block_dependencies(parent, library_roots: list[Path], kicad_cli:
     """Rebuild a block's dependency manifest from its saved default implementation."""
     from kipy import KiCad
 
-    from .repository import list_blocks, synchronize_dependencies
+    from .packages import (
+        MANIFEST,
+        expand_roots,
+        implementation_input,
+        installed_roots,
+    )
+    from .repository import dependency_family, list_blocks, synchronize_dependencies
 
+    source = parent.manifest.get("source_path") if parent.manifest.get("local_copy") else None
+    root = dependency_family((Path(source) if source else parent.path).parent, library_roots)
+    folders = installed_roots(root) if (root / MANIFEST).is_file() else expand_roots(library_roots)
     records = [
         record
-        for library_root in library_roots
+        for library_root in folders
         for record in list_blocks(library_root)
     ]
-    implementation = parent.implementation
     with tempfile.TemporaryDirectory(prefix="kicad-block-netlist-") as temporary:
+        implementation = implementation_input(parent, Path(temporary) / "implementation")
         netlist_path = Path(temporary) / "implementation.net.xml"
         command = [
             str(kicad_cli),
@@ -250,29 +259,29 @@ def synchronize_block_dependencies(parent, library_roots: list[Path], kicad_cli:
             )
         netlist = parse_kicad_xml_netlist(netlist_path)
 
-    kicad = KiCad(
-        headless=True,
-        kicad_cli_path=str(kicad_cli),
-        file_path=str(implementation),
-        timeout_ms=30000,
-    )
-    try:
-        schematic = kicad.get_schematic()
-        if schematic is None:
-            raise RuntimeError(
-                f"KiCad could not open {parent.name!r} for dependency discovery."
-            )
-        occurrences = discover_block_dependencies(
-            parent,
-            records,
-            _all_sheet_symbols(schematic),
-            netlist,
+        kicad = KiCad(
+            headless=True,
+            kicad_cli_path=str(kicad_cli),
+            file_path=str(implementation),
+            timeout_ms=30000,
         )
-    finally:
-        kicad.close()
+        try:
+            schematic = kicad.get_schematic()
+            if schematic is None:
+                raise RuntimeError(
+                    f"KiCad could not open {parent.name!r} for dependency discovery."
+                )
+            occurrences = discover_block_dependencies(
+                parent,
+                records,
+                _all_sheet_symbols(schematic),
+                netlist,
+            )
+        finally:
+            kicad.close()
 
     previous = parent.manifest.get("dependencies", [])
-    updated = synchronize_dependencies(parent, occurrences)
+    updated = synchronize_dependencies(parent, occurrences, root)
     current = updated.manifest.get("dependencies", [])
     return {
         "block": updated,

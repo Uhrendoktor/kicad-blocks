@@ -31,8 +31,15 @@
     "title": "Registered libraries",
     "source": "browser.cpp",
     "marker": "LibraryManagerDialog final",
-    "task": "Register folders, change the default and inspect counts",
+    "task": "Register folders or Git libraries, set the default and manage dependencies",
     "image": "libraries"
+  },
+  {
+    "title": "Library dependencies",
+    "source": "browser.cpp",
+    "marker": "package_dialog(",
+    "task": "Link a local folder, edit the TOML manifest, install packages or update Git commits",
+    "image": "dependencies"
   },
   {
     "title": "Instance settings",

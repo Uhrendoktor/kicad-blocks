@@ -112,6 +112,20 @@ class DialogCapture final : public wxTimer
             check(text && !text->IsEditable() && text->GetValue().Contains("Block ID") &&
                       text->GetValue().Contains("OUTPUT_VOLTAGE") && text->GetValue().Contains("Current KiCad selection"),
                   "Missing full catalog values");
+        } else if (suffix == "-dependencies") {
+            auto* text = wxDynamicCast(find("kicad.blocks.library-dependencies.manifest"), wxTextCtrl);
+            auto* link = wxDynamicCast(find("kicad.blocks.library-dependencies.link"), wxButton);
+            check(link && link->IsEnabled() && link->GetLabel() == wxString::FromUTF8("Link folder…"),
+                  "Missing Link folder action");
+            check(text && text->IsEditable() && text->GetValue().Contains("[dependencies]") &&
+                      text->GetValue().Contains("v1.2.0") &&
+                      text->GetValue().Contains("../support") &&
+                      dialog->FindWindow(wxID_APPLY) && dialog->FindWindow(wxID_OK),
+                  "Missing path or Git dependency controls");
+            capture_window(dialog, suffix);
+            seen = true;
+            dialog->EndModal(wxID_CANCEL);
+            return;
         } else if (suffix == "-picker") {
             auto* rows = wxDynamicCast(find("kicad.blocks.manager.rows"), wxListCtrl);
             auto* select = find("kicad.blocks.manager.select");
@@ -892,13 +906,27 @@ void probe(const char* path)
           "Native library manager did not display registered folders in a four-column table");
     check(wxWindow::FindWindowByName("kicad.blocks.library-manager.add", library_dialog) &&
               wxWindow::FindWindowByName("kicad.blocks.library-manager.create", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.git", library_dialog) &&
+              wxWindow::FindWindowByName("kicad.blocks.library-manager.dependencies", library_dialog) &&
               wxWindow::FindWindowByName("kicad.blocks.library-manager.change", library_dialog) &&
               wxWindow::FindWindowByName("kicad.blocks.library-manager.unregister", library_dialog) &&
               wxWindow::FindWindowByName("kicad.blocks.library-manager.default", library_dialog),
           "Native library manager is missing a repository action");
-    wxMilliSleep(100);
+    check(library_rows->GetItemState(0, wxLIST_STATE_SELECTED) == wxLIST_STATE_SELECTED,
+          "The default library should be selected on opening the manager");
+    for (int i = 0; i < 10; ++i) {
+        wxMilliSleep(30);
+        wxYield();
+    }
+    auto* deps = wxWindow::FindWindowByName("kicad.blocks.library-manager.dependencies", library_dialog);
+    check(deps && deps->IsEnabled(), "No dependency action for selected library");
+    library_dialog->Update();
     wxYield();
     capture_window(library_dialog, "-libraries");
+    capture_dialog.inspect("-dependencies");
+    wxCommandEvent show_dependencies(wxEVT_BUTTON, deps->GetId());
+    deps->ProcessWindowEvent(show_dependencies);
+    check(capture_dialog.seen, "Dependencies did not open for the registered library");
     auto* library_close = wxWindow::FindWindowByName("kicad.blocks.library-manager.close", library_dialog);
     check(library_close != nullptr, "Native library manager is missing Close");
     wxCommandEvent close_library_manager(wxEVT_BUTTON, library_close->GetId());

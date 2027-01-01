@@ -36,6 +36,7 @@ from .operations import (
     validate_block_library,
     validate_block_tree,
 )
+from .packages import expand_roots, package_owner, require_editable
 from .pcb_layout import BlockLayoutPlacement, merge_block_layouts
 from .pcb_placement import placement_manifest_path, write_pcb_placement_manifest
 from .repository import (
@@ -286,7 +287,7 @@ def _library_roots_for(value=None) -> list[Path]:
 
 def _list_library_records(library_paths=None) -> list:
     records = []
-    for library_path in _library_roots_for(library_paths):
+    for library_path in expand_roots(_library_roots_for(library_paths), strict=False):
         records.extend(list_blocks(library_path))
     return sorted(
         records,
@@ -2160,7 +2161,8 @@ def open_block_implementation(kicad, record, library_roots, variant: str | None)
     name = (record.manifest["implementation_file"] if variant is None
             else resolve_variant_implementation(record.manifest, variant))
     path = block_asset(record, name, ".kicad_sch")
-    _register_implementation_catalog(record, library_roots)
+    if package_owner(record.path.parent) == record.path.parent:
+        _register_implementation_catalog(record, library_roots)
     return _launch_block_asset(kicad, path, "implementation schematic")
 
 
@@ -2350,6 +2352,7 @@ def _refresh_placed_facade_instances(kicad, schematic, record) -> dict[str, list
 
 def publish_shared_files(library_paths, record, project_dir):
     """Import the saved project facade and publish the revision before editor refresh."""
+    require_editable(record.path.parent)
     project_catalog = Path(project_dir).expanduser().resolve() / ".kicad_blocks" / LIBRARY_CATALOG_NAME
     import_project_catalog_facade_edit(record, project_catalog)
     dependency_result = synchronize_block_dependencies(
