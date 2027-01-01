@@ -3,6 +3,7 @@
 // Dialogs stay parented to the invoking editor. Python sees only stable
 // field keys and copied values, including the IDs behind choice labels.
 #include <cmath>
+#include <wx/checkbox.h>
 #include <wx/gauge.h>
 #include <wx/wrapsizer.h>
 #include <wx/scrolwin.h>
