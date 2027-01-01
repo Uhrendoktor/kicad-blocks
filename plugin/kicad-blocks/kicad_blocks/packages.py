@@ -106,6 +106,12 @@ def read_package(root: Path, text=None) -> tuple[dict, dict]:
                 raise ValueError(f"Invalid [package] version in {path}. {exc}") from exc
     for name, spec in deps.items():
         check_name(name)
+        # A version-only dependency uses the named sibling folder. The same
+        # download boundary and manifest checks apply as for an explicit path.
+        if isinstance(spec, str):
+            spec = {"version": spec}
+        if isinstance(spec, dict) and set(spec) == {"version"}:
+            deps[name] = spec = {"path": f"../{name}", **spec}
         if not isinstance(spec, dict) or ("git" in spec) == ("path" in spec):
             raise ValueError(f"{name} in {path} needs exactly one source, git or path.")
         if "version" in spec:
