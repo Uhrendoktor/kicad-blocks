@@ -114,10 +114,13 @@ class DialogCapture final : public wxTimer
                   "Missing full catalog values");
         } else if (suffix == "-dependencies") {
             auto* text = wxDynamicCast(find("kicad.blocks.library-dependencies.manifest"), wxTextCtrl);
+            auto* link = wxDynamicCast(find("kicad.blocks.library-dependencies.link"), wxButton);
+            check(link && link->IsEnabled() && link->GetLabel() == wxString::FromUTF8("Link folder…"),
+                  "Missing Link folder action");
             check(text && text->IsEditable() && text->GetValue().Contains("[dependencies]") &&
                       text->GetValue().Contains("v1.2.0") &&
                       text->GetValue().Contains("../support") &&
-                      dialog->FindWindow(wxID_ADD) && dialog->FindWindow(wxID_APPLY) && dialog->FindWindow(wxID_OK),
+                      dialog->FindWindow(wxID_APPLY) && dialog->FindWindow(wxID_OK),
                   "Missing path or Git dependency controls");
             capture_window(dialog, suffix);
             seen = true;

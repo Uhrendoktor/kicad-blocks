@@ -1730,7 +1730,8 @@ class Editor final : public wxEvtHandler
         body->Add(tree, 2, wxEXPAND | wxALL, gap);
         add_label("Local folders stay linked. Install uses locked commits. Update checks Git.");
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-        auto* link = new wxButton(&dialog, wxID_ADD, "Link folder…");
+        auto* link = new wxButton(&dialog, wxID_ANY, wxString::FromUTF8("Link folder…"));
+        link->SetName("kicad.blocks.library-dependencies.link");
         link->SetToolTip("Add a local library path to the manifest for review before saving.");
         link->Bind(wxEVT_BUTTON, [&dialog](wxCommandEvent&) { dialog.EndModal(wxID_ADD); });
         buttons->Add(link, 0, wxRIGHT, gap);
