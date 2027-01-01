@@ -107,6 +107,7 @@ extern "C" KUA_EXTENSION_EXPORT void KUA_BindSchematicUiV1(
 #include "catalog_details.hpp"
 #include "preview.hpp"
 #include "dialogs.hpp"
+#include "dependency_dialog.hpp"
 
 namespace
 {
@@ -1706,55 +1707,15 @@ class Editor final : public wxEvtHandler
                    : std::string{};
     }
 
-    /** @brief Edit a library manifest and inspect pinned Git revisions before a worker fetches them. */
+    /** @brief All editor callbacks are synchronous and scoped to this modal dialog. */
     std::pair<std::string, std::string> package_dialog(
-        const std::string& library, const std::string& manifest, const std::string& summary)
+        const std::string& library, const std::string& manifest, const std::string& summary,
+        const py::object& model)
     {
         if (!frame)
             return {};
-        wxDialog dialog(frame.get(), wxID_ANY, "Library dependencies — " + wxString::FromUTF8(library),
-                        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
-        dialog.SetName("kicad.blocks.library-dependencies");
-        const auto gap = dialog.FromDIP(10);
-        auto* body = new wxBoxSizer(wxVERTICAL);
-        auto add_label = [&](const wxString& title) {
-            body->Add(new wxStaticText(&dialog, wxID_ANY, title), 0, wxLEFT | wxRIGHT | wxTOP, gap);
-        };
-        add_label("kicad-blocks.toml");
-        auto* edit = new wxTextCtrl(&dialog, wxID_ANY, wxString::FromUTF8(manifest), wxDefaultPosition,
-                                    wxDefaultSize, wxTE_MULTILINE | wxTE_DONTWRAP);
-        edit->SetName("kicad.blocks.library-dependencies.manifest");
-        edit->SetFont(wxFontInfo(edit->GetFont().GetPointSize()).Family(wxFONTFAMILY_TELETYPE));
-        body->Add(edit, 3, wxEXPAND | wxALL, gap);
-        add_label("Requirements and installed versions");
-        auto* tree = new wxTextCtrl(&dialog, wxID_ANY, wxString::FromUTF8(summary), wxDefaultPosition,
-                                    wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
-        body->Add(tree, 2, wxEXPAND | wxALL, gap);
-        add_label("Local folders stay linked. Install uses locked commits. Update checks Git.");
-        auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-        auto* link = new wxButton(&dialog, wxID_ANY, wxString::FromUTF8("Link folder…"));
-        link->SetName("kicad.blocks.library-dependencies.link");
-        link->SetToolTip("Add a local library path to the manifest for review before saving.");
-        link->Bind(wxEVT_BUTTON, [&dialog](wxCommandEvent&) { dialog.EndModal(wxID_ADD); });
-        buttons->Add(link, 0, wxRIGHT, gap);
-        buttons->AddStretchSpacer();
-        auto* update = new wxButton(&dialog, wxID_APPLY, "Save and update");
-        update->Bind(wxEVT_BUTTON, [&dialog](wxCommandEvent&) { dialog.EndModal(wxID_APPLY); });
-        buttons->Add(update, 0, wxRIGHT, gap);
-        auto* install = new wxButton(&dialog, wxID_OK, "Save and install");
-        install->SetDefault();
-        buttons->Add(install, 0, wxRIGHT, gap);
-        buttons->Add(new wxButton(&dialog, wxID_CANCEL, "Cancel"));
-        body->Add(buttons, 0, wxEXPAND | wxALL, gap);
-        dialog.SetSizer(body);
-        dialog.SetMinSize(dialog.FromDIP(wxSize(560, 400)));
-        dialog.SetSize(dialog.FromDIP(wxSize(760, 550)));
-        dialog.CentreOnParent();
-        const int result = dialog.ShowModal();
-        if (result != wxID_OK && result != wxID_APPLY && result != wxID_ADD)
-            return {};
-        const auto* action = result == wxID_ADD ? "link" : (result == wxID_OK ? "install" : "update");
-        return {action, edit->GetValue().ToStdString(wxConvUTF8)};
+        DependencyDialog dialog(frame.get(), library, manifest, summary, model);
+        return dialog.run();
     }
 
     /** @brief Display copied worker choices in an editor-owned native dialog. */

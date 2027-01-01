@@ -9,7 +9,9 @@ Generated from the screen catalog. See the [gallery](visual-evidence.md) for lig
 | Block details | Read declarations, pins, profiles, paths and selection | [catalog_details.hpp](../native/catalog_details.hpp) | details |
 | Block picker | Choose a record from Library tools | [browser.cpp](../native/browser.cpp) | picker |
 | Registered libraries | Register folders or Git libraries, check versions, set the default and manage dependencies | [browser.cpp](../native/browser.cpp) | libraries |
-| Library dependencies | Set the library version, link folders, edit version requirements or update Git commits | [browser.cpp](../native/browser.cpp) | dependencies |
+| Library dependencies | Edit library versions, Git sources and local dependencies in a table | [dependency_dialog.hpp](../native/dependency_dialog.hpp) | dependencies |
+| Manifest editor | Edit highlighted TOML with suggestions and live checks | [dependency_dialog.hpp](../native/dependency_dialog.hpp) | toml |
+| Dependency errors | Locate version conflicts and missing libraries before saving | [dependency_dialog.hpp](../native/dependency_dialog.hpp) | diagnostic |
 | Instance settings | Configure fields and apply or revert the draft | [instance_panel.hpp](../native/instance_panel.hpp) | source |
 | Symbol Properties | Open the selected occurrence’s tools using E | [symbol_page.hpp](../native/symbol_page.hpp) | — |
 | Symbol Editor | Save or revert a project facade and review publication | [browser.cpp](../native/browser.cpp) | — |

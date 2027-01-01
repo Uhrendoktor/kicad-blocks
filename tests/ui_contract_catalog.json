@@ -36,10 +36,24 @@
   },
   {
     "title": "Library dependencies",
-    "source": "browser.cpp",
-    "marker": "package_dialog(",
-    "task": "Set the library version, link folders, edit version requirements or update Git commits",
+    "source": "dependency_dialog.hpp",
+    "marker": "class DependencyDialog final",
+    "task": "Edit library versions, Git sources and local dependencies in a table",
     "image": "dependencies"
+  },
+  {
+    "title": "Manifest editor",
+    "source": "dependency_dialog.hpp",
+    "marker": "void highlight()",
+    "task": "Edit highlighted TOML with suggestions and live checks",
+    "image": "toml"
+  },
+  {
+    "title": "Dependency errors",
+    "source": "dependency_dialog.hpp",
+    "marker": "void show_selection()",
+    "task": "Locate version conflicts and missing libraries before saving",
+    "image": "diagnostic"
   },
   {
     "title": "Instance settings",

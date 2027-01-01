@@ -112,9 +112,21 @@ class DialogCapture final : public wxTimer
             check(text && !text->IsEditable() && text->GetValue().Contains("Block ID") &&
                       text->GetValue().Contains("OUTPUT_VOLTAGE") && text->GetValue().Contains("Current KiCad selection"),
                   "Missing full catalog values");
-        } else if (suffix == "-dependencies") {
+        } else if (suffix == "-dependencies" || suffix == "-toml" || suffix == "-diagnostic") {
+            auto* tabs = wxDynamicCast(find("kicad.blocks.library-dependencies.tabs"), wxNotebook);
+            auto* rows = wxDynamicCast(find("kicad.blocks.library-dependencies.rows"), wxListCtrl);
+            auto* status = wxDynamicCast(find("kicad.blocks.library-dependencies.status"), wxStaticText);
+            check(tabs && tabs->GetPageCount() == 3 && rows && status, "Missing dependency views");
             auto* text = wxDynamicCast(find("kicad.blocks.library-dependencies.manifest"), wxTextCtrl);
             auto* link = wxDynamicCast(find("kicad.blocks.library-dependencies.link"), wxButton);
+            if (suffix == "-diagnostic") {
+                check(!dialog->FindWindow(wxID_OK)->IsEnabled() && !dialog->FindWindow(wxID_APPLY)->IsEnabled() &&
+                      status->GetLabelText().Contains("does not satisfy"), "No diagnostic for incompatible local version");
+                capture_window(dialog, suffix);
+                seen = true;
+                dialog->EndModal(wxID_CANCEL);
+                return;
+            }
             check(link && link->IsEnabled() && link->GetLabel() == wxString::FromUTF8("Link folder…"),
                   "Missing Link folder action");
             check(text && text->IsEditable() && text->GetValue().Contains("[dependencies]") &&
@@ -123,9 +135,20 @@ class DialogCapture final : public wxTimer
                       text->GetValue().Contains("../support") &&
                       dialog->FindWindow(wxID_APPLY) && dialog->FindWindow(wxID_OK),
                   "Missing path or Git dependency controls");
+            check(rows->GetItemCount() == 2 && rows->GetItemText(0, 0) == "signals" &&
+                  rows->GetItemText(0, 2) == "1.2" && rows->GetItemText(0, 3) == "1.2.0" &&
+                  rows->GetItemText(1, 4) == "Local", "Missing version or source in dependency table");
             capture_window(dialog, suffix);
-            seen = true;
-            dialog->EndModal(wxID_CANCEL);
+            if (suffix == "-dependencies") {
+                tabs->SetSelection(1);
+                inspect("-toml");
+            } else {
+                auto draft = text->GetValue();
+                draft.Replace("0.2.0", "2.0.0");
+                text->SetValue(draft);
+                tabs->SetSelection(0);
+                inspect("-diagnostic");
+            }
             return;
         } else if (suffix == "-picker") {
             auto* rows = wxDynamicCast(find("kicad.blocks.manager.rows"), wxListCtrl);

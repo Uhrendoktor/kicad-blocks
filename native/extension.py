@@ -1388,6 +1388,8 @@ def _add_git_library():
 
 
 def _library_dependencies(value):
+    from kicad_blocks.dependency_editor import ManifestEditor
+
     path = Path(value).resolve()
     if path not in plugin.configured_library_roots() or not path.is_dir():
         raise ValueError("Choose an existing registered library.")
@@ -1405,7 +1407,7 @@ def _library_dependencies(value):
         initial = draft[1]
         status = "Unsaved requirements from the previous attempt.\n" + status
     while True:
-        action, content = _ui.package_dialog(path.name, initial, status)
+        action, content = _ui.package_dialog(path.name, initial, status, ManifestEditor(path))
         if action != "link":
             break
         initial = content
