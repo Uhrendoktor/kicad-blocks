@@ -433,16 +433,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest]
+        include:
+          - {os: macos-15, arch: arm64, python: '3.12'}
+          - {os: macos-15-intel, arch: x64, python: '3.13'}
+          - {os: windows-latest, arch: x64, python: '3.12'}
+          - {os: windows-11-arm, arch: arm64, python: '3.13'}
+          - {os: ubuntu-24.04-arm, arch: arm64, python: '3.13'}
+          - {os: ubuntu-24.04, arch: x64, python: '3.13'}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
-      - run: python -m pip install pytest platformdirs lark
+          python-version: ${{ matrix.python }}
+          architecture: ${{ matrix.arch }}
+      - run: python -m pip install pytest platformdirs lark uv==0.13.15
       - name: Check packaged actions, UI boundaries and native form models
-        run: python -m pytest -q tests/test_native_kua_ui_boundary.py tests/test_ui_inventory.py tests/test_dialog_inventory.py
+        run: python -m pytest -q tests/test_native_kua_ui_boundary.py tests/test_ui_inventory.py tests/test_dialog_inventory.py tests/test_portability_contract.py
+      - name: Build the native worker dependencies and import them in isolation
+        run: |
+          python native/worker_requirements.py build/worker-input/requirements.txt --fetch
+          python -m uv pip install --target build/worker -r build/worker-input/requirements.txt
+          python -I -B -S -c "import sys; sys.path.insert(0, 'build/worker'); from kipy import KiCad; from kipy.schematic import Schematic; import lark, platformdirs, pygments, tomlkit"
 
   publish-visual-docs:
     needs: [python-and-kicad, mixed-extension, native-model-contracts]
@@ -502,7 +516,8 @@ jobs:
             echo original > "build/test-install/$name.kiface"
             echo proxy > "build/test-proxy/$name.kiface"
           done
-          python -m pip install build/native/_deps/kua-src
+          python -m pip install build/native/_deps/kua-src pytest
+          python -m pytest -q build/native/_deps/kua-src/tests/test_ipc_installer.py
           python build/source/kicad-blocks-*/scripts/install_native.py \
             --install-dir build/test-install --proxy-dir build/test-proxy
           for part in kicad_blocks_native.so kicad_blocks_native.python.zip kua_python_host.so; do

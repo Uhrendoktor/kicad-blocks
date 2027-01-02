@@ -102,6 +102,7 @@ extern "C" KUA_EXTENSION_EXPORT void KUA_BindSchematicUiV1(
         schematic_ui = ui;
 }
 
+#include "common/facts.hpp"
 #include "editor/symbol_page.hpp"
 #include "editor/editor_menus.hpp"
 #include "common/action_menu.hpp"

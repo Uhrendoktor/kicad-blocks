@@ -1,9 +1,16 @@
 [project]
 name = "kicad-blocks"
 version = "1.1.0"
+license = "MIT"
+authors = [{ name = "Uhrendoktor" }]
+
+[project.urls]
+Homepage = "https://github.com/Uhrendoktor/kicad-blocks"
+"Getting started" = "https://github.com/Uhrendoktor/kicad-blocks/blob/main/docs/getting-started.md"
 
 [tool.kicad-unstable-api]
 manifest-version = 1
+display-name = "KiCad Blocks"
 extension-id = "org.uhrendoktor.kicadblocks"
 kua-version = "0.1.4"
 extension-modules = ["native/extensions/kicad_blocks_native"]

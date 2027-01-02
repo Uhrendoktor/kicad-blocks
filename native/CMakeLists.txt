@@ -5,7 +5,7 @@ include(FetchContent)
 # Import the SDK helpers only. FETCHCONTENT_SOURCE_DIR_KUA selects a local checkout.
 FetchContent_Declare(kua
     GIT_REPOSITORY https://github.com/Uhrendoktor/kicad-unstable-api.git
-    GIT_TAG 0596d2d934fd480e51c6fbdece58335cd1165f01
+    GIT_TAG 3ff2ededdea4787ce8aab254473cf8208e3ec947
     SOURCE_SUBDIR cmake)
 FetchContent_MakeAvailable(kua)
 include("${kua_SOURCE_DIR}/cmake/KuaPythonExtensions.cmake")
@@ -28,13 +28,27 @@ foreach(module IN LISTS domain_files)
     configure_file("kicad_blocks/${module}" "${domain_dir}/${module}" COPYONLY)
 endforeach()
 
+# Generate the dependency list offline. Fetch the pinned generated bindings
+# only for packaging on hosts without a published interpreter-specific wheel.
+set(worker_deps "${CMAKE_CURRENT_BINARY_DIR}/worker/requirements.txt")
+set(prepare_worker "${CMAKE_CURRENT_SOURCE_DIR}/worker_requirements.py")
+add_custom_command(OUTPUT "${worker_deps}"
+    COMMAND Python3::Interpreter "${prepare_worker}" "${worker_deps}"
+    DEPENDS "${prepare_worker}" requirements.txt kicad-python.lock VERBATIM)
+
 # KUA loads one module. Only IPC calls need a separate process, because
 # Eeschema must be free to serve them on its main thread.
 kua_add_python_extension(kicad_blocks_native ${editor_wx}
     ENTRY bridge/extension.py
     BINDINGS ui/editor.cpp
-    WORKER bridge/ipc_worker.py
+    WORKER bridge/ipc_worker.py WORKER_REQUIREMENTS "${worker_deps}"
     PYPROJECT pyproject.toml PACKAGES "${domain_dir}")
+if(TARGET kicad_blocks_native_ipc_installer)
+    add_custom_target(blocks_worker_bindings
+        COMMAND Python3::Interpreter "${prepare_worker}" "${worker_deps}" --fetch
+        DEPENDS "${worker_deps}" VERBATIM)
+    add_dependencies(kicad_blocks_native_ipc_installer blocks_worker_bindings)
+endif()
 
 if(BLOCKS_TEST_HOST)
     enable_testing()

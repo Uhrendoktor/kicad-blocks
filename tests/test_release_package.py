@@ -73,7 +73,7 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertIn(prefix + "VERSION", names)
                 self.assertIn(prefix + "CHANGELOG.md", names)
                 self.assertNotIn(prefix + "scripts/install_plugin.py", names)
-                self.assertFalse(any(name.startswith(prefix + "plugin/") or name.endswith("/plugin.json")
+                self.assertFalse(any(name.startswith((prefix + "plugin/", prefix + "installer/")) or name.endswith("/plugin.json")
                                      for name in names))
                 for path in ("scripts/install_native.py", "scripts/install_linux.sh", "docs/getting-started.md",
                              "native/kua-plugin.toml", "native/pyproject.toml", "native/uv.lock",
@@ -84,6 +84,7 @@ class ReleasePackageTests(unittest.TestCase):
                              "native/kicad_blocks/native_workflows.py"):
                     self.assertIn(prefix + path, names)
                 self.assertIn(prefix + "native/requirements.txt", names)
+                self.assertIn(prefix + "native/worker_requirements.py", names)
                 self.assertIn(prefix + "RELEASE_INFO.json", names)
                 self.assertFalse(any(name.startswith(prefix + "tests/") for name in names))
                 self.assertFalse(any("__pycache__" in name or name.endswith(".pyc") for name in names))

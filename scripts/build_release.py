@@ -37,8 +37,10 @@ NATIVE_FILES = (
     "native/tests/live_capture.cpp",
     "native/tests/live_capture.py",
     "native/tests/live_capture.sh",
+    "native/tests/verify_pcm.py",
     "native/kicad-python.lock",
     "native/requirements.txt",
+    "native/worker_requirements.py",
 )
 
 
