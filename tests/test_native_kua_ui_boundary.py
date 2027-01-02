@@ -55,7 +55,7 @@ def _python_source(path: Path) -> ast.Module:
 
 
 @pytest.mark.parametrize("path", [
-    *PLUGIN_SOURCE.rglob("*.py"), *(ROOT / "scripts").glob("*.py")
+    *PLUGIN_SOURCE.rglob("*.py"), *(ROOT / "scripts").glob("*.py"), *(ROOT / "installer").glob("*.py")
 ], ids=lambda path: path.name)
 def test_no_python_ui_in_any_runtime_or_installer(path):
     tree = _python_source(path)

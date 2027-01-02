@@ -5,7 +5,7 @@
 #include <wx/scrolwin.h>
 #include <wx/statline.h>
 
-// Native, selectable values for both the catalog inspector and Symbol Properties.
+// Shared native labels and copy commands for both the catalog inspector and Symbol Properties.
 namespace
 {
 class Facts final : public wxScrolledWindow
@@ -75,19 +75,31 @@ class Facts final : public wxScrolledWindow
         auto* label = new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
         label->SetLabelText(name);
         label->SetToolTip(key.empty() ? name : key);
-        label->SetMinSize(wxSize(FromDIP(50), label->GetCharHeight() + gap));
+        label->SetMinSize(wxSize(FromDIP(50), label->GetCharHeight() + gap * 2));
         row->Add(label, 2, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
-        auto* data = new wxTextCtrl(this, wxID_ANY, value, wxDefaultPosition, wxDefaultSize,
-                                    wxTE_READONLY | wxBORDER_NONE);
+        auto* data = new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_MIDDLE);
+        data->SetLabelText(value);
         data->SetName(key.empty() ? name : key);
-        data->SetBackgroundColour(GetBackgroundColour());
         data->SetToolTip(key.empty() ? value : key + "\n" + value);
-        data->SetMinSize(wxSize(FromDIP(60), data->GetCharHeight() + gap));
-        data->ShowPosition(0);
-        data->Bind(wxEVT_LEFT_DCLICK, [data](wxMouseEvent&) { data->SelectAll(); });
+        data->SetMinSize(wxSize(FromDIP(60), data->GetCharHeight() + gap * 2));
+        auto copy_field = [name, key, value](wxContextMenuEvent& event) {
+            wxMenu menu;
+            menu.Append(wxID_COPY, "Copy value");
+            menu.Append(1, "Copy field name");
+            auto* control = static_cast<wxWindow*>(event.GetEventObject());
+            const int id = control->GetPopupMenuSelectionFromUser(menu);
+            if (id == wxID_COPY || id == 1) {
+                wxClipboardLocker lock;
+                if (!lock)
+                    return;
+                wxTheClipboard->SetData(new wxTextDataObject(id == wxID_COPY ? value : (key.empty() ? name : key)));
+            }
+        };
+        data->Bind(wxEVT_CONTEXT_MENU, copy_field);
+        label->Bind(wxEVT_CONTEXT_MENU, copy_field);
         row->Add(data, 3, wxALIGN_CENTER_VERTICAL);
         body->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT, 2 * gap);
-        plain += name + "\t" + value + "\n";
+        plain += (key.empty() ? name : key) + "\t" + value + "\n";
     }
 
     void finish()

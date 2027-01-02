@@ -153,11 +153,11 @@ class DialogCapture final : public wxTimer
                       sections->FindString("Source") != wxNOT_FOUND, "Missing inspector sections");
             check(!find("kicad.blocks.manager.rows"), "Block details still opened a table");
             search->SetValue("block id");
-            check(find("Block ID") && !find("Output voltage"), "Search did not reach source identifiers");
+            check(find("Block ID") && !find("OUTPUT_VOLTAGE"), "Search did not reach source identifiers");
             search->SetValue("OUTPUT_VOLTAGE");
-            check(find("Output voltage"), "Raw parameter name cannot be searched");
+            check(find("OUTPUT_VOLTAGE"), "Raw parameter name cannot be searched");
             search->Clear();
-            check(find("Output voltage") && !find("Block ID"), "Failed to restore overview");
+            check(find("OUTPUT_VOLTAGE") && !find("Block ID"), "Failed to restore overview");
             wxYield();
         } else if (suffix == "-dependencies" || suffix == "-toml" || suffix == "-diagnostic" ||
                    suffix == "-toml-error") {

@@ -11,6 +11,14 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
+# PCM builds keep the compiled IPC bindings out of the embedded Python
+# archive. Only load them from the managed installation beside the worker.
+if __name__ == "__main__" and Path(sys.argv[0]).name == "kicad_blocks_native.python.zip":
+    runtime = Path(sys.argv[0]).resolve().parent.parent / "kicad-blocks-worker"
+    if (runtime / "blocks-runtime.json").is_file():
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, str(runtime))
+
 from kicad_blocks import editor_actions as plugin
 
 

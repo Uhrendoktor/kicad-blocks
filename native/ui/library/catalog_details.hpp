@@ -93,8 +93,6 @@ class CatalogDetails final : public wxScrolledWindow
                     page.second[i].first = numbers[i].first + "   " + entries[i].first;
             } else if (section == "Parameter defaults") {
                 page.first = "Parameters";
-                for (size_t i = 0; i < entries.size() && i < types.size(); ++i)
-                    page.second[i].second += "   ·   " + types[i].second + "   ·   " + types[i].first;
             }
         }
         const auto lines = wxSplit(selection, '\n', 0);
@@ -137,14 +135,26 @@ class CatalogDetails final : public wxScrolledWindow
                 if (!filtering && !overview && index != static_cast<int>(i + 1))
                     continue;
                 bool first = true;
-                for (const auto& [key, value] : entries) {
-                    if (filtering && !matches(section) && !matches(key) && !matches(value))
+                for (size_t j = 0; j < entries.size(); ++j) {
+                    const auto& [key, value] = entries[j];
+                    const bool param = section == "Parameters" && j < types.size();
+                    if (filtering && !matches(section) && !matches(key) && !matches(value) &&
+                        !(param && (matches(types[j].first) || matches(types[j].second))))
                         continue;
                     if (first)
                         facts->heading(wxString::FromUTF8(section));
                     first = false;
                     found = true;
-                    facts->field(wxString::FromUTF8(key), wxString::FromUTF8(value));
+                    if (param) {
+                        const auto& [identifier, description] = types[j];
+                        facts->field(wxString::FromUTF8(key + " (" + description.substr(0, description.find(" · ")) + ")"),
+                                     wxString::FromUTF8(value), wxString::FromUTF8(identifier));
+                        const auto split = description.find(" · ");
+                        if (split != std::string::npos)
+                            facts->paragraph(wxString::FromUTF8(description.substr(split + std::string(" · ").size())));
+                    } else {
+                        facts->field(wxString::FromUTF8(key), wxString::FromUTF8(value));
+                    }
                 }
             }
             copy->Enable(found);
