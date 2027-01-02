@@ -46,6 +46,7 @@ class Preview final : public wxEvtHandler
     wxWeakRef<wxChoice> variants, layouts;
     wxWeakRef<wxNotebook> selector;
     wxWeakRef<wxStaticText> title;
+    wxWeakRef<wxButton> full_details;
     std::array<wxWeakRef<wxPanel>, 3> holders;
     std::array<wxWeakRef<wxStaticText>, 3> notices;
     wxWeakRef<wxStaticText> navigation, description, library, ports;
@@ -177,6 +178,7 @@ class Preview final : public wxEvtHandler
         title->SetToolTip(wxString::FromUTF8(std::get<0>(details)));
         const auto& groups = std::get<2>(details);
         navigation->Show(!identity.empty());
+        full_details->Show(!identity.empty());
         size_t pins = 0;
         wxString pin_names, origin;
         for (const auto& [section, entries] : groups) {
@@ -222,8 +224,6 @@ class Preview final : public wxEvtHandler
                 page.window->Hide();
         if (index < 0 || index >= 3 || identity.empty()) {
             summary->render(details);
-
-
             panel->Layout();
             return;
         }
@@ -298,6 +298,12 @@ class Preview final : public wxEvtHandler
             show();
     }
 
+    void inspect(wxCommandEvent&)
+    {
+        if (summary && !identity.empty())
+            summary->show_all(details);
+    }
+
     void choose(wxCommandEvent& event)
     {
         if (event.GetEventObject() == variants.get())
@@ -321,10 +327,19 @@ class Preview final : public wxEvtHandler
             if (heading)
                 text->SetFont(text->GetFont().Bold().Larger());
             text->SetMinSize(wxSize(owner->FromDIP(90), text->GetCharHeight() + owner->FromDIP(5)));
-            left->Add(text, 0, wxEXPAND | wxLEFT | wxRIGHT, owner->FromDIP(4));
+            if (!heading)
+                left->Add(text, 0, wxEXPAND | wxLEFT | wxRIGHT, owner->FromDIP(4));
             return text;
         };
+        auto* heading = new wxBoxSizer(wxHORIZONTAL);
         title = line("kicad.blocks.title", true);
+        heading->Add(title.get(), 1, wxALIGN_CENTER_VERTICAL);
+        full_details = CatalogDetails::link(owner, wxString::FromUTF8("Full details…"));
+        full_details->SetName("kicad.blocks.details.open");
+        full_details->SetToolTip("Search and copy values, paths and selection IDs");
+        full_details->Bind(wxEVT_BUTTON, &Preview::inspect, this);
+        heading->Add(full_details.get(), 0, wxALIGN_CENTER_VERTICAL);
+        left->Add(heading, 0, wxEXPAND | wxLEFT, owner->FromDIP(4));
         description = line("kicad.blocks.description");
         library = line("kicad.blocks.library-version");
         ports = line("kicad.blocks.ports");
@@ -384,6 +399,8 @@ class Preview final : public wxEvtHandler
     ~Preview() override
     {
         fitTimer.Stop();
+        if (full_details)
+            full_details->Unbind(wxEVT_BUTTON, &Preview::inspect, this);
         if (selector)
             selector->Unbind(wxEVT_NOTEBOOK_PAGE_CHANGED, &Preview::changed, this);
         for (auto& page : pages)

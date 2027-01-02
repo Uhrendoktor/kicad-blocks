@@ -14,7 +14,8 @@ class DependencyDialog final : public wxDialog
     wxListCtrl* table{};
     wxStyledTextCtrl* code{};
     wxStaticText *package{}, *message{}, *source{};
-    wxButton *edit{}, *remove{}, *identity{}, *link{}, *git{}, *install{}, *update{};
+    wxButton *edit{}, *remove{}, *identity{}, *add_source{}, *install{};
+    wxCheckBox* update{};
     wxButton* locate{};
     int errorLine = 0;
     wxTimer debounce;
@@ -72,6 +73,7 @@ class DependencyDialog final : public wxDialog
             locate->SetLabel(wxString::Format("Show line %d", errorLine));
         install->Enable(error.empty());
         update->Enable(error.empty());
+        update->Show(errorLine == 0);
         message->SetForegroundColour(error.empty() ? GetForegroundColour() : warning(this));
         message->SetLabelText(wxs(error));
         message->Show(!error.empty() && (book->GetSelection() != 1 || errorLine == 0));
@@ -135,7 +137,7 @@ class DependencyDialog final : public wxDialog
         std::tie(name, version, rows, problem) = model.attr("inspect")(draft()).cast<State>();
         package->SetLabelText(name.empty() ? wxString("Unversioned library") :
                               wxs(name + "   ·   " + (version.empty() ? "Unversioned" : version)));
-        for (auto* control : {identity, git, link})
+        for (auto* control : {identity, add_source})
             control->Enable(problem.empty());
         wxWindowUpdateLocker lock(table);
         table->DeleteAllItems();
@@ -405,12 +407,19 @@ class DependencyDialog final : public wxDialog
             tools->Add(b, 0, wxRIGHT, gap);
             return b;
         };
-        link = add("Link folder…", "link");
-        git = add("Add Git…", "git");
+        auto* sources = new blocks_ui::ActionMenu(libraries, "kicad.blocks.library-dependencies.add", "Add",
+            [this](const std::string& command, const std::string&) {
+                if (command == "link")
+                    EndModal(wxID_ADD);
+                else
+                    fields(false, {});
+            });
+        sources->add("link", "Link folder…");
+        sources->add("git", "Add Git…");
+        add_source = sources;
+        tools->Add(sources, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, gap);
         edit = add("Edit…", "edit");
         remove = add("Remove", "remove");
-        link->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { EndModal(wxID_ADD); });
-        git->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { fields(false, {}); });
         auto edit_row = [&] {
             auto index = selection();
             if (index >= 0 && static_cast<size_t>(index) < rows.size())
@@ -487,11 +496,16 @@ class DependencyDialog final : public wxDialog
             }
         });
         buttons->Add(locate, 0, wxLEFT, gap);
+        update = new wxCheckBox(this, wxID_ANY, "Update Git versions");
+        update->SetName("kicad.blocks.library-dependencies.update");
+        update->SetToolTip("Check all Git sources again, including compatible locked versions");
+        buttons->Add(update, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
         buttons->AddStretchSpacer();
-        update = new wxButton(this, wxID_APPLY, "Save and update");
-        update->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { EndModal(wxID_APPLY); });
-        buttons->Add(update, 0, wxRIGHT, gap);
         install = new wxButton(this, wxID_OK, "Save and install");
+        update->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+            install->SetLabel(update->GetValue() ? "Save and update" : "Save and install");
+            Layout();
+        });
         install->SetDefault();
         buttons->Add(install, 0, wxRIGHT, gap);
         buttons->Add(new wxButton(this, wxID_CANCEL));
@@ -530,9 +544,9 @@ class DependencyDialog final : public wxDialog
     {
         int result = ShowModal();
         debounce.Stop();
-        if (result != wxID_OK && result != wxID_APPLY && result != wxID_ADD)
+        if (result != wxID_OK && result != wxID_ADD)
             return {};
-        return {result == wxID_ADD ? "link" : (result == wxID_OK ? "install" : "update"), draft()};
+        return {result == wxID_ADD ? "link" : (update->GetValue() ? "update" : "install"), draft()};
     }
 };
 } // namespace

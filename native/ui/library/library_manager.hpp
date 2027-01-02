@@ -31,6 +31,9 @@ struct LibraryManagerDialog final
         auto* body = new wxBoxSizer(wxVERTICAL);
         rows = new wxListCtrl(window, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                               wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES);
+        // A report control can cache the width of all columns as its best size.
+        // Let the sizer shrink the viewport and keep the footer within the dialog.
+        rows->SetMinSize(window->FromDIP(wxSize(120, 80)));
         rows->SetToolTip("Double-click a library to manage its dependencies.");
         rows->SetName("kicad.blocks.library-manager.rows");
         rows->Bind(wxEVT_SIZE, [list = rows](wxSizeEvent& event) {

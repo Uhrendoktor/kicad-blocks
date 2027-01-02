@@ -164,7 +164,9 @@ class DialogCapture final : public wxTimer
             auto* status = wxDynamicCast(find("kicad.blocks.library-dependencies.status"), wxStaticText);
             check(tabs && tabs->GetPageCount() == 3 && rows && status, "Missing dependency views");
             auto* text = wxDynamicCast(find("kicad.blocks.library-dependencies.manifest"), wxStyledTextCtrl);
-            auto* link = wxDynamicCast(find("kicad.blocks.library-dependencies.link"), wxButton);
+            auto* sources = static_cast<blocks_ui::ActionMenu*>(find("kicad.blocks.library-dependencies.add"));
+            auto* update = wxDynamicCast(find("kicad.blocks.library-dependencies.update"), wxCheckBox);
+            check(update, "Missing Git update option");
             if (suffix == "-toml-error") {
                 check(tabs->GetSelection() == 1 && text->GetCurrentPos() == text->PositionFromLine(6) &&
                       text->AnnotationGetText(6).Contains("does not satisfy"),
@@ -175,7 +177,7 @@ class DialogCapture final : public wxTimer
                 return;
             }
             if (suffix == "-diagnostic") {
-                check(!dialog->FindWindow(wxID_OK)->IsEnabled() && !dialog->FindWindow(wxID_APPLY)->IsEnabled() &&
+                check(!dialog->FindWindow(wxID_OK)->IsEnabled() && !update->IsEnabled() &&
                       status->GetLabelText().Contains("does not satisfy"), "No diagnostic for incompatible local version");
                 capture_window(dialog, suffix);
                 auto* locate = find("kicad.blocks.library-dependencies.locate");
@@ -185,19 +187,28 @@ class DialogCapture final : public wxTimer
                 inspect("-toml-error");
                 return;
             }
-            check(link && link->IsEnabled() && link->GetLabel() == wxString::FromUTF8("Link folder…"),
-                  "Missing Link folder action");
+            check(sources && sources->IsEnabled() &&
+                      sources->items().FindItem(wxString::FromUTF8("Link folder…")) != wxNOT_FOUND &&
+                      sources->items().FindItem(wxString::FromUTF8("Add Git…")) != wxNOT_FOUND,
+                  "Missing local or Git dependency action");
             check(text && !text->GetReadOnly() && text->GetText().Contains("[dependencies]") &&
                       text->GetText().Contains("[package]") && text->GetText().Contains("1.5.0") &&
                       text->GetText().Contains("v1.2.0") && text->GetText().Contains("0.2.0") &&
                       text->GetText().Contains("../support") &&
-                      dialog->FindWindow(wxID_APPLY) && dialog->FindWindow(wxID_OK),
+                      !update->GetValue() && dialog->FindWindow(wxID_OK),
                   "Missing path or Git dependency controls");
             check(rows->GetItemCount() == 2 && rows->GetItemText(0, 0) == "signals" &&
                   rows->GetItemText(0, 2) == "1.2" && rows->GetItemText(0, 3) == "1.2.0" &&
                   rows->GetItemText(1, 4) == "Local", "Missing version or source in dependency table");
             capture_window(dialog, suffix);
             if (suffix == "-dependencies") {
+                for (bool enabled : {true, false}) {
+                    update->SetValue(enabled);
+                    wxCommandEvent toggle(wxEVT_CHECKBOX, update->GetId());
+                    update->ProcessWindowEvent(toggle);
+                    check(dialog->FindWindow(wxID_OK)->GetLabel() == (enabled ? "Save and update" : "Save and install"),
+                          "Save button must identify the selected Git operation");
+                }
                 auto* edit = find("kicad.blocks.library-dependencies.edit");
                 rows->SetItemState(1, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
                 check(edit && edit->IsEnabled(), "Missing Edit dependency action");
@@ -280,7 +291,9 @@ class DialogCapture final : public wxTimer
             rows->ProcessWindowEvent(copy);
             wxClipboardLocker lock;
             wxTextDataObject value;
-            check(!(!lock) && wxTheClipboard->GetData(value) && value.GetText().StartsWith("ENABLE\t") &&
+            if (!lock)
+                check(false, "Cannot open the test clipboard");
+            check(wxTheClipboard->GetData(value) && value.GetText().StartsWith("ENABLE\t") &&
                       value.GetText().Contains("boolean"), "Ctrl+C missed the selected row");
         }
         seen = true;
@@ -987,8 +1000,8 @@ void probe(const char* path)
         manage->choose(command(entry.first.c_str(), true));
         check(capture_dialog.seen, "Manager did not open");
     }
-    auto* details = wxWindow::FindWindowByName("kicad.blocks.details.open", summary);
-    check(details && details->GetLabel() == wxString::FromUTF8("Full details…"),
+    auto* details = wxWindow::FindWindowByName("kicad.blocks.details.open", panel);
+    check(details && details->IsShownOnScreen() && details->GetLabel() == wxString::FromUTF8("Full details…"),
           "Missing full block details action or caption");
     capture_dialog.inspect("-details");
     wxCommandEvent show_details(wxEVT_BUTTON, details->GetId());
@@ -1071,6 +1084,18 @@ void probe(const char* path)
         wxYield();
         wxMilliSleep(100);
     }
+    auto* library_close = wxWindow::FindWindowByName("kicad.blocks.library-manager.close", library_dialog);
+    check(library_close != nullptr, "Native library manager is missing Close");
+    // On GTK the toplevel resize and child allocations can land on different frames.
+    for (int attempt = 0; attempt < 12; ++attempt) {
+        wxMilliSleep(25);
+        wxYield();
+        if (library_close->GetScreenRect().GetRight() < library_dialog->GetScreenRect().GetRight())
+            break;
+    }
+    check(library_dialog->GetScreenRect().Contains(library_close->GetScreenRect()) &&
+              library_dialog->GetScreenRect().Contains(library_rows->GetScreenRect()),
+          "Narrow library manager clipped its actions or rows");
     library_dialog->Update();
     wxYield();
     capture_window(library_dialog, "-libraries");
@@ -1078,8 +1103,6 @@ void probe(const char* path)
     wxCommandEvent show_dependencies(wxEVT_BUTTON, deps->GetId());
     deps->ProcessWindowEvent(show_dependencies);
     check(capture_dialog.seen, "Dependencies did not open for the registered library");
-    auto* library_close = wxWindow::FindWindowByName("kicad.blocks.library-manager.close", library_dialog);
-    check(library_close != nullptr, "Native library manager is missing Close");
     wxCommandEvent close_library_manager(wxEVT_BUTTON, library_close->GetId());
     library_close->GetEventHandler()->ProcessEvent(close_library_manager);
     wxYield();
