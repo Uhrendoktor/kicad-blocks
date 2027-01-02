@@ -127,6 +127,9 @@ def build_release_package(
             "for all CPython 3.12, 3.13 and 3.14 ABIs."
         )
 
+    if f"kicad-python @ git+https://gitlab.com/kicad/code/kicad-python.git@{lock} ;" not in requirements:
+        raise ValueError("The worker source revision must match kicad-python.lock.")
+
     commit = _source_commit(root, source_commit)
     archive_root = f"kicad-blocks-{version_text}-linux-x86_64"
     metadata = {

@@ -10,7 +10,7 @@ readonly KICAD_SOURCE_SHA="984d9ebb915cfca766b15527c391174a8afaab23"
 readonly KICAD_PACKAGE_VERSION="202612241626+984d9ebb91~194~ubuntu26.04.1"
 readonly WX_SOURCE_VERSION="3.4.0+dfsg-2~kicad26.04.1"
 readonly EXTENSION_ID="org.uhrendoktor.kicadblocks"
-readonly KUA_DEFAULT_COMMIT="2fb27fce14dbb9c01c1fa2657a7903eb71baadc6"
+readonly KUA_DEFAULT_COMMIT="3ff2ededdea4787ce8aab254473cf8208e3ec947"
 
 log() { printf '\n[kicad-blocks] %s\n' "$*"; }
 die() { printf '\n[kicad-blocks] ERROR: %s\n' "$*" >&2; exit 1; }

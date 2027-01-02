@@ -30,7 +30,7 @@ def test_linux_installer_pins_the_validated_kicad_and_kua_revisions() -> None:
     assert source.count("installed_kiface() {") == 1
     assert "202612241626+984d9ebb91~194~ubuntu26.04.1" in source
     assert "984d9ebb915cfca766b15527c391174a8afaab23" in source
-    assert "2fb27fce14dbb9c01c1fa2657a7903eb71baadc6" in source
+    assert "3ff2ededdea4787ce8aab254473cf8208e3ec947" in source
     assert "Run this installer as your normal desktop user, not as root." in source
     assert 'rm -rf "$PROXY_DIR"' in source
 
