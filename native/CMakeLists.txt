@@ -5,7 +5,7 @@ include(FetchContent)
 # Import the SDK helpers only. FETCHCONTENT_SOURCE_DIR_KUA selects a local checkout.
 FetchContent_Declare(kua
     GIT_REPOSITORY https://github.com/Uhrendoktor/kicad-unstable-api.git
-    GIT_TAG 0596d2d934fd480e51c6fbdece58335cd1165f01
+    GIT_TAG 2fb27fce14dbb9c01c1fa2657a7903eb71baadc6
     SOURCE_SUBDIR cmake)
 FetchContent_MakeAvailable(kua)
 include("${kua_SOURCE_DIR}/cmake/KuaPythonExtensions.cmake")
@@ -33,7 +33,7 @@ endforeach()
 kua_add_python_extension(kicad_blocks_native ${editor_wx}
     ENTRY bridge/extension.py
     BINDINGS ui/editor.cpp
-    WORKER bridge/ipc_worker.py
+    WORKER bridge/ipc_worker.py WORKER_REQUIREMENTS requirements.txt
     PYPROJECT pyproject.toml PACKAGES "${domain_dir}")
 
 if(BLOCKS_TEST_HOST)

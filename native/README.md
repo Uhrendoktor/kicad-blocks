@@ -25,6 +25,7 @@ Build from the repository root with the [KUA build and installation instructions
 
 - Add each service module to [domain-files.txt](domain-files.txt). CMake and the source ZIP use the same list. The compiled package still imports `extension` and `kicad_blocks`.
 - [pyproject.toml](pyproject.toml) and [uv.lock](uv.lock) pin the embedded Python environment. [requirements.txt](requirements.txt) and [kicad-python.lock](kicad-python.lock) specify the worker dependencies.
+- On the exact Ubuntu 26.04 build host, `cmake --build build/native --target kicad_blocks_native_ipc_installer` creates `build/native/pcm/kicad_blocks_native.zip`. KUA generates the setup action and PCM metadata from [kua-plugin.toml](kua-plugin.toml), bundles the production proxies and worker wheels, and verifies installation and removal on disposable copies. The target needs the matching KiCad sources and stock modules, production proxy checksums and build record, and the SDK packaging dependencies.
 - `BLOCKS_TEST_HOST=ON` builds the [standalone browser test](tests/smoke.cpp) with a disposable editor. Follow the [capture instructions](../docs/visual-evidence.md#regenerate-the-visual-evidence-locally) to run it.
 - `BLOCKS_LIVE_CAPTURE=ON` also builds a separate [KiCad capture driver](tests/live_capture.cpp). The KUA workflow runs [live_capture.sh](tests/live_capture.sh) with its test proxies. Production installations omit this driver.
 

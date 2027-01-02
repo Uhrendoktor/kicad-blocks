@@ -18,13 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_RELATIVE = Path("native")
 TOP_LEVEL_FILES = ("README.md", "CHANGELOG.md", "VERSION", "LICENSE")
 NATIVE_FILES = (
-    "installer/metadata.json.in",
-    "installer/plugin.json.in",
-    "installer/dialog.cpp",
-    "installer/setup.py",
-    "installer/deploy.py",
-    "installer/build.py",
-    "installer/verify.py",
     "scripts/install_native.py",
     "scripts/install_linux.sh",
     "examples/stusb4500/generate_reference.py",
@@ -44,6 +37,7 @@ NATIVE_FILES = (
     "native/tests/live_capture.cpp",
     "native/tests/live_capture.py",
     "native/tests/live_capture.sh",
+    "native/tests/verify_pcm.py",
     "native/kicad-python.lock",
     "native/requirements.txt",
 )
