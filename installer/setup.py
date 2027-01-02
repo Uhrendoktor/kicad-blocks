@@ -31,16 +31,13 @@ def main():
         root = Path(work)
         extract(launcher.with_name("blocks.zip"), root)
         sys.path.insert(0, work)
-        from deploy import apply, discover, finish, show
+        from deploy import discover, finish, show
 
-        if len(sys.argv) == 3 and sys.argv[1] == "--apply":
-            apply(sys.argv[2])
-            return
         if os.geteuid() == 0:
             raise RuntimeError("Run KiCad Blocks Setup from KiCad as your desktop user.")
         try:
             if len(sys.argv) == 3 and sys.argv[1] == "--wait":
-                finish(launcher, sys.argv[2])
+                finish(launcher, sys.argv[2], DIGEST)
                 return
             if len(sys.argv) != 1:
                 raise ValueError("Unexpected setup arguments.")

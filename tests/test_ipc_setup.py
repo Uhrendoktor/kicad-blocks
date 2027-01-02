@@ -1,6 +1,8 @@
 """Package shape and integrity tests independent of the Linux build host."""
+import hashlib
 import json
 import runpy
+import subprocess
 import sys
 from pathlib import Path
 from zipfile import ZipFile
@@ -50,6 +52,21 @@ def test_install_repair_uninstall_and_conflicts(tmp_path, monkeypatch):
     deploy = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(deploy)
     monkeypatch.setattr(deploy, "ROOT", tmp_path)
+    # Exercise the isolated interpreter used after desktop authorization.
+    # This fixture writes only to the temporary directory and never invokes pkexec.
+    archive = tmp_path / "blocks.zip"
+    proof = tmp_path / "applied"
+    with ZipFile(archive, "w") as payload:
+        payload.writestr("deploy.py", f"def apply(action): open({str(proof)!r}, 'w').write(action)")
+    args = [sys.executable, "-I", "-B", "-c", deploy.VERIFIED_APPLY, "install",
+            str(archive), hashlib.sha256(archive.read_bytes()).hexdigest()]
+    subprocess.run(args, check=True)
+    assert proof.read_text() == "install"
+    proof.unlink()
+    with ZipFile(archive, "a") as payload:
+        payload.writestr("extra", "modified after confirmation")
+    result = subprocess.run(args, capture_output=True, text=True, check=False)
+    assert result.returncode and "package changed" in result.stderr and not proof.exists()
     folder = tmp_path / "editor"
     worker = tmp_path / "worker"
     proxies = tmp_path / "native/proxy"

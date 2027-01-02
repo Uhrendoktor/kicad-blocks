@@ -94,6 +94,8 @@ def package(payload, output):
     plugin.mkdir(parents=True)
     (output / "metadata.json").write_text((HERE / "metadata.json.in").read_text().replace("@VERSION@", version))
     shutil.copyfile(HERE / "plugin.json.in", plugin / "plugin.json")
+    # Avoid a missing-requirements warning in KiCad's plugin manager.
+    (plugin / "requirements.txt").write_text("# Setup uses only the standard library before extraction.\n")
     archive = plugin / "blocks.zip"
     with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=5) as bundle:
         for path in files(payload):

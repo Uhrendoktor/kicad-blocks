@@ -162,7 +162,26 @@ def apply(action):
     transact(target(), action)
 
 
-def finish(launcher, request):
+# Keep the already verified launcher in memory across the authorization prompt.
+# Never ask an elevated interpreter to reopen a user-writable Python script.
+VERIFIED_APPLY = """
+import hashlib, io, os, sys, tempfile, zipfile
+from pathlib import Path
+action, payload, expected = sys.argv[1:]
+data = Path(payload).read_bytes()
+if hashlib.sha256(data).hexdigest() != expected:
+    raise ValueError("The setup package changed. Please run KiCad Blocks Setup again.")
+os.umask(0o022)
+with tempfile.TemporaryDirectory(prefix="blocks-install-") as root:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        archive.extractall(root)
+    sys.path.insert(0, root)
+    from deploy import apply
+    apply(action)
+"""
+
+
+def finish(launcher, request, digest):
     operation = json.loads(request)
     wait_for_hosts(HostProcessSet.from_payload(operation["hosts"]))
     folder = target()
@@ -174,7 +193,8 @@ def finish(launcher, request):
         if not Path("/usr/bin/pkexec").is_file():
             raise RuntimeError("The desktop authorization tool pkexec is missing. Install it and retry.")
         result = subprocess.run(
-            ["/usr/bin/pkexec", SYSTEM, "-I", "-B", str(launcher), "--apply", action],
+            ["/usr/bin/pkexec", SYSTEM, "-I", "-B", "-c", VERIFIED_APPLY,
+             action, str(launcher.with_name("blocks.zip")), digest],
             text=True, capture_output=True, check=False, cwd="/",
         )
         if result.returncode:

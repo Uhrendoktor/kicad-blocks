@@ -103,6 +103,13 @@ class SymbolCapture final : public wxTimer
         if (!requested) {
             commands = wxWindow::FindWindowByLabel(wxString::FromUTF8("Update from Project Library…"), page)
                     && wxWindow::FindWindowByLabel(wxString::FromUTF8("Manage Local Copy…"), page);
+            for (const char* group : {"Schematic", "PCB", "Library"}) {
+                auto* heading = wxWindow::FindWindowByLabel(group, page);
+                if (!heading || (stage == 2 && heading->GetClientSize().x < heading->GetTextExtent(group).x)) {
+                    log("Missing or clipped Symbol Properties heading");
+                    return;
+                }
+            }
             auto* values = wxWindow::FindWindowByName("Applied block settings", page);
             auto* parameter = wxDynamicCast(wxWindow::FindWindowByName("KB_PARAM_BIAS", page), wxStaticText);
             auto* configure = wxWindow::FindWindowByName("kicad.blocks.symbol.configure-instance", page);

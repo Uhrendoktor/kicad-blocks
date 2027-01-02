@@ -152,13 +152,14 @@ class DialogCapture final : public wxTimer
             check(search && sections && sections->FindString("KiCad selection") != wxNOT_FOUND &&
                       sections->FindString("Source") != wxNOT_FOUND, "Missing inspector sections");
             check(!find("kicad.blocks.manager.rows"), "Block details still opened a table");
+            // Capture the fully painted overview before filtering rebuilds the controls.
+            capture_window(dialog, suffix);
             search->SetValue("block id");
             check(find("Block ID") && !find("OUTPUT_VOLTAGE"), "Search did not reach source identifiers");
             search->SetValue("OUTPUT_VOLTAGE");
             check(find("OUTPUT_VOLTAGE"), "Raw parameter name cannot be searched");
             search->Clear();
             check(find("OUTPUT_VOLTAGE") && !find("Block ID"), "Failed to restore overview");
-            wxYield();
         } else if (suffix == "-dependencies" || suffix == "-toml" || suffix == "-diagnostic" ||
                    suffix == "-toml-error") {
             auto* tabs = wxDynamicCast(find("kicad.blocks.library-dependencies.tabs"), wxNotebook);
@@ -271,7 +272,8 @@ class DialogCapture final : public wxTimer
                 check(edit && edit->IsEnabled() && remove && remove->IsEnabled(), "Selected row is not editable");
             }
         }
-        capture_window(dialog, suffix);
+        if (suffix != "-details")
+            capture_window(dialog, suffix);
         if (suffix == "-parameters") {
             auto* search = wxDynamicCast(find("kicad.blocks.manager.search"), wxSearchCtrl);
             auto* rows = wxDynamicCast(find("kicad.blocks.manager.rows"), wxListCtrl);

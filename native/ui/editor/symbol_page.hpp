@@ -76,7 +76,17 @@ class SymbolIntegration final : public wxEvtHandler, public wxEventFilter
         auto* header = new wxBoxSizer(wxHORIZONTAL);
         auto* title = new wxStaticText(page.get(), wxID_ANY, {}, wxDefaultPosition,
                                        wxDefaultSize, wxST_ELLIPSIZE_MIDDLE);
-        title->SetLabelText(wxString::FromUTF8(symbol->reference + "  ·  " + symbol->name));
+        // The generated symbol name ends in the block ID. Show that ID in Source only.
+        auto display = wxString::FromUTF8(symbol->name);
+        for (const auto& [key, value] : symbol->fields) {
+            if (key == "Block ID" && value.size() >= 8 && display.length() > 9 &&
+                display.EndsWith("_" + wxString::FromUTF8(value.substr(0, 8)))) {
+                display.RemoveLast(9);
+                display.Replace("_", " ");
+                break;
+            }
+        }
+        title->SetLabelText(wxString::FromUTF8(symbol->reference + "  ·  ") + display);
         title->SetFont(title->GetFont().Bold().Larger());
         title->SetToolTip(title->GetLabelText());
         header->Add(title, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
@@ -120,7 +130,7 @@ class SymbolIntegration final : public wxEvtHandler, public wxEventFilter
         auto section = [&](const char* name) {
             auto* label = new wxStaticText(tasks, wxID_ANY, name);
             label->SetFont(label->GetFont().Bold());
-            actions->Add(label, 0, wxTOP | wxBOTTOM, gap / 2);
+            actions->Add(label, 0, wxEXPAND | wxTOP | wxBOTTOM, gap / 2);
         };
         auto add = [&](const char* command, const char* text, bool primary = false) {
             auto* button = new wxButton(primary ? page.get() : static_cast<wxWindow*>(tasks), wxID_ANY,
