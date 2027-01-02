@@ -84,6 +84,7 @@ class ReleasePackageTests(unittest.TestCase):
                              "native/kicad_blocks/native_workflows.py"):
                     self.assertIn(prefix + path, names)
                 self.assertIn(prefix + "native/requirements.txt", names)
+                self.assertIn(prefix + "native/worker_requirements.py", names)
                 self.assertIn(prefix + "RELEASE_INFO.json", names)
                 self.assertFalse(any(name.startswith(prefix + "tests/") for name in names))
                 self.assertFalse(any("__pycache__" in name or name.endswith(".pyc") for name in names))
