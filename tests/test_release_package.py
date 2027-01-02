@@ -44,8 +44,14 @@ class ReleasePackageTests(unittest.TestCase):
             )
             with ZipFile(first_zip) as archive:
                 names = archive.namelist()
-                prefix = "kicad-blocks-1.1.0-linux-x86_64/"
+                prefix = "kicad-blocks-1.1.0-source/"
                 self.assertIn(prefix + "README.md", names)
+                self.assertNotIn(prefix + "scripts/install_linux.sh", names)
+                for guide in ("README.md", "docs/getting-started.md"):
+                    text = archive.read(prefix + guide).decode()
+                    self.assertIn("KiCad Blocks Setup", text)
+                    self.assertIn("Plugin and Content Manager", text)
+                    self.assertNotIn("curl -fsSL", text)
                 for page in (name for name in names if name.endswith(".md")):
                     for target in re.findall(r"\]\(([^)]+)\)", archive.read(page).decode()):
                         if "://" in target or target.startswith("#"):
@@ -75,7 +81,7 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertNotIn(prefix + "scripts/install_plugin.py", names)
                 self.assertFalse(any(name.startswith((prefix + "plugin/", prefix + "installer/")) or name.endswith("/plugin.json")
                                      for name in names))
-                for path in ("scripts/install_native.py", "scripts/install_linux.sh", "docs/getting-started.md",
+                for path in ("scripts/install_native.py", "docs/getting-started.md",
                              "native/kua-plugin.toml", "native/pyproject.toml", "native/uv.lock",
                              "native/README.md", "native/CMakeLists.txt", "native/ui/editor.cpp",
                              "native/ui/common/dialogs.hpp", "native/ui/editor/symbol_page.hpp",
@@ -113,7 +119,7 @@ class ReleasePackageTests(unittest.TestCase):
             with ZipFile(archive_path) as archive:
                 archive.extractall(extract_root)
 
-            bundled_root = extract_root / "kicad-blocks-1.1.0-linux-x86_64"
+            bundled_root = extract_root / "kicad-blocks-1.1.0-source"
             result = subprocess.run(
                 [sys.executable, "scripts/install_native.py", "--install-dir", "install",
                  "--proxy-dir", "proxies"],

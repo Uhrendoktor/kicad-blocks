@@ -19,7 +19,6 @@ PACKAGE_RELATIVE = Path("native")
 TOP_LEVEL_FILES = ("README.md", "CHANGELOG.md", "VERSION", "LICENSE")
 NATIVE_FILES = (
     "scripts/install_native.py",
-    "scripts/install_linux.sh",
     "examples/stusb4500/generate_reference.py",
     "examples/stusb4500/kicad-symbols.lock",
     "native/README.md",
@@ -129,7 +128,7 @@ def build_release_package(
         )
 
     commit = _source_commit(root, source_commit)
-    archive_root = f"kicad-blocks-{version_text}-linux-x86_64"
+    archive_root = f"kicad-blocks-{version_text}-source"
     metadata = {
         "version": version_text,
         "source_commit": commit,

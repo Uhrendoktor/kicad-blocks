@@ -1,48 +1,27 @@
 # Install and set up KiCad Blocks
 
-## Install (one command)
+## Choose a Setup ZIP
 
-The installer supports **Ubuntu 26.04 on 64-bit x86_64**. It assumes KiCad is already installed. Open a terminal and paste:
+KiCad Blocks uses one installation procedure on Windows, macOS and Linux. A ZIP can contain several builds. Setup checks the operating system, CPU, Python version and both KiCad editor binaries before installing anything.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh | bash
-```
+**[Download KiCad Blocks Setup for Ubuntu 26.04 x64](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/53318121805/artifacts/18473259720)**. This build requires KiCad Nightly `202612241626+984d9ebb91~194~ubuntu26.04.1` and CPython 3.14.4. Sign in to GitHub to download the Actions artifact. If the link expires, check the [native builds](https://github.com/Uhrendoktor/kicad-unstable-api/actions/workflows/native-loader.yml) for a matching `KiCad-Blocks-Setup` artifact.
 
-Run it as your normal desktop user, **not** with `sudo`. Close all KiCad windows first.
+Packaging and worker tests cover x64 and ARM64 on all three systems. Only the Ubuntu build above has been validated in live editors. If your system is missing, you need a matching native build. Setup leaves signed macOS application bundles intact. See [platform coverage](explanation/compatibility.md).
 
-The installer checks for the exact supported KiCad Nightly build, its matching wxWidgets 3.4 development files, the C++ build tools, KiCad development libraries and the required Python environment. It checks everything before making changes and prints **all missing or incompatible dependencies together**. It does not install KiCad, system packages or Python packages. Install missing dependencies yourself, then rerun the same command.
+## Install through KiCad
 
-After the checks pass, the installer downloads pinned source code, builds the matching KUA proxies and Blocks extension, then installs the extension into your existing KiCad directory. The native build can take a while and needs temporary disk space. Sudo is requested only for the final write into KiCad's plugin directory.
+1. Save the Setup ZIP without extracting it. Source archives and the standalone KUA proxy downloads are for developers.
+2. Open the KiCad project manager. Choose **Plugin and Content Manager → Install from File…** and select the ZIP. Apply any pending changes. This adds the Setup action.
+3. In the editor preferences, open **Plugins** and enable the KiCad API. Restart the editor if needed.
+4. In PCB Editor, choose **Tools → External Plugins → KiCad Blocks Setup…**. The Setup action is also available in the schematic editor.
+5. Check the installation folder, choose **Install**, save your work and close every KiCad window, including the project manager. Approve the system prompt if requested. Wait for Setup to confirm installation before reopening KiCad.
+6. In the schematic editor, choose **View → Functional Block Library**. Enable the API in each editor you use.
 
-The currently supported target is KiCad Nightly package `202612241626+984d9ebb91~194~ubuntu26.04.1`. Stable KiCad, other KiCad builds, Windows and macOS are not currently supported by this installer. To check dependencies without building or installing, run the downloaded script with `--check`.
+## Update, repair or uninstall
 
-To update or repair the extension, run the same installation command again. To remove KiCad Blocks, run:
+For an update, install the newer matching Setup ZIP through the Plugin and Content Manager. Run **KiCad Blocks Setup…** again and choose **Update / Repair**. For repairs, use the existing Setup action.
 
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh) --uninstall
-```
-
-The uninstaller removes Blocks but leaves the shared KUA proxies in place so other KUA extensions are not broken.
-
-## Current tested environment
-
-The latest live editor integration was tested on:
-
-- Ubuntu 26.04, 64-bit (x86_64).
-- KiCad nightly package `202612241626+984d9ebb91~194~ubuntu26.04.1`.
-- KUA proxies built for that same KiCad version.
-
-Stable KiCad 10.x does not provide the required schematic IPC plugin surface. Other operating systems and KiCad builds are not currently covered by equivalent live-editor validation. See [compatibility and test coverage](explanation/compatibility.md).
-
-## After the extension has been installed
-
-After the installer reports success:
-
-1. Launch **KiCad Nightly**.
-2. In each editor you use, open **Preferences → Plugins** and enable the KiCad API.
-3. Restart the editor, then choose **View → Functional Block Library**.
-
-The Python interpreter selected during preflight is also used as the worker's default interpreter. No environment-variable setup is required after installation. To override it at launch, set `KICAD_BLOCKS_PYTHON` to another compatible Python environment. The manual [developer build guide](development/native-build.md) explains the worker interpreter setting used for source builds.
+To remove Blocks, run **KiCad Blocks Setup… → Uninstall…** first. Close KiCad and wait for confirmation. Shared KUA files stay in place for other extensions. You can then remove **KiCad Blocks Setup** from the Plugin and Content Manager. Removing only the Setup action leaves the native extension installed.
 
 ## Enable native previews
 
@@ -60,9 +39,11 @@ To change the default destination, set `KICAD_BLOCKS_LIBRARY` before launching K
 
 | Symptom | Check |
 | --- | --- |
+| Missing **KiCad Blocks Setup…** | Check that the Setup package is installed, enable the KiCad API and restart the editor. |
+| No matching installer or editor modules | Check your processor, Python version and exact KiCad build against the package. |
 | Missing **Blocks** menu | Confirm that the native extension and both KUA proxies were built for the installed KiCad package. |
 | Preview reports a missing GAL factory | Check that both KUA proxies match the installed KiCad build. |
 | Empty library | Check that the library folder is registered and contains `.kicad_block` directories. |
 | PCB actions unavailable | Enable the PCB Editor API and check the block's stored layouts and the destination board's layers. |
 
-The one-command installer currently supports only the exact Ubuntu 26.04/KiCad Nightly combination listed above. For other environments, see the [manual developer build guide](development/native-build.md).
+For source builds and worker interpreter overrides, see the [developer guide](development/native-build.md).
