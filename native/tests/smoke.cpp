@@ -147,16 +147,18 @@ class DialogCapture final : public wxTimer
         }
         auto find = [dialog](const char* name) { return wxWindow::FindWindowByName(name, dialog); };
         if (suffix == "-details") {
-            auto* list = wxDynamicCast(find("kicad.blocks.manager.rows"), wxListCtrl);
-            check(list && list->GetColumnCount() == 3, "Missing searchable details");
-            auto has = [list](int column, const wxString& value) {
-                for (long i = 0; i < list->GetItemCount(); ++i)
-                    if (list->GetItemText(i, column) == value)
-                        return true;
-                return false;
-            };
-            check(has(1, "Block ID") && has(1, "OUTPUT_VOLTAGE") && has(0, "Current KiCad selection"),
-                  "Missing full catalog values");
+            auto* sections = wxDynamicCast(find("kicad.blocks.details.sections"), wxListBox);
+            auto* search = wxDynamicCast(find("kicad.blocks.details.search"), wxSearchCtrl);
+            check(search && sections && sections->FindString("KiCad selection") != wxNOT_FOUND &&
+                      sections->FindString("Source") != wxNOT_FOUND, "Missing inspector sections");
+            check(!find("kicad.blocks.manager.rows"), "Block details still opened a table");
+            search->SetValue("block id");
+            check(find("Block ID") && !find("Output voltage"), "Search did not reach source identifiers");
+            search->SetValue("OUTPUT_VOLTAGE");
+            check(find("Output voltage"), "Raw parameter name cannot be searched");
+            search->Clear();
+            check(find("Output voltage") && !find("Block ID"), "Failed to restore overview");
+            wxYield();
         } else if (suffix == "-dependencies" || suffix == "-toml" || suffix == "-diagnostic" ||
                    suffix == "-toml-error") {
             auto* tabs = wxDynamicCast(find("kicad.blocks.library-dependencies.tabs"), wxNotebook);

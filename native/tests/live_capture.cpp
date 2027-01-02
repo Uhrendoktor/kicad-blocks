@@ -103,9 +103,13 @@ class SymbolCapture final : public wxTimer
         if (!requested) {
             commands = wxWindow::FindWindowByLabel(wxString::FromUTF8("Update from Project Library…"), page)
                     && wxWindow::FindWindowByLabel(wxString::FromUTF8("Manage Local Copy…"), page);
-            auto* values = wxDynamicCast(wxWindow::FindWindowByName("Applied block settings", page), wxListCtrl);
+            auto* values = wxWindow::FindWindowByName("Applied block settings", page);
+            auto* parameter = wxDynamicCast(wxWindow::FindWindowByName("KB_PARAM_BIAS", page), wxTextCtrl);
+            auto* configure = wxWindow::FindWindowByName("kicad.blocks.symbol.configure-instance", page);
+            commands = commands && configure && parameter && parameter->GetValue() == "2.5" &&
+                       wxWindow::FindWindowByName("Block ID", page);
             wxFile request(prefix + ".tmp", wxFile::write);
-            if (!values || !values->GetItemCount() || !bounds(request, dialog, "properties"))
+            if (!values || !commands || !bounds(request, dialog, "properties"))
                 return;
             if (slot) {
                 if (stage == 1 && grid) {

@@ -42,24 +42,130 @@ class CatalogDetails final : public wxScrolledWindow
     void show_all(const CatalogInfo& info)
     {
         const auto& [title, intro, groups] = info;
-        std::vector<Strings> rows;
-        if (!intro.empty())
-            rows.push_back({"Block", "Description", intro});
-        for (const auto& [section, entries] : groups)
-            for (const auto& [key, value] : entries)
-                rows.push_back({section, key, value});
+        wxDialog dialog(wxGetTopLevelParent(this), wxID_ANY, wxString::FromUTF8("Block details — " + title),
+                        wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+        auto* body = new wxBoxSizer(wxVERTICAL);
+        auto* search = new wxSearchCtrl(&dialog, wxID_ANY);
+        search->SetName("kicad.blocks.details.search");
+        search->SetDescriptiveText("Search pins, settings, files and IDs");
+        search->ShowCancelButton(true);
+        body->Add(search, 0, wxEXPAND | wxALL, gap);
+        auto* content_row = new wxBoxSizer(wxHORIZONTAL);
+        auto* sections = new wxListBox(&dialog, wxID_ANY);
+        sections->SetName("kicad.blocks.details.sections");
+        sections->SetMinSize(FromDIP(wxSize(148, 120)));
+        auto* facts = new Facts(&dialog);
+        facts->SetName("kicad.blocks.details.values");
+        content_row->Add(sections, 0, wxEXPAND | wxRIGHT, gap);
+        content_row->Add(facts, 1, wxEXPAND);
+        body->Add(content_row, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+        auto* footer = new wxBoxSizer(wxHORIZONTAL);
+        auto* copy = new wxButton(&dialog, wxID_COPY, "Copy section");
+        copy->Bind(wxEVT_BUTTON, [facts](wxCommandEvent&) { facts->copy(); });
+        footer->Add(copy);
+        footer->AddStretchSpacer();
+        auto* close = new wxButton(&dialog, wxID_CLOSE);
+        close->Bind(wxEVT_BUTTON, [&dialog](wxCommandEvent&) { dialog.EndModal(wxID_CLOSE); });
+        footer->Add(close);
+        body->Add(footer, 0, wxEXPAND | wxALL, gap);
+        dialog.SetSizer(body);
+        dialog.SetMinSize(FromDIP(wxSize(490, 300)));
+        dialog.SetClientSize(FromDIP(wxSize(700, 435)));
+
+        // Pair related facts by their source order. The stable raw identifiers
+        // stay searchable, even when the displayed parameter label is friendly.
+        std::vector<DetailGroup> pages;
+        auto lookup = [&](const std::string& section) -> const Choices& {
+            static const Choices empty;
+            for (const auto& entry : groups)
+                if (entry.first == section)
+                    return entry.second;
+            return empty;
+        };
+        const auto& numbers = lookup("Pin numbers");
+        const auto& types = lookup("Parameter types");
+        for (const auto& [section, entries] : groups) {
+            if (section == "Pin numbers" || section == "Parameter types")
+                continue;
+            auto& page = pages.emplace_back(section, entries);
+            if (section.rfind("Connections", 0) == 0) {
+                for (size_t i = 0; i < entries.size() && i < numbers.size(); ++i)
+                    page.second[i].first = numbers[i].first + "   " + entries[i].first;
+            } else if (section == "Parameter defaults") {
+                page.first = "Parameters";
+                for (size_t i = 0; i < entries.size() && i < types.size(); ++i)
+                    page.second[i].second += "   ·   " + types[i].second + "   ·   " + types[i].first;
+            }
+        }
         const auto lines = wxSplit(selection, '\n', 0);
+        Choices selected;
         for (size_t i = 1; i < lines.size(); ++i) {
             const auto& line = lines[i];
             if (line.empty())
                 continue;
             const auto split = line.Find(": ");
-            rows.push_back({lines[0].ToStdString(wxConvUTF8),
-                            split == wxNOT_FOUND ? "Selection" : line.Left(split).ToStdString(wxConvUTF8),
-                            (split == wxNOT_FOUND ? line : line.Mid(split + 2)).ToStdString(wxConvUTF8)});
+            selected.emplace_back(split == wxNOT_FOUND ? "Selection" : line.Left(split).ToStdString(wxConvUTF8),
+                                  (split == wxNOT_FOUND ? line : line.Mid(split + 2)).ToStdString(wxConvUTF8));
         }
-        manage_rows(wxGetTopLevelParent(this), "Block details — " + title,
-                    {"Section", "Field", "Value"}, rows, {}, 0);
+        if (!selected.empty())
+            pages.emplace_back("KiCad selection", std::move(selected));
+        sections->Append("Overview");
+        for (const auto& [section, entries] : pages)
+            sections->Append(wxString::FromUTF8(section));
+        sections->SetSelection(0);
+        auto render = [&] {
+            const wxString query = search->GetValue().Strip(wxString::both).Lower();
+            const auto matches = [&](const std::string& text) {
+                return wxString::FromUTF8(text).Lower().Contains(query);
+            };
+            const int index = sections->GetSelection();
+            const bool filtering = !query.empty();
+            sections->Enable(!filtering);
+            copy->SetLabel(filtering ? "Copy matches" : "Copy section");
+            wxWindowUpdateLocker lock(facts);
+            facts->clear();
+            bool found = false;
+            if (filtering ? matches(title) || matches(intro) : index == 0) {
+                facts->heading(wxString::FromUTF8(title), true);
+                if (!intro.empty())
+                    facts->paragraph(wxString::FromUTF8(intro));
+                found = true;
+            }
+            for (size_t i = 0; i < pages.size(); ++i) {
+                const auto& [section, entries] = pages[i];
+                const bool overview = index == 0 && section != "Source" && section != "KiCad selection";
+                if (!filtering && !overview && index != static_cast<int>(i + 1))
+                    continue;
+                bool first = true;
+                for (const auto& [key, value] : entries) {
+                    if (filtering && !matches(section) && !matches(key) && !matches(value))
+                        continue;
+                    if (first)
+                        facts->heading(wxString::FromUTF8(section));
+                    first = false;
+                    found = true;
+                    facts->field(wxString::FromUTF8(key), wxString::FromUTF8(value));
+                }
+            }
+            copy->Enable(found);
+            if (!found)
+                facts->heading("No matches");
+            facts->finish();
+            dialog.Layout();
+        };
+        search->Bind(wxEVT_TEXT, [&](wxCommandEvent&) { render(); });
+        sections->Bind(wxEVT_LISTBOX, [&](wxCommandEvent&) { render(); });
+        dialog.Bind(wxEVT_CHAR_HOOK, [search](wxKeyEvent& event) {
+            if (event.GetModifiers() == wxMOD_CMD && event.GetKeyCode() == 'F') {
+                search->SetFocus();
+                search->SelectAll();
+            } else {
+                event.Skip();
+            }
+        });
+        render();
+        dialog.CentreOnParent();
+        dialog.ShowModal();
     }
 
     void selection_info(const std::string& value)
