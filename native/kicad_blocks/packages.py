@@ -242,6 +242,8 @@ def installed_packages(root):
         raise ValueError(f"{root.name} needs dependency installation. Use Manage → Libraries → Dependencies.")
     by_name = {row["name"]: row for row in data.get("package", [])}
     found = {}
+    visiting = {root}
+    seen_paths = set()
     # Follow paths only from declarations. A lockfile alone must never
     # cause an arbitrary directory to be loaded as a library.
     def visit(folder, requirements):
@@ -264,15 +266,24 @@ def installed_packages(root):
                     raise FileNotFoundError(f"Missing package {name}. Install dependencies for {root.name}.")
             if "version" in spec:
                 check_version(name, entry["version"], spec["version"])
+            if path in visiting:
+                raise ValueError(f"Library dependency cycle through {path}. Install dependencies for {root.name}.")
             if name in found:
                 if found[name] != path:
                     raise ValueError(f"Conflicting installed paths for {name}.")
                 continue
+            if path in seen_paths:
+                raise ValueError(f"Package folder {path} is declared under multiple names.")
             package, children = read_package(path)
+            if package and package["name"] != name:
+                raise ValueError(f"Expected package {name}, got {package['name']} from {path}.")
             if package.get("version", "") != entry["version"]:
                 raise ValueError(f"Version changed for {name}. Install dependencies for {root.name}.")
             found[name] = path
+            seen_paths.add(path)
+            visiting.add(path)
             visit(path, children)
+            visiting.remove(path)
 
     visit(root, read_package(root)[1])
     return found
