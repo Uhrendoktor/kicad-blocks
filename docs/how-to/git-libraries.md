@@ -4,7 +4,7 @@ A library can declare the other block libraries it uses in `kicad-blocks.toml`. 
 
 ## Set the library version
 
-Open **Libraries…** in the floating browser. **Create library…** writes a new manifest with version `0.1.0`. Double-click the library or select it and choose **Dependencies…**. Use **Edit library…** to change its package name and version. Keep the existing name if other libraries already depend on it. Each block keeps its own revision for checking schematic and layout changes.
+Open **Libraries…** in the floating browser. **Add library → Create library…** writes a new manifest with version `0.1.0`. Double-click the library or select it and choose **Dependencies…**. Use **Edit library…** to change its package name and version. Keep the existing name if other libraries already depend on it. Each block keeps its own revision for checking schematic and layout changes.
 
 Older libraries still work without a manifest. Opening **Dependencies…** prepares a draft for them. If a library already has dependencies but no version, **Edit library…** adds the package details.
 
@@ -52,10 +52,10 @@ For portability, share the whole folder layout together. Local manifests also ac
 ## Use someone else's library
 
 1. Open **Preferences → Manage KiCad Blocks Libraries** in Eeschema or **Libraries…** in the floating browser.
-2. Choose **Add from Git…**, enter the repository's HTTPS URL and select a parent directory. KiCad Blocks creates a new folder named after the repository. An existing folder is never overwritten.
+2. Choose **Add library → Add from Git…**, enter the repository's HTTPS URL and select a parent directory. KiCad Blocks creates a new folder named after the repository. An existing folder is never overwritten.
 3. After the worker finishes, expand the library in the browser. The installed child libraries appear with a **(Git)** label. Place blocks as usual. The project catalog includes their facades.
 
-Already cloned the library? Choose **Add library…** and select its root. If the folder contains a manifest, registration waits for dependency installation. Opening or refreshing the browser restores missing packages and picks up changed requirements after a pull. Typing in the search box never runs Git.
+Already cloned the library? Choose **Add library → Existing folder…** and select its root. If the folder contains a manifest, registration waits for dependency installation. Opening or refreshing the browser restores missing packages and picks up changed requirements after a pull. Typing in the search box never runs Git.
 
 Select the top-level library and choose **Dependencies…** to see its direct requirements, resolved versions, local paths, Git sources, abbreviated commit IDs and the children of each package. Removing a library registration removes its dependencies from discovery unless another library supplies them. The files remain on disk.
 

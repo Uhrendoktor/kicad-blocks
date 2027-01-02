@@ -85,13 +85,16 @@ class CatalogDetails final : public wxScrolledWindow
         auto heading = [&](const std::string& section, const char* text, const char* command) {
             auto* row = new wxBoxSizer(wxHORIZONTAL);
             row->Add(label(section, true), 1, wxALIGN_CENTER_VERTICAL);
-            auto* button = new wxButton(this, wxID_ANY, wxString::FromUTF8(text), wxDefaultPosition,
-                                        wxDefaultSize, wxBU_EXACTFIT);
-            button->SetMinSize(wxSize(button->GetTextExtent(button->GetLabelText()).x + 4 * gap, FromDIP(30)));
+            const auto caption = wxString::FromUTF8(text);
+            auto* button = new wxButton(this, wxID_ANY, caption, wxDefaultPosition,
+                                        wxDefaultSize, wxBU_EXACTFIT | wxBORDER_NONE);
+            button->SetMinSize(wxSize(button->GetTextExtent("Manage...").x + 3 * gap, FromDIP(26)));
+            button->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_HOTLIGHT));
+            button->SetToolTip(wxString::FromUTF8(section) + " — " + caption);
             button->SetName("kicad.blocks.details." + wxString::FromUTF8(command));
             button->Bind(wxEVT_BUTTON, [dispatch = send, command](wxCommandEvent&) { dispatch(command, ""); });
             row->Add(button, 0, wxLEFT, gap);
-            body->Add(row, 0, wxEXPAND | wxALL, gap);
+            body->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
         };
         const auto& numbers = group("Pin numbers");
         const auto& types = group("Parameter types");
@@ -101,15 +104,15 @@ class CatalogDetails final : public wxScrolledWindow
             const bool pins = section.rfind("Connections", 0) == 0;
             const bool parameters = section == "Parameter defaults";
             if (pins)
-                heading(section, "Edit facade…", "edit-facade");
+                heading(section, "Facade…", "edit-facade");
             else if (parameters)
-                heading(section, "Edit parameters…", "manage-parameters");
+                heading(section, "Edit…", "manage-parameters");
             else if (section == "Schematics")
-                heading(section, "Implementations…", "manage-implementations");
+                heading(section, "Manage…", "manage-implementations");
             else if (section == "PCB layouts")
-                heading(section, "Manage layouts…", "manage-layouts");
+                heading(section, "Manage…", "manage-layouts");
             else if (section.rfind("Profiles", 0) == 0)
-                heading(section, "Edit profiles…", "manage-profiles");
+                heading(section, "Edit…", "manage-profiles");
             else
                 continue; // IDs, paths and validation metadata remain available in Full details.
             for (size_t i = 0; i < entries.size(); ++i) {
@@ -118,7 +121,7 @@ class CatalogDetails final : public wxScrolledWindow
                 auto* key = new wxBoxSizer(wxHORIZONTAL);
                 if (pins && i < numbers.size()) {
                     auto* number = label(numbers[i].first);
-                    number->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_HOTLIGHT));
+                    number->SetFont(GetFont().Bold());
                     key->Add(number, 0, wxALIGN_CENTER_VERTICAL);
                 }
                 key->Add(label(name), 1, wxALIGN_CENTER_VERTICAL);

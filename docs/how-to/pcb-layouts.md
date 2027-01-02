@@ -6,14 +6,9 @@ A block can store multiple named pre-routed PCB layouts. A layout can be associa
 
 1. Open **Blocks → Browse and place blocks** and select the block.
 2. Choose **Manage → PCB layouts…**.
-3. Choose **Add layout**.
-4. Enter a layout name.
-5. Choose **Create a new empty board** or **Choose an existing PCB file**.
-6. When using an existing file, choose the `.kicad_pcb` source file.
-7. Set **Use for implementation** to **Default** or a named variant.
-8. Choose **Add layout**. The manager immediately saves the new layout, refreshes the table, and opens the saved board in PCB Editor.
-
-The file chooser appears only when you use an existing board.
+3. Choose **Add layout…** and name the layout.
+4. Under **Start from**, choose **Blank board** or **Existing KiCad PCB file…**.
+5. Choose an **Implementation**, then **Add and open**. For an existing board, choose the source file when prompted.
 
 An optional matching `.kicad_pro` project-settings sidecar can be imported with the layout. The plugin copies the selected PCB assets into the block library; it does not use the source board in place.
 
@@ -22,10 +17,8 @@ An optional matching `.kicad_pro` project-settings sidecar can be imported with 
 The PCB layout manager shows each stored board, its linked implementation, and its PCB filename.
 
 1. Select a layout row.
-2. Set **Assign selected layout to** to **Default** or a named variant.
-3. Choose **Assign**.
-4. Use **Set default** when the selected layout should be used by the Default implementation.
-Each accepted Add, Remove, Assign, or Set default operation is persisted immediately. The table refreshes after the operation. **Close** retries a failed write, then exits the manager.
+2. Open **Assign to** and choose **Default** or the named implementation. The manager saves the assignment immediately.
+3. **More → Set default** changes the default board. **More → Remove…** removes a stored layout after confirmation.
 
 **Default** is used when `KB_VARIANT` is empty. A named variant can use its own linked layout. Every stored layout remains associated with at least one implementation; there is no unlinked-layout state.
 

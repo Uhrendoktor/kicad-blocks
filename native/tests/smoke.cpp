@@ -4,6 +4,8 @@
 #include "python_bridge.hpp"
 #include <wx/wx.h>
 #include <wx/aui/aui.h>
+#include <wx/clipbrd.h>
+#include <wx/dataobj.h>
 #include <wx/panel.h>
 #include <wx/propgrid/propgrid.h>
 #include <wx/notebook.h>
@@ -236,34 +238,53 @@ class DialogCapture final : public wxTimer
         } else {
             auto* rows = wxDynamicCast(find("kicad.blocks.manager.rows"), wxListCtrl);
             auto* add = find("kicad.blocks.manager.add");
-            auto* remove = find("kicad.blocks.manager.remove");
-            check(rows && rows->GetItemCount() && add && add->IsEnabled() && remove, "Missing manager actions");
-            check(remove->GetScreenRect().GetRight() <= dialog->GetScreenRect().GetRight(),
-                  "Manager action clipped");
+            auto* close = dialog->FindWindow(wxID_CLOSE);
+            check(rows && rows->GetItemCount() && add && add->IsEnabled() && close, "Missing manager actions");
+            check(add->GetScreenRect().Intersects(wxRect(dialog->GetScreenRect().x, close->GetScreenRect().y,
+                      dialog->GetSize().x, close->GetSize().y)), "Manager actions wrapped");
             if (suffix == "-implementations") {
                 auto* open = find("kicad.blocks.manager.open");
-                check(open && open->IsEnabled() && !remove->IsEnabled() && rows->GetItemText(0, 1) == "Default",
-                      "Base schematic is unavailable or removable");
+                auto* more = static_cast<blocks_ui::ActionMenu*>(find("kicad.blocks.manager.more"));
+                check(more && more->items().FindItem(wxString::FromUTF8("Remove…")) != wxNOT_FOUND,
+                      "Missing implementation menu");
+                const auto remove = more->items().FindItem(wxString::FromUTF8("Remove…"));
+                check(open && open->IsEnabled() && !more->items().IsEnabled(remove) &&
+                          rows->GetItemText(0, 1) == "Default", "Base schematic is unavailable or removable");
+                more->choose(remove);
+                check(dialog->IsModal(), "Disabled command closed the manager");
             } else {
                 auto* edit = find("kicad.blocks.manager.edit");
-                check(edit && edit->IsEnabled() && remove->IsEnabled(), "Selected row is not editable");
+                auto* remove = find("kicad.blocks.manager.remove");
+                check(edit && edit->IsEnabled() && remove && remove->IsEnabled(), "Selected row is not editable");
             }
         }
         capture_window(dialog, suffix);
         if (suffix == "-parameters") {
             auto* search = wxDynamicCast(find("kicad.blocks.manager.search"), wxSearchCtrl);
-            auto* detail = wxDynamicCast(find("kicad.blocks.manager.detail"), wxStaticText);
+            auto* rows = wxDynamicCast(find("kicad.blocks.manager.rows"), wxListCtrl);
             auto* edit = find("kicad.blocks.manager.edit");
-            check(search && detail, "Missing manager filter or detail");
+            check(search && !search->IsShown() && rows, "Small manager has a permanent search bar");
+            wxKeyEvent find_key(wxEVT_CHAR_HOOK);
+            find_key.m_keyCode = 'F';
+            find_key.SetControlDown(true);
+            dialog->ProcessWindowEvent(find_key);
+            check(search->IsShown(), "Ctrl+F did not reveal the filter");
             search->SetValue("missing");
             check(!edit->IsEnabled(), "Filtered-out parameter is still editable");
             search->SetValue("boolean");
-            check(edit->IsEnabled() && detail->GetLabelText().Contains("ENABLE") &&
-                      !detail->GetLabelText().Contains("OUTPUT_VOLTAGE"),
+            check(edit->IsEnabled() && rows->GetItemCount() == 1 && rows->GetItemText(0) == "ENABLE",
                   "Filtering changed the selected parameter identity");
+            wxKeyEvent copy(wxEVT_CHAR_HOOK);
+            copy.m_keyCode = 'C';
+            copy.SetControlDown(true);
+            rows->ProcessWindowEvent(copy);
+            wxClipboardLocker lock;
+            wxTextDataObject value;
+            check(!(!lock) && wxTheClipboard->GetData(value) && value.GetText().StartsWith("ENABLE\t") &&
+                      value.GetText().Contains("boolean"), "Ctrl+C missed the selected row");
         }
         seen = true;
-        auto* close = dialog->FindWindow(wxID_CLOSE);
+        auto* close = dialog->FindWindow(suffix == "-picker" ? wxID_CANCEL : wxID_CLOSE);
         check(close && close->IsShownOnScreen(), "Missing Close button");
         wxCommandEvent click(wxEVT_BUTTON, close->GetId());
         close->ProcessWindowEvent(click);
@@ -933,7 +954,9 @@ void probe(const char* path)
         check(id != wxNOT_FOUND && manage->items().IsEnabled(id) == enabled, "Missing or mis-gated Manage action");
         return id;
     };
-    command("Libraries…", true);
+    command("Reload libraries", true);
+    auto* library_button = wxWindow::FindWindowByName("kicad.blocks.libraries", panel);
+    check(library_button && library_button->IsEnabled(), "Missing library management on empty search");
     command("Publish…", false);
     command("Parameters…", false);
     command("PCB layouts…", false);
@@ -986,10 +1009,16 @@ void probe(const char* path)
         layout_rows->GetColumn(2, layout_column);
     check(layout_dialog && layout_dialog->IsShown() && has_three_columns,
           "Native PCB layout manager did not display its report-mode table");
-    check(wxWindow::FindWindowByName("kicad.blocks.layout-manager.add", layout_dialog) &&
-              wxWindow::FindWindowByName("kicad.blocks.layout-manager.remove", layout_dialog) &&
-              wxWindow::FindWindowByName("kicad.blocks.layout-manager.default", layout_dialog) &&
-              wxWindow::FindWindowByName("kicad.blocks.layout-manager.assign", layout_dialog),
+    auto action_menu = [](wxWindow* owner, const char* name, const std::vector<std::string>& labels) {
+        auto* control = static_cast<blocks_ui::ActionMenu*>(wxWindow::FindWindowByName(name, owner));
+        check(control && control->IsShownOnScreen(), "Missing action menu");
+        for (const auto& label : labels)
+            check(control->items().FindItem(wxString::FromUTF8(label)) != wxNOT_FOUND, "Missing popup command");
+        return control;
+    };
+    action_menu(layout_dialog, "kicad.blocks.layout-manager.more", {"Remove…", "Set default"});
+    auto* assign = action_menu(layout_dialog, "kicad.blocks.layout-manager.assign", {"Default"});
+    check(wxWindow::FindWindowByName("kicad.blocks.layout-manager.add", layout_dialog) && assign->IsEnabled(),
           "Native PCB layout manager is missing an editing action");
     auto* open_pcb = wxWindow::FindWindowByName("kicad.blocks.layout-manager.open", layout_dialog);
     check(open_pcb && open_pcb->IsEnabled() && layout_dialog->GetLabel().Contains("Buck Converter"),
@@ -1004,7 +1033,8 @@ void probe(const char* path)
     wxYield();
     check(!layout_dialog->IsShown(), "Native PCB layout manager did not hide on Close");
 
-    manage->choose(command("Libraries…", true));
+    wxCommandEvent show_libraries(wxEVT_BUTTON, library_button->GetId());
+    library_button->ProcessWindowEvent(show_libraries);
     wxYield();
     auto* library_dialog = wxWindow::FindWindowByName("kicad.blocks.library-manager", frame);
     auto* library_rows = wxDynamicCast(
@@ -1022,14 +1052,11 @@ void probe(const char* path)
     check(library_dialog && library_dialog->IsShown() && has_five_columns &&
               library_rows->GetItemCount() >= 1 && library_rows->GetItemText(0, 1) == "1.5.0",
           "Native library manager did not display the registered library version");
-    check(wxWindow::FindWindowByName("kicad.blocks.library-manager.add", library_dialog) &&
-              wxWindow::FindWindowByName("kicad.blocks.library-manager.create", library_dialog) &&
-              wxWindow::FindWindowByName("kicad.blocks.library-manager.git", library_dialog) &&
-              wxWindow::FindWindowByName("kicad.blocks.library-manager.dependencies", library_dialog) &&
-              wxWindow::FindWindowByName("kicad.blocks.library-manager.change", library_dialog) &&
-              wxWindow::FindWindowByName("kicad.blocks.library-manager.unregister", library_dialog) &&
-              wxWindow::FindWindowByName("kicad.blocks.library-manager.default", library_dialog),
-          "Native library manager is missing a repository action");
+    action_menu(library_dialog, "kicad.blocks.library-manager.add",
+                {"Existing folder…", "Create library…", "Add from Git…"});
+    auto* more = action_menu(library_dialog, "kicad.blocks.library-manager.more",
+                             {"Change folder…", "Unregister…", "Set default"});
+    check(!more->IsEnabled(), "Environment library registration must be protected");
     check(library_rows->GetItemState(0, wxLIST_STATE_SELECTED) == wxLIST_STATE_SELECTED,
           "The default library should be selected on opening the manager");
     for (int i = 0; i < 10; ++i) {
@@ -1215,7 +1242,10 @@ void probe(const char* path)
         ReviewHook review("-activity");
         invoke(library_tools, "Validate registered libraries");
         auto activity = [] { return wxWindow::FindWindowByName("kicad.blocks.activity"); };
-        wait_for([&] { return activity() && wxWindow::FindWindowByLabel("Operation results", activity()); },
+        wait_for([&] {
+            auto* report = wxDynamicCast(wxWindow::FindWindowByName("kicad.blocks.activity.report", activity()), wxTextCtrl);
+            return report && !report->IsEmpty();
+        },
                  "No completed operation");
         wxMilliSleep(50);
         wxYield();
@@ -1335,11 +1365,14 @@ void probe(const char* path)
         frame->Raise();
         auto* pages = wxDynamicCast(source->GetParent(), wxNotebook);
         check(pages && pages->GetPageText(0).Contains("X1"), "Instance reference invisible in Properties");
+        const auto initial_size = frame->GetSize();
+        frame->SetSize(frame->FromDIP(480), initial_size.y);
         pages->SetSelection(1);
         wxYield();
         wxMilliSleep(100);
         wxYield();
         capture_window(frame, "-source");
+        frame->SetSize(initial_size);
         pages->SetSelection(0);
     }
     click_button(apply);

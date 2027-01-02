@@ -24,13 +24,13 @@ Creation registers a project symbol library and leaves the source schematic inta
 
 Choose **Preferences → Manage KiCad Blocks Libraries…** or open **View → Functional Block Library** and choose **Libraries…**.
 
-- Choose **Add from Git…** to [install an external library and its dependencies](git-libraries.md).
+- Choose **Add library → Add from Git…** to [install an external library and its dependencies](git-libraries.md).
 - Double-click a library or choose **Dependencies…** to link a local folder, add a Git dependency or update its locked commits. **Edit library…** changes the package name and version.
-- Choose **Add library** to register an existing folder.
-- Choose **Create library** to create an empty folder.
-- Choose **Change folder** to point a registration at another location.
-- Choose **Set default** to select the destination for newly created blocks.
-- Choose **Unregister** to remove a folder from the list without deleting its files.
+- Choose **Add library → Existing folder…** to register an existing folder.
+- Choose **Add library → Create library…** to create an empty folder.
+- Choose **More → Change folder…** to point a registration at another location.
+- Choose **More → Set default** to select the destination for newly created blocks.
+- Choose **More → Unregister…** to remove a folder from the list without deleting its files.
 
 The browser searches all registered libraries. A folder that contains no valid `.kicad_block` assets will not show usable entries.
 
@@ -38,7 +38,7 @@ The browser searches all registered libraries. A folder that contains no valid `
 
 1. Open a saved project in Eeschema.
 2. Choose **Blocks → Browse and place blocks** in Eeschema.
-3. Type in the search field. Search covers the block name, description, pin names, declared parameters, variants, and layout names.
+3. Choose a library or **All libraries**. Press **Ctrl+F** to filter blocks. Search covers the block name, description, pin names, declared parameters, variants, and layout names.
 4. Select a result to inspect its description, facade, pins, configurable settings, implementations, profiles, and PCB layout options.
 5. Choose **Place block**. For a different configuration, [edit the placed instance](configure.md).
 

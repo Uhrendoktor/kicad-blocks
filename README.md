@@ -4,9 +4,9 @@ Turn a circuit selection or a hierarchical sheet into a reusable block. Place it
 
 [Install](docs/getting-started.md) · [First block](docs/tutorials/first-block.md) · [Documentation](docs/README.md) · [Screenshots](docs/visual-evidence.md) · [STUSB4500 example](examples/stusb4500/README.md)
 
-The ECC83 example shows the schematic preview beside the selected instance’s Properties panel. Switch tabs to inspect the [facade](docs/live-kicad/facade-dock.png) or [routed board](docs/live-kicad/pcb-dock.png).
+[![Block library with connections, parameter defaults and linked designs](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light.png)](docs/visual-evidence.md)
 
-[![KiCad displaying the ECC83 push-pull schematic and the settings for X1](docs/live-kicad/schematic-editor.png)](docs/visual-evidence.md#live-gal-preview-check)
+The browser above shows the native test host. The [live KiCad example](docs/visual-evidence.md#live-gal-preview-check) shows the ECC83 [facade](docs/live-kicad/facade-dock.png), [schematic](docs/live-kicad/schematic-editor.png) and [routed board](docs/live-kicad/pcb-dock.png) in an earlier build.
 
 ## Install
 

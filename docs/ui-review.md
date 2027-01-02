@@ -21,6 +21,8 @@ Use native wxWidgets controls, system fonts and KiCad's active appearance. Keep 
 
 Use the same action names in the browser, menu and Properties. Show both the setting name and its actual symbol field in the KiCad Blocks tab. Long field values should be available by scrolling or copying from Source and pins.
 
+Check each list with a single row and at a narrow width. Primary commands and Close should share one row. Check **Ctrl+F** on a short list, filter for a value in the second row, then use **Ctrl+C** to verify the copied row. Right-click to copy a single field. Confirm that **More** protects the base schematic and registrations set by the environment.
+
 ## Dependency editor
 
 Double-click a registered library. Check a local folder and a tagged Git dependency in the same table. Edit the local requirement to exclude its version. The form should stay open and explain the mismatch. Correct it and verify that the TOML tab reflects the edit. Type an incompatible requirement there and return to the table. Both save actions should be disabled. **Show line** should open the underlined declaration without discarding other edits.

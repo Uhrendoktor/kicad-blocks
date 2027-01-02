@@ -49,7 +49,7 @@ struct Browser final : public wxEvtHandler
             auto* b = new wxButton(parent, wxID_ANY, wxString::FromUTF8(text), wxDefaultPosition, wxDefaultSize);
             b->SetToolTip(tip);
             b->Bind(wxEVT_BUTTON, [click](wxCommandEvent&) { click(); });
-            s->Add(b, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
+            s->Add(b, 0, wxALIGN_CENTER_VERTICAL | (s->IsEmpty() ? 0 : wxLEFT), gap);
             return b;
         };
 
@@ -57,10 +57,12 @@ struct Browser final : public wxEvtHandler
         search = navigator->search;
         library_filter = navigator->filter;
         left->Add(navigator.get(), 1, wxEXPAND);
-        parent->Bind(wxEVT_CHAR_HOOK, [filter = search](wxKeyEvent& event) {
+        parent->Bind(wxEVT_CHAR_HOOK, [filter = search, send](wxKeyEvent& event) {
             if (filter && event.GetModifiers() == wxMOD_CMD && event.GetKeyCode() == 'F') {
                 filter->SetFocus();
                 filter->SelectAll();
+            } else if (event.GetKeyCode() == WXK_F5 && !event.HasAnyModifiers()) {
+                send("refresh", "");
             } else {
                 event.Skip();
             }
@@ -119,7 +121,7 @@ struct Browser final : public wxEvtHandler
         actions->AddSpacer(gap);
         manage = new blocks_ui::ActionMenu(parent, "kicad.blocks.manage", "Manage", send);
         manage->SetToolTip("Library folders, implementations, PCB layouts, profiles and publishing");
-        manage->add("libraries", "Libraries…");
+        manage->add("refresh", "Reload libraries\tF5");
         manage->separator();
         manage->add("edit-facade", "Edit facade in Symbol Editor…");
         manage->add("edit-facade-pins", "Facade pin table…");
@@ -131,21 +133,13 @@ struct Browser final : public wxEvtHandler
         manage->add("publish", "Publish…");
         manage->SetMinSize(parent->FromDIP(wxSize(96, 36)));
         actions->Add(manage.get(), 0, wxALIGN_CENTER_VERTICAL);
-        auto* refresh = new wxBitmapButton(parent, wxID_ANY, wxArtProvider::GetBitmap(wxART_REFRESH, wxART_BUTTON),
-                                            wxDefaultPosition, parent->FromDIP(wxSize(38, 36)));
-        refresh->SetToolTip("Reload libraries");
-        refresh->SetName("Refresh libraries");
-        refresh->Bind(wxEVT_BUTTON, [send](wxCommandEvent&) { send("refresh", ""); });
-        actions->Add(refresh, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
-        actions->Add(new wxStaticLine(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLI_VERTICAL),
-                     0, wxEXPAND | wxLEFT | wxTOP | wxBOTTOM, gap);
+        actions->AddStretchSpacer();
         auto* create = button(actions, "Create block…", "Create from the current sheet or selection", [send] { send("create-block", ""); });
         create->SetName("kicad.blocks.create");
         create->SetBitmap(wxArtProvider::GetBitmap(wxART_NEW, wxART_BUTTON));
         create->SetBitmapMargins(parent->FromDIP(6), 0);
         create->SetMinSize(wxSize(create->GetTextExtent(create->GetLabelText()).x + parent->FromDIP(66),
                                   parent->FromDIP(36)));
-        actions->AddStretchSpacer();
         place = button(actions, "Place block", "Register the facade and place it in Eeschema", [send] {
             send("place", "");
         });
