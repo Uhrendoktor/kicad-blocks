@@ -14,7 +14,8 @@ class DependencyDialog final : public wxDialog
     wxListCtrl* table{};
     wxStyledTextCtrl* code{};
     wxStaticText *package{}, *message{}, *source{};
-    wxButton *edit{}, *remove{}, *identity{}, *link{}, *git{}, *install{}, *update{};
+    wxButton *edit{}, *remove{}, *identity{}, *add_source{}, *install{};
+    wxCheckBox* update{};
     wxButton* locate{};
     int errorLine = 0;
     wxTimer debounce;
@@ -72,6 +73,7 @@ class DependencyDialog final : public wxDialog
             locate->SetLabel(wxString::Format("Show line %d", errorLine));
         install->Enable(error.empty());
         update->Enable(error.empty());
+        update->Show(errorLine == 0);
         message->SetForegroundColour(error.empty() ? GetForegroundColour() : warning(this));
         message->SetLabelText(wxs(error));
         message->Show(!error.empty() && (book->GetSelection() != 1 || errorLine == 0));
@@ -135,7 +137,7 @@ class DependencyDialog final : public wxDialog
         std::tie(name, version, rows, problem) = model.attr("inspect")(draft()).cast<State>();
         package->SetLabelText(name.empty() ? wxString("Unversioned library") :
                               wxs(name + "   ·   " + (version.empty() ? "Unversioned" : version)));
-        for (auto* control : {identity, git, link})
+        for (auto* control : {identity, add_source})
             control->Enable(problem.empty());
         wxWindowUpdateLocker lock(table);
         table->DeleteAllItems();
@@ -181,7 +183,7 @@ class DependencyDialog final : public wxDialog
         grid->AddGrowableCol(1);
         auto add = [&](const char* caption, wxWindow* field) {
             auto* label = new wxStaticText(&child, wxID_ANY, caption);
-            grid->Add(label, 0, wxALIGN_CENTER_VERTICAL);
+            grid->Add(label, 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT);
             grid->Add(field, 1, wxEXPAND);
             return label;
         };
@@ -225,13 +227,19 @@ class DependencyDialog final : public wxDialog
         auto* issue = new wxStaticText(&child, wxID_ANY, wxEmptyString);
         issue->SetForegroundColour(warning(&child));
         issue->SetName("kicad.blocks.dependency.problem");
-        body->Add(issue, 1, wxALL | wxEXPAND, gap * 2);
+        issue->Hide();
+        body->Add(issue, 1, wxLEFT | wxRIGHT | wxEXPAND, gap * 2);
         body->Add(child.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, gap);
         auto* ok = child.FindWindow(wxID_OK);
         ok->SetLabel(original.empty() && !library ? "Add dependency" : "Apply");
         child.SetSizer(body);
-        child.SetMinSize(FromDIP(wxSize(475, 355)));
-        child.SetSize(FromDIP(wxSize(550, library || input["kind"] == "Folder" ? 355 : 465)));
+        child.SetClientSize(FromDIP(wxSize(510, 250)));
+        auto fit = [&] {
+            const int height = body->CalcMin().y;
+            child.SetMinClientSize(wxSize(FromDIP(440), height));
+            child.SetClientSize(child.GetClientSize().x, height);
+            child.Layout();
+        };
         auto adjust = [&] {
             bool remote = !library && kind->GetSelection() == 0;
             bool folder = !library && kind->GetSelection() == 1;
@@ -250,9 +258,8 @@ class DependencyDialog final : public wxDialog
             tip->Show(!library && !remote && !folder);
             tip->SetLabelText("Uses the adjacent folder with this package name.");
             tip->Wrap(child.GetClientSize().x - 4 * gap);
-            if (remote && child.GetSize().y < FromDIP(460))
-                child.SetSize(child.GetSize().x, FromDIP(465));
-            child.Layout();
+            issue->Hide();
+            fit();
         };
         kind->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { adjust(); });
         selector->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { adjust(); });
@@ -265,10 +272,11 @@ class DependencyDialog final : public wxDialog
             if (error.empty())
                 child.EndModal(wxID_OK);
             else {
+                issue->Show();
                 issue->SetLabelText(wxs(error));
                 issue->SetToolTip(wxs(error));
                 issue->Wrap(child.GetClientSize().x - 4 * gap);
-                child.Layout();
+                fit();
             }
         });
         child.CentreOnParent();
@@ -388,6 +396,7 @@ class DependencyDialog final : public wxDialog
         });
         for (auto column : {"Library", "Source", "Requires", "Installed", "Status"})
             table->AppendColumn(column);
+        bind_row_tools(table);
         view->Add(table, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
         source = new wxStaticText(libraries, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_MIDDLE);
         view->Add(source, 0, wxEXPAND | wxALL, gap);
@@ -398,12 +407,19 @@ class DependencyDialog final : public wxDialog
             tools->Add(b, 0, wxRIGHT, gap);
             return b;
         };
-        link = add("Link folder…", "link");
-        git = add("Add Git…", "git");
+        auto* sources = new blocks_ui::ActionMenu(libraries, "kicad.blocks.library-dependencies.add", "Add",
+            [this](const std::string& command, const std::string&) {
+                if (command == "link")
+                    EndModal(wxID_ADD);
+                else
+                    fields(false, {});
+            });
+        sources->add("link", "Link folder…");
+        sources->add("git", "Add Git…");
+        add_source = sources;
+        tools->Add(sources, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, gap);
         edit = add("Edit…", "edit");
         remove = add("Remove", "remove");
-        link->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { EndModal(wxID_ADD); });
-        git->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { fields(false, {}); });
         auto edit_row = [&] {
             auto index = selection();
             if (index >= 0 && static_cast<size_t>(index) < rows.size())
@@ -432,9 +448,6 @@ class DependencyDialog final : public wxDialog
         auto* editor_body = new wxBoxSizer(wxVERTICAL);
         setup_editor(advanced, manifest);
         editor_body->Add(code, 1, wxALL | wxEXPAND, gap);
-        auto* suggest = new wxButton(advanced, wxID_ANY, "Complete  (Ctrl+Space)");
-        suggest->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { complete(); });
-        editor_body->Add(suggest, 0, wxLEFT | wxBOTTOM, gap);
         advanced->SetSizer(editor_body);
         book->AddPage(advanced, "kicad-blocks.toml");
         auto* installed = new wxPanel(book);
@@ -458,16 +471,10 @@ class DependencyDialog final : public wxDialog
             fit_columns(*list, columns);
             event.Skip();
         });
-        auto* location = new wxTextCtrl(installed, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
-        list->Bind(wxEVT_LIST_ITEM_SELECTED, [location, list](wxListEvent& event) {
-            location->ChangeValue(list->GetItemText(event.GetIndex(), 4));
-            location->ShowPosition(0);
-        });
+        bind_row_tools(list);
         if (!packages.empty())
             list->SetItemState(0, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
         graph->Add(list, 1, wxALL | wxEXPAND, gap);
-        graph->Add(location, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, gap);
-        location->Show(!packages.empty());
         installed->SetSizer(graph);
         book->AddPage(installed, "Installed versions");
         body->Add(book, 1, wxEXPAND | wxALL, gap);
@@ -489,18 +496,23 @@ class DependencyDialog final : public wxDialog
             }
         });
         buttons->Add(locate, 0, wxLEFT, gap);
+        update = new wxCheckBox(this, wxID_ANY, "Update Git versions");
+        update->SetName("kicad.blocks.library-dependencies.update");
+        update->SetToolTip("Check all Git sources again, including compatible locked versions");
+        buttons->Add(update, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
         buttons->AddStretchSpacer();
-        update = new wxButton(this, wxID_APPLY, "Save and update");
-        update->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { EndModal(wxID_APPLY); });
-        buttons->Add(update, 0, wxRIGHT, gap);
         install = new wxButton(this, wxID_OK, "Save and install");
+        update->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+            install->SetLabel(update->GetValue() ? "Save and update" : "Save and install");
+            Layout();
+        });
         install->SetDefault();
         buttons->Add(install, 0, wxRIGHT, gap);
         buttons->Add(new wxButton(this, wxID_CANCEL));
         body->Add(buttons, 0, wxEXPAND | wxALL, gap);
         SetSizer(body);
         SetMinSize(FromDIP(wxSize(560, 405)));
-        SetSize(FromDIP(wxSize(780, 510)));
+        SetSize(FromDIP(wxSize(730, 445)));
         Bind(wxEVT_TIMER, [&](wxTimerEvent&) { refresh(); }, debounce.GetId());
         code->Bind(wxEVT_STC_CHANGE, [&](wxStyledTextEvent&) {
             if (!formatting) {
@@ -532,9 +544,9 @@ class DependencyDialog final : public wxDialog
     {
         int result = ShowModal();
         debounce.Stop();
-        if (result != wxID_OK && result != wxID_APPLY && result != wxID_ADD)
+        if (result != wxID_OK && result != wxID_ADD)
             return {};
-        return {result == wxID_ADD ? "link" : (result == wxID_OK ? "install" : "update"), draft()};
+        return {result == wxID_ADD ? "link" : (update->GetValue() ? "update" : "install"), draft()};
     }
 };
 } // namespace

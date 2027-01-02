@@ -91,8 +91,8 @@ class LibraryNavigator final : public wxPanel
             });
             return field;
         };
-        filter = make_filter(library, "kicad.blocks.filter-libraries", "Filter libraries", "filter-libraries");
-        search = make_filter(blocks, "kicad.blocks.search", "Filter blocks", "search");
+        filter = make_filter(library, "kicad.blocks.filter-libraries", "Libraries", "filter-libraries");
+        search = make_filter(blocks, "kicad.blocks.search", "Blocks", "search");
         search->SetToolTip("Filter by name, description, pin or parameter (Ctrl+F)");
         filter->SetToolTip("Filter library names");
         first->Add(filter, 0, wxEXPAND | wxBOTTOM, gap);

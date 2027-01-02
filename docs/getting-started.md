@@ -50,9 +50,9 @@ The **Facade**, **Schematic** and **PCB** previews use KiCad's native GAL render
 
 ## Register a shared library folder
 
-In the project manager or Eeschema, choose **Preferences → Manage KiCad Blocks Libraries**. Add an existing folder or create a named library. New blocks are saved to `~/Documents/KiCad/Blocks/` by default.
+In the project manager or Eeschema, choose **Preferences → Manage KiCad Blocks Libraries**. Open **Add library** and choose **Existing folder…** or **Create library…**. New blocks are saved to `~/Documents/KiCad/Blocks/` by default.
 
-To install a shared library from Git, choose **Add from Git…**, enter its public HTTPS repository URL and choose an installation folder. KiCad Blocks reads `kicad-blocks.toml` and `kicad-blocks.lock` to install dependencies and reuse pinned commits. See the [Git library guide](how-to/git-libraries.md) for versioning and updates.
+To install a shared library from Git, choose **Add library → Add from Git…**, enter its public HTTPS repository URL and choose an installation folder. KiCad Blocks reads `kicad-blocks.toml` and `kicad-blocks.lock` to install dependencies and reuse pinned commits. See the [Git library guide](how-to/git-libraries.md) for versioning and updates.
 
 To change the default destination, set `KICAD_BLOCKS_LIBRARY` before launching KiCad.
 

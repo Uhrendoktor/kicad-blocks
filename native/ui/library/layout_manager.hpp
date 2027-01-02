@@ -14,11 +14,9 @@ struct LayoutManagerDialog final
 {
     wxWeakRef<wxDialog> dialog;
     wxWeakRef<wxListCtrl> rows;
-    wxWeakRef<wxChoice> implementation;
-    wxWeakRef<wxButton> open;
-    wxWeakRef<wxButton> remove;
-    wxWeakRef<wxButton> make_default;
-    wxWeakRef<wxButton> assign;
+    wxWeakRef<blocks_ui::ActionMenu> assign;
+    std::shared_ptr<std::string> implementation = std::make_shared<std::string>();
+    std::function<void()> refresh_actions;
     Send send;
 
     explicit LayoutManagerDialog(wxWindow* parent, const Send& callback) : send(callback)
@@ -29,11 +27,14 @@ struct LayoutManagerDialog final
                                     wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
         dialog = window;
         window->SetName("kicad.blocks.layout-manager");
-        window->SetMinSize(parent->FromDIP(wxSize(640, 300)));
+        window->SetMinSize(parent->FromDIP(wxSize(575, 190)));
 
         auto* body = new wxBoxSizer(wxVERTICAL);
         rows = new wxListCtrl(window, wxID_ANY, wxDefaultPosition, wxDefaultSize,
-                              wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES | wxLC_VRULES);
+                              wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_HRULES);
+        // A report control can cache the width of all columns as its best size.
+        // Let the sizer shrink the viewport and keep the footer within the dialog.
+        rows->SetMinSize(window->FromDIP(wxSize(120, 80)));
         rows->SetToolTip("Double-click a layout to open it in PCB Editor.");
         rows->SetName("kicad.blocks.layout-manager.rows");
         rows->Bind(wxEVT_SIZE, [list = rows](wxSizeEvent& event) {
@@ -46,83 +47,47 @@ struct LayoutManagerDialog final
         rows->InsertColumn(2, "PCB file", wxLIST_FORMAT_LEFT, window->FromDIP(330));
         body->Add(rows.get(), 1, wxEXPAND | wxTOP | wxLEFT | wxRIGHT, gap);
 
-        auto make_button = [&](wxSizer* target, const char* label, const char* name, auto click) {
-            auto* control = new wxButton(window, wxID_ANY, wxString::FromUTF8(label));
-            control->SetName(name);
-            control->Bind(wxEVT_BUTTON, [click](wxCommandEvent&) { click(); });
-            target->Add(control, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
-            return control;
-        };
-
+        bind_row_tools(rows.get());
         auto* actions = new wxBoxSizer(wxHORIZONTAL);
-        make_button(actions, "Add layout…", "kicad.blocks.layout-manager.add", [emit = send] {
-            emit("manage-layout-add", "");
-        });
-        auto open_selected = [emit = send, list = rows] {
+        auto* add = new wxButton(window, wxID_ANY, wxString::FromUTF8("Add layout…"));
+        add->SetName("kicad.blocks.layout-manager.add");
+        add->Bind(wxEVT_BUTTON, [emit = send](wxCommandEvent&) { emit("manage-layout-add", ""); });
+        actions->Add(add, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+        auto dispatch = [emit = send, list = rows](const std::string& action, const std::string&) {
             if (auto* control = list.get()) {
                 const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
                 if (index != wxNOT_FOUND)
-                    emit("manage-layout-open", std::to_string(index));
+                    emit(action, std::to_string(index));
             }
         };
-        open = make_button(actions, "Open PCB", "kicad.blocks.layout-manager.open", open_selected);
-        rows->Bind(wxEVT_LIST_ITEM_ACTIVATED, [open_selected](wxListEvent&) { open_selected(); });
-        const wxWeakRef<wxListCtrl> rows_for_remove = rows;
-        remove = make_button(actions, "Remove", "kicad.blocks.layout-manager.remove",
-                             [emit = send, rows_for_remove] {
-            auto* control = rows_for_remove.get();
-            if (!control)
-                return;
-            const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
-            if (index != wxNOT_FOUND)
-                emit("manage-layout-remove", std::to_string(index));
-        });
-        const wxWeakRef<wxListCtrl> rows_for_default = rows;
-        make_default = make_button(actions, "Set default", "kicad.blocks.layout-manager.default",
-                                   [emit = send, rows_for_default] {
-            auto* control = rows_for_default.get();
-            if (!control)
-                return;
-            const long index = control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
-            if (index != wxNOT_FOUND)
-                emit("manage-layout-default", std::to_string(index));
-        });
-        body->Add(actions, 0, wxEXPAND | wxALL, gap);
-
-        auto* assignment = new wxBoxSizer(wxHORIZONTAL);
-        assignment->Add(new wxStaticText(window, wxID_ANY, "Assign to implementation"),
-                        0, wxALIGN_CENTER_VERTICAL);
-        implementation = new wxChoice(window, wxID_ANY);
-        implementation->SetName("kicad.blocks.layout-manager.implementation");
-        implementation->SetMinSize(window->FromDIP(wxSize(110, -1)));
-        assignment->Add(implementation.get(), 1, wxLEFT | wxALIGN_CENTER_VERTICAL, gap);
-        const wxWeakRef<wxListCtrl> rows_for_assign = rows;
-        const wxWeakRef<wxChoice> implementation_for_assign = implementation;
-        assign = make_button(assignment, "Assign", "kicad.blocks.layout-manager.assign",
-                             [emit = send, rows_for_assign, implementation_for_assign] {
-            auto* list = rows_for_assign.get();
-            auto* choice = implementation_for_assign.get();
-            if (!list || !choice || choice->GetSelection() == wxNOT_FOUND)
-                return;
-            const long index = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
-            if (index != wxNOT_FOUND)
-                emit("manage-layout-assign", std::to_string(index));
-        });
-        body->Add(assignment, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
-
-        auto* footer = new wxBoxSizer(wxHORIZONTAL);
-        footer->AddStretchSpacer();
-        const wxWeakRef<wxDialog> dialog_for_close = window;
-        make_button(footer, "Close", "kicad.blocks.layout-manager.close",
-                    [emit = send, dialog_for_close] {
-            if (auto* control = dialog_for_close.get())
-                control->Hide();
+        auto* open = new wxButton(window, wxID_ANY, "Open PCB");
+        open->SetName("kicad.blocks.layout-manager.open");
+        open->Bind(wxEVT_BUTTON, [dispatch](wxCommandEvent&) { dispatch("manage-layout-open", ""); });
+        rows->Bind(wxEVT_LIST_ITEM_ACTIVATED, [dispatch](wxListEvent&) { dispatch("manage-layout-open", ""); });
+        actions->Add(open, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+        assign = new blocks_ui::ActionMenu(window, "kicad.blocks.layout-manager.assign", "Assign to",
+            [dispatch, value = implementation](const std::string& name, const std::string&) {
+                *value = name;
+                dispatch("manage-layout-assign", "");
+            });
+        assign->SetToolTip("Choose the implementation that will use this layout");
+        actions->Add(assign.get(), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+        auto* more = new blocks_ui::ActionMenu(window, "kicad.blocks.layout-manager.more", "More", dispatch);
+        more->add("manage-layout-default", "Set default");
+        more->add("manage-layout-remove", "Remove…");
+        actions->Add(more, 0, wxALIGN_CENTER_VERTICAL);
+        actions->AddStretchSpacer();
+        auto* close = new wxButton(window, wxID_CLOSE);
+        close->SetName("kicad.blocks.layout-manager.close");
+        close->Bind(wxEVT_BUTTON, [window, emit = send](wxCommandEvent&) {
+            window->Hide();
             emit("manage-layout-close", "");
         });
-        body->Add(footer, 0, wxEXPAND | wxALL, gap);
+        actions->Add(close, 0, wxALIGN_CENTER_VERTICAL);
+        body->Add(actions, 0, wxEXPAND | wxALL, gap);
 
         window->SetSizer(body);
-        window->SetSize(parent->FromDIP(wxSize(780, 430)));
+        window->SetSize(parent->FromDIP(wxSize(705, 255)));
         window->CentreOnParent();
         const wxWeakRef<wxDialog> dialog_for_window_close = window;
         window->Bind(wxEVT_CLOSE_WINDOW, [emit = send, dialog_for_window_close](wxCloseEvent& event) {
@@ -132,37 +97,18 @@ struct LayoutManagerDialog final
             event.Veto();
         });
 
-        const wxWeakRef<wxListCtrl> rows_for_actions = rows;
-        const wxWeakRef<wxChoice> implementation_for_actions = implementation;
-        const wxWeakRef<wxButton> remove_for_actions = remove;
-        const wxWeakRef<wxButton> default_for_actions = make_default;
-        const wxWeakRef<wxButton> assign_for_actions = assign;
-        auto refresh_action_states = [rows_for_actions, implementation_for_actions, open_button = open,
-                                      remove_for_actions, default_for_actions, assign_for_actions] {
-            auto* list = rows_for_actions.get();
-            auto* choice = implementation_for_actions.get();
-            const bool has_selection = list &&
-                list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED) != wxNOT_FOUND;
-            const bool can_assign = has_selection && choice && choice->GetSelection() != wxNOT_FOUND;
-            if (auto* control = open_button.get())
-                control->Enable(has_selection);
-            if (auto* control = remove_for_actions.get())
-                control->Enable(has_selection);
-            if (auto* control = default_for_actions.get())
-                control->Enable(has_selection);
-            if (auto* control = assign_for_actions.get())
-                control->Enable(can_assign);
+        refresh_actions = [list = rows, menu = assign, open = wxWeakRef<wxButton>(open),
+                           more = wxWeakRef<blocks_ui::ActionMenu>(more)] {
+            if (!list || !menu || !open || !more)
+                return;
+            const bool selected = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED) != wxNOT_FOUND;
+            open->Enable(selected);
+            more->Enable(selected);
+            menu->Enable(selected && menu->items().GetMenuItemCount());
         };
-        rows->Bind(wxEVT_LIST_ITEM_SELECTED, [refresh_action_states](wxListEvent&) {
-            refresh_action_states();
-        });
-        rows->Bind(wxEVT_LIST_ITEM_DESELECTED, [refresh_action_states](wxListEvent&) {
-            refresh_action_states();
-        });
-        implementation->Bind(wxEVT_CHOICE, [refresh_action_states](wxCommandEvent&) {
-            refresh_action_states();
-        });
-        refresh_action_states();
+        rows->Bind(wxEVT_LIST_ITEM_SELECTED, [refresh = refresh_actions](wxListEvent&) { refresh(); });
+        rows->Bind(wxEVT_LIST_ITEM_DESELECTED, [refresh = refresh_actions](wxListEvent&) { refresh(); });
+        refresh_actions();
     }
 
     ~LayoutManagerDialog() { destroy(); }
@@ -178,26 +124,7 @@ struct LayoutManagerDialog final
         return index == wxNOT_FOUND ? -1 : static_cast<int>(index);
     }
 
-    std::string implementation_value() const
-    {
-        const auto* control = implementation.get();
-        if (!control || control->GetSelection() == wxNOT_FOUND)
-            return {};
-        return control->GetStringSelection().ToStdString(wxConvUTF8);
-    }
-
-    void refresh_actions()
-    {
-        const bool selected = selected_index() >= 0;
-        if (auto* control = open.get())
-            control->Enable(selected);
-        if (auto* control = remove.get())
-            control->Enable(selected);
-        if (auto* control = make_default.get())
-            control->Enable(selected);
-        if (auto* control = assign.get())
-            control->Enable(selected && !implementation_value().empty());
-    }
+    std::string implementation_value() const { return *implementation; }
 
     void update(const std::vector<LayoutRow>& values, const Strings& implementations,
                 int selected = -1)
@@ -218,8 +145,15 @@ struct LayoutManagerDialog final
             list->SetItem(item, 2, wxString::FromUTF8(std::get<2>(row)));
         }
         fit_columns(*list, {"Layout", "Available to", "PCB file"});
-        if (auto* control = implementation.get())
-            fill(*control, implementations, implementations.empty() ? -1 : 0);
+        implementation->clear();
+        if (assign) {
+            assign->reset();
+            for (const auto& name : implementations) {
+                wxString label = wxString::FromUTF8(name);
+                label.Replace("&", "&&");
+                assign->add(name, label.ToStdString(wxConvUTF8));
+            }
+        }
         if (selected >= 0 && selected < static_cast<int>(values.size()))
             list->SetItemState(selected, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
         refresh_actions();

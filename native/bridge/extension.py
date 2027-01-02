@@ -891,13 +891,14 @@ def _manage_layout_default(value):
 def _manage_layout_assign(value):
     """Make one stored board available to the implementation selected in the native dialog."""
 
+    # Refresh rebuilds the assignment menu. Capture the user's choice first.
+    implementation = _ui.layout_manager_implementation()
     index = int(value)
     record, layouts, default_id, variant_layouts, layout_implementations, implementations = (
         _refresh_layout_manager()
     )
     if not 0 <= index < len(layouts):
         raise ValueError("Select a current PCB layout before assigning it.")
-    implementation = _ui.layout_manager_implementation()
     if implementation not in implementations:
         raise ValueError("Choose a current implementation in the PCB layout manager.")
     item = layouts[index]

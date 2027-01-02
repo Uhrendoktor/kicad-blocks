@@ -48,20 +48,20 @@ The Functional Block Library browser presents these primary actions:
 - **Place block** starts KiCad’s placement tool with the prepared facade on a matching KUA host. Click to commit, Escape to cancel or Undo after placement. The IPC fallback inserts at sheet center and selects the facade for Move.
 - **Open implementation** — opens the default or selected implementation schematic in Eeschema.
 - **Edit facade** opens the selected project symbol in [KiCad's Symbol Editor](how-to/publish-and-sync.md#draw-a-facade-in-symbol-editor). Draw the body, move pins on the canvas and save there. Publish separately to share the changes.
-- **Manage → Facade pin table…** edits X/Y position, angle and length numerically. Each accepted change writes the project catalog immediately after checking its digest. Pin names, numbers and electrical types come from the implementation.
+- **Manage → Facade pin table…** opens the pin list. Choose **Edit pin…** and drag the pin or use the arrow keys. **Exact coordinates** exposes position, angle and length. Each accepted change writes the project catalog immediately after checking its digest. Pin names, numbers and electrical types come from the implementation.
 - **Publish** — publishes the selected block without reopening a separate task panel. It incorporates saved facade edits, synchronizes the implementation-derived pin interface, rebuilds child dependencies, and updates project catalog registration.
 - **Implementations** — opens the default and named implementation list. Mutations persist immediately; Close is not a save action.
 - **Open PCB layout** — opens a stored board file for inspection.
 - **Manage PCB layouts** — edits stored boards, implementation links, and the default layout. Mutations persist immediately.
-- **Refresh** — reloads the registered library list.
+- **Manage → Reload libraries** or **F5** reloads registered libraries.
  
 Publishing refreshes already-placed schematic instances when pin numbers, units, body styles, and connection coordinates are unchanged. Pin names, electrical types, and artwork can therefore update without replacing the instance or changing its net connections. Instances whose pin topology changed are left untouched and reported as requiring explicit migration; they are never silently given new pin geometry.
 
-The Implementations dialog contains exactly one **Default** row for the active default schematic and the remaining named alternatives. Selecting **Default** enables **Edit default**, which opens the current default schematic. Selecting an alternative enables **Edit implementation** and **Set as default**; promoting it replaces the single Default row rather than adding a separate Base state. Named alternatives can be added from an existing schematic, a new blank schematic, or a copy of another library implementation. Add, Edit, Set as default, and Remove persist immediately. If a write fails, the manager remains open and Close retries the pending write.
+**Implementations** marks the active schematic as **Default**. Double-click a row to open it. Use **More** to set the default, edit parameters or rename, replace and remove named alternatives. The base schematic is protected.
 
-The PCB layout manager separates the layout table and assignment controls. The **Assign selected layout to** selector can choose **Default** or a named variant. Every layout remains linked to at least one implementation. Accepted Add, Remove, Assign, and Set default operations persist immediately and refresh the table. If a write fails, the manager remains open; Close retries the pending write.
+In **PCB layouts**, double-click a board to open it. **Assign to** links the selected board to an implementation immediately. Use **More** to set a default or remove a layout. See [PCB layouts](how-to/pcb-layouts.md).
 
-The **Add PCB layout** dialog supports two starting modes: **Create a new empty board** and **Choose an existing PCB file**. The file entry and **Choose file** button are visible only in the existing-file mode. **Use for implementation** associates the new board with **Default** or a named variant.
+In list dialogs, press **Ctrl+F** to search and **Ctrl+C** to copy the selected row. Right-click a row to copy one complete field, including long file paths. Search appears automatically for longer lists and **Full details**.
 
 ## Block and project files
 

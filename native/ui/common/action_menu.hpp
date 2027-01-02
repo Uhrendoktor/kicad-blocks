@@ -4,6 +4,7 @@
 #include <wx/menu.h>
 #include <wx/weakref.h>
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
@@ -26,7 +27,8 @@ class ActionMenu final : public wxButton
                    wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT), send(dispatch)
     {
         SetName(wxString::FromUTF8(name));
-        SetMinSize(FromDIP(wxSize(90, 31)));
+        const int width = GetTextExtent(GetLabelText()).x + FromDIP(26);
+        SetMinSize(wxSize(std::max(FromDIP(90), width), FromDIP(32)));
         reset();
         Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             wxWeakRef<ActionMenu> owner(this);

@@ -16,29 +16,6 @@ class CatalogDetails final : public wxScrolledWindow
     const int gap;
     Send send;
 
-    void show_all()
-    {
-        const auto& [title, intro, groups] = content;
-        std::vector<Strings> rows;
-        if (!intro.empty())
-            rows.push_back({"Block", "Description", intro});
-        for (const auto& [section, entries] : groups)
-            for (const auto& [key, value] : entries)
-                rows.push_back({section, key, value});
-        const auto lines = wxSplit(selection, '\n', 0);
-        for (size_t i = 1; i < lines.size(); ++i) {
-            const auto& line = lines[i];
-            if (line.empty())
-                continue;
-            const auto split = line.Find(": ");
-            rows.push_back({lines[0].ToStdString(wxConvUTF8),
-                            split == wxNOT_FOUND ? "Selection" : line.Left(split).ToStdString(wxConvUTF8),
-                            (split == wxNOT_FOUND ? line : line.Mid(split + 2)).ToStdString(wxConvUTF8)});
-        }
-        manage_rows(wxGetTopLevelParent(this), "Block details — " + title,
-                    {"Section", "Field", "Value"}, rows, {}, 0);
-    }
-
     wxStaticText* label(const std::string& value, bool bold = false)
     {
         auto* text = new wxStaticText(this, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
@@ -62,9 +39,45 @@ class CatalogDetails final : public wxScrolledWindow
 
     }
 
+    void show_all(const CatalogInfo& info)
+    {
+        const auto& [title, intro, groups] = info;
+        std::vector<Strings> rows;
+        if (!intro.empty())
+            rows.push_back({"Block", "Description", intro});
+        for (const auto& [section, entries] : groups)
+            for (const auto& [key, value] : entries)
+                rows.push_back({section, key, value});
+        const auto lines = wxSplit(selection, '\n', 0);
+        for (size_t i = 1; i < lines.size(); ++i) {
+            const auto& line = lines[i];
+            if (line.empty())
+                continue;
+            const auto split = line.Find(": ");
+            rows.push_back({lines[0].ToStdString(wxConvUTF8),
+                            split == wxNOT_FOUND ? "Selection" : line.Left(split).ToStdString(wxConvUTF8),
+                            (split == wxNOT_FOUND ? line : line.Mid(split + 2)).ToStdString(wxConvUTF8)});
+        }
+        manage_rows(wxGetTopLevelParent(this), "Block details — " + title,
+                    {"Section", "Field", "Value"}, rows, {}, 0);
+    }
+
     void selection_info(const std::string& value)
     {
         selection = wxString::FromUTF8(value);
+    }
+
+    static wxButton* link(wxWindow* parent, const wxString& caption)
+    {
+        auto* button = new wxButton(parent, wxID_ANY, caption, wxDefaultPosition,
+                                    wxDefaultSize, wxBU_EXACTFIT | wxBORDER_NONE);
+        auto accent = wxSystemSettings::GetColour(wxSYS_COLOUR_HOTLIGHT);
+        if (parent->GetBackgroundColour().GetLuminance() < 0.45 && accent.GetLuminance() < 0.65)
+            accent = accent.ChangeLightness(145);
+        else if (parent->GetBackgroundColour().GetLuminance() >= 0.45 && accent.GetLuminance() > 0.3)
+            accent = accent.ChangeLightness(75);
+        button->SetForegroundColour(accent);
+        return button;
     }
 
     void render(const CatalogInfo& info)
@@ -85,13 +98,14 @@ class CatalogDetails final : public wxScrolledWindow
         auto heading = [&](const std::string& section, const char* text, const char* command) {
             auto* row = new wxBoxSizer(wxHORIZONTAL);
             row->Add(label(section, true), 1, wxALIGN_CENTER_VERTICAL);
-            auto* button = new wxButton(this, wxID_ANY, wxString::FromUTF8(text), wxDefaultPosition,
-                                        wxDefaultSize, wxBU_EXACTFIT);
-            button->SetMinSize(wxSize(button->GetTextExtent(button->GetLabelText()).x + 4 * gap, FromDIP(30)));
+            const auto caption = wxString::FromUTF8(text);
+            auto* button = link(this, caption);
+            button->SetMinSize(wxSize(button->GetTextExtent("Manage...").x + 3 * gap, FromDIP(26)));
+            button->SetToolTip(wxString::FromUTF8(section) + " — " + caption);
             button->SetName("kicad.blocks.details." + wxString::FromUTF8(command));
             button->Bind(wxEVT_BUTTON, [dispatch = send, command](wxCommandEvent&) { dispatch(command, ""); });
             row->Add(button, 0, wxLEFT, gap);
-            body->Add(row, 0, wxEXPAND | wxALL, gap);
+            body->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
         };
         const auto& numbers = group("Pin numbers");
         const auto& types = group("Parameter types");
@@ -101,15 +115,15 @@ class CatalogDetails final : public wxScrolledWindow
             const bool pins = section.rfind("Connections", 0) == 0;
             const bool parameters = section == "Parameter defaults";
             if (pins)
-                heading(section, "Edit facade…", "edit-facade");
+                heading(section, "Facade…", "edit-facade");
             else if (parameters)
-                heading(section, "Edit parameters…", "manage-parameters");
+                heading(section, "Edit…", "manage-parameters");
             else if (section == "Schematics")
-                heading(section, "Implementations…", "manage-implementations");
+                heading(section, "Manage…", "manage-implementations");
             else if (section == "PCB layouts")
-                heading(section, "Manage layouts…", "manage-layouts");
+                heading(section, "Manage…", "manage-layouts");
             else if (section.rfind("Profiles", 0) == 0)
-                heading(section, "Edit profiles…", "manage-profiles");
+                heading(section, "Edit…", "manage-profiles");
             else
                 continue; // IDs, paths and validation metadata remain available in Full details.
             for (size_t i = 0; i < entries.size(); ++i) {
@@ -118,7 +132,7 @@ class CatalogDetails final : public wxScrolledWindow
                 auto* key = new wxBoxSizer(wxHORIZONTAL);
                 if (pins && i < numbers.size()) {
                     auto* number = label(numbers[i].first);
-                    number->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_HOTLIGHT));
+                    number->SetFont(GetFont().Bold());
                     key->Add(number, 0, wxALIGN_CENTER_VERTICAL);
                 }
                 key->Add(label(name), 1, wxALIGN_CENTER_VERTICAL);
@@ -131,13 +145,6 @@ class CatalogDetails final : public wxScrolledWindow
                 body->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
             }
             body->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, gap);
-        }
-        if (!groups.empty()) {
-            auto* all = new wxButton(this, wxID_ANY, wxString::FromUTF8("Full details…"));
-            all->SetName("kicad.blocks.details.open");
-            all->SetToolTip("Search and copy values, paths and selection IDs");
-            all->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { show_all(); });
-            body->Add(all, 0, wxALIGN_RIGHT | wxALL, gap);
         }
         Layout();
         FitInside();

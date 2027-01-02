@@ -4,9 +4,21 @@ The images below come from the packaged native extension and the live KiCad inte
 
 The standalone wx test uses the packaged extension and a test editor. Its screenshots show **Details**, Properties and the native library managers. The test drives preview requests against a substitute service, including load failure, retry, mouse navigation, double-click fit and cleanup. It cannot verify GAL drawing in KiCad. Use the [matching build](getting-started.md#enable-native-previews) for live checks.
 
+## Native windows on main
+
+| Library folders | PCB layout assignments |
+| --- | --- |
+| ![Library registrations with folder and version columns](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-narrow-libraries.png) | ![Stored PCB layouts with the Assign to menu](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-light-narrow-layouts.png) |
+
+| Implementation manager | Dependency form |
+| --- | --- |
+| ![Base schematic and its actions](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-narrow-implementations.png) | ![Folder source with a required version](https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/refs/heads/docs/previews/previews/native-browser-dark-narrow-dependency-form.png) |
+
 ## Live GAL preview check
 
-Open **Place → Functional Block…** in the [matching KiCad build](getting-started.md#enable-native-previews). Expand a library in the floating window, choose a block and switch tabs above the drawing. The same [ECC83 demo](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23/demos/ecc83) provides all three drawings here. The facade shows the four external pins, the schematic shows the Push-pull implementation and the Original layout shows the routed board.
+These live captures show an earlier build. Use the native gallery for current control placement.
+
+Open **Place → Functional Block…** in the [matching KiCad build](getting-started.md#enable-native-previews). Select a library in the floating window, choose a block and switch tabs above the drawing. The same [ECC83 demo](https://github.com/KiCad/kicad-source-mirror/tree/984d9ebb915cfca766b15527c391174a8afaab23/demos/ecc83) provides all three drawings here. The facade shows the four external pins, the schematic shows the Push-pull implementation and the Original layout shows the routed board.
 
 | Facade | Schematic | PCB layout |
 | --- | --- | --- |

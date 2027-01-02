@@ -554,6 +554,11 @@ def test_native_pcb_layout_manager_assigns_defaults_and_removes_safely(monkeypat
     command, _menu = native.Editor.call_args.args
     command("manage-layouts")
 
+    # Rebuilding the menu invalidates the previously selected implementation.
+    def refresh_rows(*_args):
+        ui.layout_manager_implementation.return_value = ""
+
+    ui.layout_manager_rows.side_effect = refresh_rows
     # Reassign the boost implementation to the base board.
     command("manage-layout-assign", "0")
     from kicad_blocks.repository import read_manifest

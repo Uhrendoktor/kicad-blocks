@@ -4,16 +4,16 @@ A library can declare the other block libraries it uses in `kicad-blocks.toml`. 
 
 ## Set the library version
 
-Open **Libraries…** in the floating browser. **Create library…** writes a new manifest with version `0.1.0`. Double-click the library or select it and choose **Dependencies…**. Use **Edit library…** to change its package name and version. Keep the existing name if other libraries already depend on it. Each block keeps its own revision for checking schematic and layout changes.
+Open **Libraries…** in the floating browser. **Add library → Create library…** writes a new manifest with version `0.1.0`. Double-click the library or select it and choose **Dependencies…**. Use **Edit library…** to change its package name and version. Keep the existing name if other libraries already depend on it. Each block keeps its own revision for checking schematic and layout changes.
 
 Older libraries still work without a manifest. Opening **Dependencies…** prepares a draft for them. If a library already has dependencies but no version, **Edit library…** adds the package details.
 
 ## Manage dependencies without writing TOML
 
-1. On **Dependencies**, choose **Link folder…** for a local library or **Add Git…** for a remote dependency. For Git, enter the package name and public HTTPS repository URL. Leave **Default branch** selected or specify a tag, branch or full commit ID.
+1. On **Dependencies**, choose **Add → Link folder…** for a local library or **Add → Add Git…** for a remote dependency. For Git, enter the package name and public HTTPS repository URL. Leave **Default branch** selected or specify a tag, branch or full commit ID.
 2. Double-click a row to edit it. **Required version** accepts a Cargo requirement. With a known installed version, the menu offers compatible, exact and patch-level choices. Leave it blank for an unversioned folder or Git repository.
 3. Compare **Requires** and **Installed**. Select a row to see its source and any conflict. **Needs attention** prevents saving until the problem is fixed. **Check on install**, **Download needed** and **Refresh needed** indicate a Git check that requires the installer.
-4. Choose **Save and install** to reuse compatible commits. **Save and update** revisits all Git sources. **Remove** edits the draft and keeps the library files on disk.
+4. Choose **Save and install** to reuse compatible commits. To check all Git sources again, select **Update Git versions** and choose **Save and update**. **Remove** edits the draft and keeps the library files on disk.
 
 **Installed versions** shows the last installed dependency graph, including indirect dependencies. Both editable tabs share one draft. **Cancel** discards it. If installation fails, reopen **Dependencies…** to correct the draft while the original manifest remains unchanged.
 
@@ -25,7 +25,7 @@ The editor checks syntax, package fields, local versions and the existing lock f
 
 ## Link a local folder
 
-Open **Libraries…** in the floating browser. Select your library and choose **Dependencies… → Link folder…**. Pick the other library’s root folder. The draft includes its relative path and declared version. You can also edit the TOML directly. For example, these settings link `drive` to a sibling folder whose package is named `power` and declares version `1.4.2`.
+Open **Libraries…** in the floating browser. Select your library and choose **Dependencies… → Add → Link folder…**. Pick the other library’s root folder. The draft includes its relative path and declared version. You can also edit the TOML directly. For example, these settings link `drive` to a sibling folder whose package is named `power` and declares version `1.4.2`.
 
 ```toml
 [package]
@@ -52,10 +52,10 @@ For portability, share the whole folder layout together. Local manifests also ac
 ## Use someone else's library
 
 1. Open **Preferences → Manage KiCad Blocks Libraries** in Eeschema or **Libraries…** in the floating browser.
-2. Choose **Add from Git…**, enter the repository's HTTPS URL and select a parent directory. KiCad Blocks creates a new folder named after the repository. An existing folder is never overwritten.
+2. Choose **Add library → Add from Git…**, enter the repository's HTTPS URL and select a parent directory. KiCad Blocks creates a new folder named after the repository. An existing folder is never overwritten.
 3. After the worker finishes, expand the library in the browser. The installed child libraries appear with a **(Git)** label. Place blocks as usual. The project catalog includes their facades.
 
-Already cloned the library? Choose **Add library…** and select its root. If the folder contains a manifest, registration waits for dependency installation. Opening or refreshing the browser restores missing packages and picks up changed requirements after a pull. Typing in the search box never runs Git.
+Already cloned the library? Choose **Add library → Existing folder…** and select its root. If the folder contains a manifest, registration waits for dependency installation. Opening or refreshing the browser restores missing packages and picks up changed requirements after a pull. Typing in the search box never runs Git.
 
 Select the top-level library and choose **Dependencies…** to see its direct requirements, resolved versions, local paths, Git sources, abbreviated commit IDs and the children of each package. Removing a library registration removes its dependencies from discovery unless another library supplies them. The files remain on disk.
 
@@ -105,7 +105,7 @@ A prerelease needs an explicit requirement for that release series. For example,
 ### Install versus update
 
 - **Save and install** reuses compatible locked commits. When a new requirement excludes the locked version, it checks that Git source again and keeps unrelated pins. A fixed `rev` always selects the specified commit. Commit the lockfile so a teammate gets the same graph.
-- **Save and update** checks all dependency refs again. For a top-level Git checkout, pull its changes separately.
+- **Update Git versions** switches the primary action to **Save and update** and checks all dependency refs again. For a top-level Git checkout, pull its changes separately.
 - A package shared by several parents is installed once per root. Every parent must agree on its name and source, including any Git selector. Each version constraint must accept the selected version. Conflicts and cycles stop installation.
 - An updated package can contain a newer revision of a block. If a parent still requires the earlier revision, installation stops. Keep the original commit or deliberately review and republish the parent against the new block. Failed resolution leaves the previous lock in place.
 
