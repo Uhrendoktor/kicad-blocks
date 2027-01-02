@@ -10,7 +10,13 @@ The browser above shows the native test host. The [live KiCad example](docs/visu
 
 ## Install
 
-For **Ubuntu 26.04 x86_64**, install with one command: `curl -fsSL https://raw.githubusercontent.com/Uhrendoktor/kicad-blocks/main/scripts/install_linux.sh | bash`. KiCad must already be installed. The installer checks the exact supported KiCad build and all native/Python build prerequisites together, then builds and installs the extension. It does **not** install KiCad or any dependencies; missing requirements are listed for the user to install manually. See the [installation guide](docs/getting-started.md) for details.
+**KiCad Blocks Setup** uses the same steps on Windows, macOS and Linux. First check that a Setup ZIP is available for your KiCad build and processor.
+
+1. In KiCad’s project manager, open **Plugin and Content Manager → Install from File…** and select the Setup ZIP without extracting it.
+2. Enable the KiCad API under **Preferences → Plugins**. In PCB Editor, choose **Tools → External Plugins → KiCad Blocks Setup…**.
+3. Choose **Install**, save your work and close all KiCad windows. Wait for confirmation, then reopen KiCad.
+
+**Available build** — [Download KiCad Blocks Setup for Ubuntu 26.04 x64](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/53318121805/artifacts/18473259720) for KiCad Nightly `202612241626+984d9ebb91~194~ubuntu26.04.1` and Python 3.14.4. Other desktops still need matching native builds. See the [installation guide](docs/getting-started.md) for availability, updates and removal.
 
 ## Work in KiCad
 

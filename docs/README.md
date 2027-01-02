@@ -1,6 +1,6 @@
 # KiCad Blocks documentation
 
-Check the [installation status and setup](getting-started.md), then [create and place your first block](tutorials/first-block.md). For a worked example, open the [STUSB4500 circuit](../examples/stusb4500/README.md).
+Start with [KiCad Blocks Setup](getting-started.md) in the Plugin and Content Manager, then [create and place your first block](tutorials/first-block.md). For a worked example, open the [STUSB4500 circuit](../examples/stusb4500/README.md).
 
 ## Work with blocks
 

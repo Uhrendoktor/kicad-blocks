@@ -1,15 +1,15 @@
 # Compatibility and test coverage
 
-A one-command bootstrap installer is available for Ubuntu 26.04 x86_64. It assumes the supported KiCad Nightly package is already installed, checks all build prerequisites together, and builds the native extension and KUA proxies locally. It does not install KiCad, operating-system packages or Python packages. It is not a precompiled, cross-platform package. Any native installation must match the compiled Blocks extension, KUA proxies and wxWidgets runtime to the installed KiCad package.
+[KiCad Blocks Setup](../getting-started.md) uses KiCad’s Plugin and Content Manager on Windows, macOS and Linux. A native package must include the matching Blocks extension, worker and KUA proxies for the installed KiCad and wxWidgets build. Signed macOS bundles cannot be modified in place.
 
 ## Current validated target
 
 | Check | Environment | Coverage |
 | --- | --- | --- |
 | [KiCad CLI and live IPC](https://github.com/Uhrendoktor/kicad-blocks/actions/runs/53199727676) | Ubuntu 24.04 x86_64, CPython 3.12, nightly `62d137cec8` on 2027-01-01 | KiCad 11.0.0-rc1 exports, netlist and ERC checks, schematic and PCB operations |
-| [KUA inside stock KiCad](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/53069711702) | Ubuntu 26.04 x86_64, CPython 3.13, nightly `984d9ebb91` | Live GAL drawings, pin interaction and Symbol Editor targeting with matching proxies |
+| [KUA inside stock KiCad](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/53318121805) | Ubuntu 26.04 x86_64, CPython 3.14.4, nightly `984d9ebb91` | Live GAL drawings, pin interaction and Symbol Editor targeting with matching proxies |
 | Standalone native extension | Linux, wxWidgets and Xvfb | Packaged controls, events and screenshots with a test editor |
-| Model and UI contract tests | Windows and macOS | Python checks only. Desktop integration remains open. |
+| [Setup](https://github.com/Uhrendoktor/kicad-unstable-api/actions/runs/53319251634) and [worker dependencies](https://github.com/Uhrendoktor/kicad-blocks/actions/runs/53319175931) | Windows, macOS and Linux on x64 and ARM64 | Install, repair and removal on disposable fixtures and isolated worker imports. Live editor coverage is limited to the Ubuntu build above. |
 
 ## Runtime dependency portability
 

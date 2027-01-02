@@ -1,6 +1,6 @@
 # Build and install the native extension (developers)
 
-This page documents the manual source-build path for contributors and maintainers. End users on Ubuntu 26.04 x86_64 should use the [one-command installer](../getting-started.md#install-one-command). The installer also builds the native components locally; it automates the manual steps below.
+For a packaged installation, follow [Install through KiCad](../getting-started.md#install-through-kicad). The steps below build the native extension from source on the validated Linux host. The `install_native.py` helper is for developers testing a staged build.
 
 ## Check the supported environment
 
@@ -60,6 +60,16 @@ python scripts/install_native.py \
 Keep the build interpreter and its base Python installation available. Launch KiCad with `KICAD_BLOCKS_PYTHON` pointing to the environment containing the pinned KiCad IPC bindings. These bindings run in a separate worker process.
 
 For a standalone GUI test, configure a separate build directory with `-DBLOCKS_TEST_HOST=ON` instead of the wxWidgets metadata argument. This requires CMake 3.27 or newer and wxWidgets development libraries. Use that build only for the [native browser tests and image export](../visual-evidence.md#regenerate-the-visual-evidence-locally).
+
+## Package KiCad Blocks Setup
+
+With the matching stock editor files, production proxies and KiCad sources configured as described in the [native source map](../../native/README.md#packaging-and-testing), run
+
+```sh
+cmake --build build/native --config Release --target kicad_blocks_native_ipc_installer
+```
+
+Distribute `build/native/pcm/kicad_blocks_native.zip` as the Setup ZIP. KUA generates the installer and bundles the worker dependencies. Set `KUA_IPC_EXTRA_PACKAGES` at configure time to include other native builds in one ZIP.
 
 ## What KiCad loads
 
