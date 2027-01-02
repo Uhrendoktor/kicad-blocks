@@ -138,6 +138,7 @@ def test_diamond_and_incompatible_sources(tmp_path):
     package(b, dep(common))
     package(app, dep(a) + "\n" + dep(b))
     assert len(install(app, allow_local=True)["package"]) == 3
+    assert len(installed_roots(app)) == 4  # Shared dependencies are not cycles.
     before = (app / LOCK).read_bytes()
     package(b, dep(common, ', branch = "main"'))
     with pytest.raises(ValueError, match="Conflicting"):
@@ -332,6 +333,41 @@ def test_local_libraries_follow_each_manifest_without_git(tmp_path, monkeypatch)
     with pytest.raises(FileNotFoundError, match="missing"):
         install(root)
     assert lock == (root / LOCK).read_bytes()
+
+
+@pytest.mark.parametrize("problem", ["wrong-name", "duplicate-folder", "cycle"])
+def test_browser_rejects_invalid_installed_path_graph(tmp_path, problem):
+    from kicad_blocks.package_manager import _lock_text
+    from kicad_blocks.packages import manifest_id
+
+    root, child = tmp_path / "app", tmp_path / "child"
+    root.mkdir()
+    child.mkdir()
+    (root / MANIFEST).write_text('[dependencies]\nchild = {path="../child"}\n')
+    (child / MANIFEST).write_text('[package]\nname="child"\n')
+    data = install(root)
+    assert installed_roots(root) == [root, child]
+    if problem == "wrong-name":
+        (child / MANIFEST).write_text('[package]\nname="wrong"\n')
+    elif problem == "duplicate-folder":
+        (child / MANIFEST).write_text('[dependencies]\n')
+        (root / MANIFEST).write_text('[dependencies]\nchild = {path="../child"}\nalias = {path="../child"}\n')
+        data["package"].append({**data["package"][0], "name": "alias"})
+    else:
+        (child / MANIFEST).write_text('[package]\nname="child"\n[dependencies]\nloop = {path="../app"}\n')
+        data["package"][0]["dependencies"] = ["loop"]
+        data["package"].append({"name": "loop", "version": "", "path": ".",
+                                "manifest": manifest_id(root), "dependencies": ["child"]})
+    data["manifest"] = manifest_id(root)
+    for row in data["package"]:
+        if row["name"] in {"child", "alias"}:
+            row["manifest"] = manifest_id(child)
+    (root / LOCK).write_text(_lock_text(data))
+
+    with pytest.raises(ValueError, match="Expected package|multiple names|cycle"):
+        installed_roots(root)
+    assert needs_install(root)
+    assert installed_roots(root, strict=False) == [root]
 
 
 def test_path_constraints_and_cycles(tmp_path):
